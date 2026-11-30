@@ -412,3 +412,11 @@ details.card-more[open] > summary { font-weight:600; }
 #calibration .calibrate-ask { margin:8px 0; } #calibration .calibrate-pictures { display:flex; flex-wrap:wrap; gap:12px; } #calibration .calibrate-pictures figure { margin:0; flex:1 1 280px; max-width:480px; }
 #calibration .calibrate-pictures img { width:100%; height:auto; border-radius:4px; background:#000; } #calibration .calibrate-pictures figcaption { font-size:var(--text-sm); color:#b7c6d4; }
 #calibration section { background:#18232d; border-radius:8px; padding:4px 16px 12px; margin:16px 0; } #calibration .hint { color:#b7c6d4; font-size:var(--text-sm); } #calibration .lead { max-width:60em; }
+/* The mixing desk's meters (desk.js): one row a channel, its loudness filled and its peak a mark, -60 to 0 dBFS. */
+.desk-meters { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:4px 16px; margin:8px 0; }
+.desk-meter { display:grid; grid-template-columns:2.2em 1fr 9em; align-items:center; gap:8px; font-variant-numeric:tabular-nums; }
+.desk-meter small { color:#b7c6d4; }
+.desk-bar { position:relative; height:10px; background:#18232d; border-radius:3px; overflow:hidden; }
+.desk-rms { position:absolute; left:0; top:0; bottom:0; background:#6fcf97; }
+.desk-peak { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:#eef4f8; }
+.desk-meter.clipped .desk-rms, .desk-meter.clipped .desk-peak { background:#ff7a7a; } .desk-meter.clipped small { color:#ff7a7a; }

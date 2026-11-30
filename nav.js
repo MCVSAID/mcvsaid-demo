@@ -16,7 +16,7 @@ window.concert = {
           ['/temperatures', 'Temperatures', 'Heat now and run by run', null, 'Show', 'heat'],
           ['/stage-layout', 'Stage layout', 'Where the cameras and performers stand: placed from the wide shot or by hand, the room map, the set', null, 'Set up', 'layout'],
           ['/director', 'Director', 'How shots are chosen, timing', null, 'Set up', 'director'],
-          ['/sound', 'Sound', 'Voice shot calls and what is listened to; programme sound, lip sync and Calibrate sync', null, 'Set up', 'sound'],
+          ['/sound', 'Sound', 'Voice shot calls and what is listened to; programme sound, lip sync and Calibrate sync; the mixing desk’s channels', null, 'Set up', 'sound'],
           ['/calibration', 'Calibrate', 'Sound and colour measured from a phone held up on stage: lip sync, a colour chart, the LUTs', 'tech', 'Set up', 'calibrate'],
           ['/power', 'Power', 'The smart plugs the chargers are on: switching them, and which gimbals and coolers each one charges', null, 'Set up', 'power'],
           ['/colour', 'Colour', 'White balance, exposure, chart calibration and LUTs', 'admin', 'Set up', 'colour'],
@@ -40,7 +40,7 @@ window.concert = {
   recordingTabs: [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']],
   systemTabs: [['/system#devices', 'Cameras'], ['/system#updates', 'Updates'], ['/system#network', 'Network'], ['/system#logins', 'Logins'], ['/system#locations', 'Locations & backups'], ['/system#pc', 'This computer']],
   // Sound's two sections (2026-11-20: "these are distinct"). Programme sound is the administrator's.
-  soundTabs: [['/sound#voice', 'Voice shot calls'], ['/sound#programme', 'Programme sound']],
+  soundTabs: [['/sound#voice', 'Voice shot calls'], ['/sound#programme', 'Programme sound'], ['/sound#desk', 'Mixing desk']],
   subCurrent: null,          // the section open within its page, as one of the addresses above
   latest: null, fedAt: 0,    // the last /api/cameras answer, for the status line and the counts beside the pages
   session: null,

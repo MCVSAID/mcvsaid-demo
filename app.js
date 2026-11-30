@@ -38,7 +38,7 @@ const PARTS = {
   '/colour': ['#colour'],
   '/director': ['#ai-setup', '#director-settings', '#explain', '#face-blur', '#obs-sync'],
   // Sound in a page of its own (2026-10-25): listening and voice calls, and the programme's sound and lip sync, each a section (SOUND).
-  '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound'],
+  '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound', '#desk-audio'],
   // Power in a page of its own (2026-11-06): the plugs the chargers are on, and what each one charges.
   '/power': ['#power', '#keep-awake'],
   '/recordings': ['#recordings-tabs', '#pc-recordings', '#relay'],
@@ -58,7 +58,8 @@ const SYSTEM = [
 const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panels.includes(`#${name}`))?.[0] || 'devices';
 // Sound's sections, each a tab like System's: what is said aloud, and what the programme sounds like. Programme sound is
 // the administrator's, so anyone else has Voice shot calls alone, and no tabs.
-const SOUND = [['voice', 'Voice shot calls', '#voice-shots'], ['programme', 'Programme sound', '#programme-sound']];
+// The mixing desk (deskaudio.py): the audio node's channels, as they arrive here.
+const SOUND = [['voice', 'Voice shot calls', '#voice-shots'], ['programme', 'Programme sound', '#programme-sound'], ['desk', 'Mixing desk', '#desk-audio']];
 // The tab an older link (/sound#programme-sound) means.
 const soundTabOf = name => SOUND.find(([id, , panel]) => id === name || panel === `#${name}`)?.[0] || 'voice';
 const ADMIN_ONLY = ['/system', '/colour'];

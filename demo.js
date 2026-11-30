@@ -954,6 +954,7 @@
     if (path === '/api/voice') return voiceRead();
     if (path === '/api/remote') return remoteRead();
     if (path === '/api/programme-sound') return programmeSound();
+    if (path === '/api/desk') return deskRead();
     if (path === '/api/calibrate') return calibrateRead();
     if (path === '/api/preshow') return preshowRead();
     if (path === '/api/beacon') return beaconRead();
@@ -1602,6 +1603,33 @@
     groups.forEach(g => g.items.forEach(i => counts[i.state]++));
     const said = counts.todo ? `${counts.todo} thing${counts.todo === 1 ? '' : 's'} to do before the show` : 'Sound and cameras are lined up';
     return { at: t, counts, said, groups, beacon: standing() };
+  }
+  // ---- the mixing desk (deskaudio.py): the audio node's channels as the demonstration manager received them from its
+  // stand-in node, kept going here: each channel's meter moves about where it was recorded, the counts and the time
+  // since the node began run on, and the settings are kept as set (switched off, nothing is heard).
+  function deskRead() {
+    const recorded = S.answers['/api/desk'];
+    if (!recorded) return null;
+    const d = copy(recorded), kept = S.desk || {}, t = now();
+    d.settings = { ...d.settings, ...kept };
+    if (!d.settings.on) return { settings: d.settings, listening: false, problem: null, state: 'off' };
+    const began = S.deskBegan || (S.deskBegan = t), ran = t - began;
+    d.heard_ago_s = 0; d.reported_ago_s = Math.round(ran % 5 * 10) / 10;
+    if (d.totals) {
+      const packets = Math.round(ran * (d.packets_per_s || 1920)), lost = Math.floor(ran / 1.8);
+      d.totals = { ...d.totals, packets: d.totals.packets + packets, lost: d.totals.lost + lost, gaps: d.totals.gaps + lost, lost_frames: d.totals.lost_frames + 25 * lost };
+      d.loss_percent = Math.round(1e5 * d.totals.lost / (d.totals.packets + d.totals.lost)) / 1000;
+      if (lost) d.gaps = [...(d.gaps || []), { at: began + lost * 1.8, ms: 0.5, packets: 1 }].slice(-20);
+    }
+    // Each meter a little up or down from where it was recorded, as music moves; a silent channel stays silent.
+    const beat = Math.sin(t * Math.PI * 2) * 0.5 + 0.5;
+    d.meters = (d.meters || []).map((m, i) => {
+      if (m.peak_db == null) return m;
+      const move = (Math.sin(t * 1.7 + i * 1.3) * 3 + beat * (i < 7 ? 6 : 2)) - 3;
+      const rms = Math.min(-1, Math.round((m.rms_db + move) * 10) / 10);
+      return { ...m, rms_db: rms, peak_db: Math.min(-0.2, Math.round((Math.max(m.peak_db + move, rms + 3)) * 10) / 10) };
+    });
+    return d;
   }
   function programmeSound() {
     // The chosen camera leads; in the demo every other camera is lined up with it, the third a few milliseconds moved.
@@ -2648,6 +2676,18 @@
       return answer({ answer: null, how: 'guide', why: S.help ? S.help.assistant.why : null, sources, places: (body.places || []).slice(0, 6), ms: null });
     }
     if (path === '/api/voice') return voiceShotPost(body);
+    if (path === '/api/desk') {
+      // The mixing desk's settings (deskaudio.change), checked as the manager checks them and kept in this tab.
+      const allowed = ['on', 'host', 'port', 'channels'];
+      if (!body || typeof body !== 'object' || Object.keys(body).some(k => !allowed.includes(k))) return answer({ detail: 'give on, host, port or channels' }, 400);
+      if ('on' in body && typeof body.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400);
+      if ('port' in body && (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65534)) return answer({ detail: 'port is 1024 to 65534 (the sender reports come to the next one)' }, 400);
+      if ('port' in body && body.port + 1 >= 9990 && body.port <= 10063) return answer({ detail: 'ports 9990 to 10063 are the programme mix’s and the cameras’' }, 400);
+      if ('channels' in body && (!Number.isInteger(body.channels) || body.channels < 1 || body.channels > 64)) return answer({ detail: 'channels is 1 to 64' }, 400);
+      if ('host' in body && (typeof body.host !== 'string' || (body.host.trim() && !/^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(body.host.trim())))) return answer({ detail: 'host is the node’s name or address, or empty for any' }, 400);
+      S.desk = { ...(S.desk || {}), ...body, ...('host' in body ? { host: body.host.trim() } : {}) };
+      save(); return answer(deskRead());
+    }
     if (path === '/api/programme-sound') {
       // Programme sound from one camera (programmesound.py), as the manager answers; and lip sync on its own.
       if ('lip_sync_ms' in body) { S.lipSync = Math.max(-400, Math.min(400, Number(body.lip_sync_ms) || 0)); save(); return answer(programmeSound()); }
