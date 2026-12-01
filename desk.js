@@ -43,12 +43,18 @@
   const mix = () => state?.mix || { mode: 'channels', pair: [17, 18], gains_db: {}, muted: [], master_db: 0, bypass: false, meter_point: 'desk' };
   const named = channel => state?.settings?.strips?.[String(channel)] || {};
   const label = channel => named(channel).name ? `${named(channel).name} (channel ${channel})` : `Channel ${channel}`;
+  const ident = () => state?.identify || { running: false, run: null, channels: [], sure_at: 0.75 };
+  const roleWord = role => (state?.roles || {})[role] || role;
+  const percent = x => `${Math.round(x * 100)}%`;
+  const FAMILY = { lead_vocal: 'blue', vocal: 'blue', speech: 'blue', kick: 'red', snare: 'red', toms: 'red', overheads: 'red', drums_other: 'red', bass: 'yellow', guitar: 'green', keys: 'cyan', playback: 'pink', audience: 'grey', unused: 'grey', talkback: 'orange' };
 
   // ---- the page: built once, filled in as it changes ----
   const head = node('h2', 'Mixing desk');
   const health = node('p', ''); health.setAttribute('aria-live', 'polite');
   const problems = node('div', '');
   const tools = node('div', ''); tools.className = 'desk-tools';
+  // Sound-check identification (deskident.py): the run's line, under the toolbar.
+  const identLine = node('div', ''); identLine.className = 'desk-ident'; identLine.setAttribute('aria-live', 'polite');
   const console_ = node('div', ''); console_.className = 'desk-console'; console_.setAttribute('role', 'group'); console_.setAttribute('aria-label', 'The desk’s channels');
   const legend = node('small', '');
   const listens = node('p', 'This page only listens: nothing here can change the desk. Its own faders, mutes, EQ and names stay as the engineer sets them. The faders and mutes here make the stream’s own mix of the channels, heard when the desk leads the programme’s sound (Programme sound).');
@@ -65,7 +71,7 @@
   const status = node('div', '');
   connection.append(connectionSummary, form, status);
   const message = node('p', ''); message.setAttribute('aria-live', 'polite');
-  panel.append(head, health, problems, tools, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
+  panel.append(head, health, problems, tools, identLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
 
   // The toolbar: the stream's mix (each channel at its fader, or the board's stereo pair as it comes), what the meters
   // show, and one button that clears every held clip.
@@ -78,7 +84,9 @@
   });
   point.append(node('span', 'Meters: '), ...points);
   const clearAll = node('button', 'Clear clips'); clearAll.type = 'button'; clearAll.onclick = () => clear(null);
-  tools.append(mode, point, clearAll);
+  const identify = node('button', 'Identify the channels at sound check'); identify.type = 'button'; identify.className = 'desk-identify';
+  identify.onclick = () => identifySend('/api/desk/identify', { run: !ident().running }, ident().running ? 'Stopped: what was heard stays proposed below each strip.' : 'Listening to each channel: play them one at a time, then together.');
+  tools.append(mode, point, clearAll, identify);
 
   // ---- the strips ----
   const scale = node('div', ''); scale.className = 'desk-scale'; scale.setAttribute('aria-hidden', 'true');
@@ -181,7 +189,8 @@
     s.number = node('span', String(channel)); s.number.className = 'desk-number';
     s.name = node('span', ''); s.name.className = 'desk-name';
     s.feeds = node('div', ''); s.feeds.className = 'desk-feeds';
-    s.el.append(s.clip, body, s.value, buttons, s.number, s.name, s.feeds);
+    s.heard = node('div', ''); s.heard.className = 'desk-heard';
+    s.el.append(s.clip, body, s.value, buttons, s.number, s.name, s.heard, s.feeds);
     return s;
   }
 
@@ -213,6 +222,48 @@
       chips.push(chip);
     }
     s.feeds.replaceChildren(...chips);
+  }
+
+  // What the sound check heard on a channel (deskident.py): nothing yet, listening, a proposed role with how sure (press
+  // to accept it: its role, and its name, colour and cameras where proposed; No for not again this run), cannot tell,
+  // or as accepted. Heard alone is ticked. A channel named like talkback is flagged while it is in the stream's mix.
+  function heard(s) {
+    const c = s.channel, f = (ident().channels || []).find(x => x.channel === c);
+    const inMix = f?.talkback_in_stream;
+    const key = JSON.stringify([f, admin(), busy, ident().running]);
+    if (s.heard.dataset.drawn === key) return;
+    s.heard.dataset.drawn = key;
+    const parts = [];
+    if (f?.talkback) {
+      const flag = node(inMix ? 'button' : 'span', inMix ? 'Talkback in the stream: leave out?' : 'Talkback: out of the stream'); flag.className = 'desk-talkback' + (inMix ? ' warn' : '');
+      flag.title = inMix ? `${label(c)} is named like talkback, and talkback should not go to the stream. Press to leave it out of the stream’s mix (its fader kept as it was on the desk; nothing is sent to the desk). Nothing is changed unless you press.`
+        : `${label(c)} is named like talkback: it is out of the stream’s mix or muted, as it should be.`;
+      if (inMix) { flag.type = 'button'; flag.disabled = busy; flag.onclick = () => change({ gain: { channel: c, db: null } }); }
+      parts.push(flag);
+    }
+    if (f && f.state !== 'talkback' && (ident().run || f.proposal)) {
+      if (f.alone) { const a = node('span', '✓ heard alone'); a.className = 'desk-alone'; a.title = `Heard alone for ${f.alone_s} s, while every other channel was quiet: what it heard then was its own source, so those moments count most.`; parts.push(a); }
+      const p = f.proposal;
+      if (p) {
+        const yes = node('button', ''); yes.type = 'button'; yes.className = 'desk-propose' + (p.sure ? ' sure' : ''); yes.dataset.colour = p.colour || FAMILY[p.role] || '';
+        yes.append(node('b', `${roleWord(p.role)}?`), node('small', `${percent(p.certainty)}${p.sure ? ' sure' : ' a guess'}`));
+        const what = [`role ${roleWord(p.role)}`, p.name ? `name “${p.name}”` : null, p.colour ? `colour ${p.colour}` : null, p.cameras?.length ? `cameras ${p.cameras.map(id => (state.cameras || []).find(cam => cam.id === id)?.name || id).join(', ')}` : null].filter(Boolean).join(', ');
+        yes.title = `${f.why}\n\nAccepting puts in: ${what}.${admin() ? '' : ' The administrator accepts, as the names and links are theirs.'}`;
+        yes.setAttribute('aria-label', `Accept ${roleWord(p.role)} for ${label(c)} (${percent(p.certainty)})`);
+        yes.disabled = !admin() || busy;
+        yes.onclick = () => identifySend('/api/desk/identify/accept', { channels: [c] }, `${label(c)}: ${roleWord(p.role)} accepted.`);
+        const no = node('button', 'No'); no.type = 'button'; no.className = 'desk-propose-no'; no.disabled = !admin() || busy;
+        no.setAttribute('aria-label', `Not ${roleWord(p.role)}: do not propose it again for ${label(c)} in this run`);
+        no.onclick = () => identifySend('/api/desk/identify/decline', { channel: c }, `${label(c)}: not proposed again this run.`);
+        parts.push(yes, no);
+      } else {
+        const words = { nothing: 'nothing yet', listening: 'listening…', unsure: 'can’t tell', agrees: `✓ ${roleWord(f.role)}`, declined: `not ${roleWord(f.role)}: said no`, heard: f.role ? roleWord(f.role) : '', silent: 'silent' };
+        const line = node('span', words[f.state] ?? ''); line.className = `desk-heard-${f.state}`; line.title = f.why || '';
+        if (line.textContent) parts.push(line);
+      }
+    }
+    s.heard.replaceChildren(...parts);
+    s.heard.title = f?.why || '';
   }
 
   function masterStrip() {
@@ -315,7 +366,7 @@
       s.clip.setAttribute('aria-label', clip ? `${lab}: clipped at ${clock(clip.at)}${clip.count > 1 ? `, ${clip.count} times` : ''}. Press to clear` : `${lab}: no clip`);
       s.clip.title = clip ? `Clipped at ${clock(clip.at)}${clip.count > 1 ? ` (${clip.count} times since cleared)` : ''}: press to clear` : 'No clip since cleared';
       s.clip.textContent = clip ? clock(clip.at).replace(/\s?[AP]M$/i, '') : '';
-      feeds(s);
+      feeds(s); heard(s);
     }
     if (master) {
       const db = pending.has('master') ? pending.get('master') : m.master_db;
@@ -382,8 +433,47 @@
     leadsLine.textContent = state.leads ? `The desk leads the programme’s sound now${state.leads === 'joined' ? ', the cameras joining it' : ''}: what these faders and mutes do is heard, each change ramped over 50 ms. On air or not, and why, is on Programme sound.`
       : 'The desk does not lead the programme’s sound: these faders and mutes set its mix for when it does (Programme sound, led by the mixing desk).';
     tapLine.textContent = `Where these channels are tapped on the desk — ${state.tap_says}.`;
+    paintIdent();
     paintSetup(); paintConnection();
     message.textContent = said; message.className = said ? 'recording-warning' : '';
+  }
+
+  // ---- Sound-check identification: started and stopped by a person; each strip says what was heard on it ----
+  let identDrawn = '';
+  function paintIdent() {
+    const i = ident(), run = i.run, heardNow = state.state === 'receiving';
+    identify.textContent = i.running ? 'Stop identifying' : run ? 'Identify again' : 'Identify the channels at sound check';
+    identify.setAttribute('aria-pressed', String(!!i.running));
+    identify.disabled = busy || (!i.running && !heardNow);
+    identify.title = i.running ? 'Stop listening: what was heard stays proposed until the next run' : heardNow ? `Listens to each channel on its own while the band line-checks and plays (at most ${i.minutes} minutes), and proposes what it carries` : 'The desk is not heard: switch the node on under Connection';
+    const key = JSON.stringify([i.running, run, i.model, i.model_problem, i.on_air, (i.channels || []).map(f => [f.state, f.proposal?.sure]), admin(), busy, i.cpu_percent]);
+    if (key === identDrawn) return;
+    identDrawn = key;
+    if (!run) { identLine.replaceChildren(); identLine.hidden = true; return; }
+    identLine.hidden = false;
+    const found = i.channels || [], proposed = found.filter(f => f.proposal), sure = proposed.filter(f => f.proposal.sure), alone = found.filter(f => f.alone);
+    const left = Math.max(0, Math.round((run.ends_at - Date.now() / 1000) / 60));
+    const head = node('p', i.running ? `Identifying since ${clock(run.started_at)}, started by ${run.by}; it stops by itself at ${clock(run.ends_at)}, ${left} min from now. Play each channel alone, then together: a channel heard alone counts ${i.alone_weight} times one heard with the band.`
+      : `Identified at sound check from ${clock(run.started_at)}: ${run.ended ? `${run.ended.why} at ${clock(run.ended.at)}` : 'stopped'}.`);
+    const counts = node('p', `${proposed.length} of ${found.length} channel${found.length === 1 ? '' : 's'} proposed, ${sure.length} sure (${percent(i.sure_at)} or more); ${alone.length} heard alone.${i.cpu_percent != null ? ` Listening takes ${i.cpu_percent}% of a core.` : ''}`);
+    const parts = [head, counts];
+    const all = node('button', `Accept all that are sure (${percent(i.sure_at)} or more): ${sure.length}`); all.type = 'button';
+    all.disabled = !admin() || busy || !sure.length;
+    all.onclick = () => identifySend('/api/desk/identify/accept', { sure: true }, `${sure.length} channel${sure.length === 1 ? '' : 's'} accepted.`);
+    parts.push(all);
+    const notes = [];
+    if (!i.model) notes.push(`The sound model is not used (${i.model_problem || 'not loaded'}): the guesses come from measurements alone, so they are coarser: voice, guitar and keys are not told apart, and drums are told by how they sound only.`);
+    if (i.on_air) notes.push('The desk is on air: listening at a slower pace, so the programme mix comes first.');
+    notes.push('Proposals only: nothing changes until accepted. A name is proposed only for a strip with none; two voices are proposed as “vocal”, and which is the lead is yours to say (Set up). Talkback is never guessed from its sound.');
+    if (!admin()) notes.push('Accepting or saying no is the administrator’s, as the names and feed labels are: you can start and stop the listening and see what it hears.');
+    for (const n of notes) { const line = node('small', n); parts.push(line); }
+    identLine.replaceChildren(...parts);
+  }
+  async function identifySend(path, body, done) {
+    busy = true; paint();
+    try { state = await api(path, { method: 'POST', body: JSON.stringify(body) }); said = done; }
+    catch (error) { said = error.message; }
+    finally { busy = false; setupDrawn = ''; identDrawn = ''; paint(); }
   }
 
   // ---- Set up: names, colours (typed by hand: reading them from the mixer is later work) and the tap point ----
@@ -408,9 +498,11 @@
       name.setAttribute('aria-label', `Channel ${channel}: name`);
       const colour = document.createElement('select'); colour.disabled = !may || busy; colour.setAttribute('aria-label', `Channel ${channel}: colour`);
       for (const c of ['', ...(state.colours || [])]) { const o = node('option', c || 'no colour'); o.value = c; o.selected = (n.colour || '') === c; colour.append(o); }
+      const role = document.createElement('select'); role.disabled = !may || busy; role.setAttribute('aria-label', `Channel ${channel}: role`);
+      for (const [value, text] of [['', 'no role'], ...Object.entries(state.roles || {})]) { const o = node('option', text); o.value = value; o.selected = (n.role || '') === value; role.append(o); }
       const row = node('label', ''); row.className = 'desk-name-row'; row.dataset.colour = n.colour || '';
       colour.onchange = () => { row.dataset.colour = colour.value; };
-      row.append(node('span', String(channel)), name, colour);
+      row.append(node('span', String(channel)), name, colour, role);
       // Its feed label: the cameras that show this channel's source, each a toggle, and No to a proposed one.
       const links = node('div', ''); links.className = 'desk-name-feeds'; links.setAttribute('role', 'group'); links.setAttribute('aria-label', `Channel ${channel}: cameras that show it`);
       const have = n.cameras || [], proposed = state.proposals?.[String(channel)] || [];
@@ -428,14 +520,14 @@
           links.append(no);
         }
       }
-      grid.append(row, links); rows.push({ channel, name, colour, was: n });
+      grid.append(row, links); rows.push({ channel, name, colour, role, was: n });
     }
-    const saveNames = node('button', 'Save names and colours'); saveNames.type = 'button'; saveNames.disabled = !may || busy;
+    const saveNames = node('button', 'Save names, colours and roles'); saveNames.type = 'button'; saveNames.disabled = !may || busy;
     saveNames.onclick = () => {
       const strips = {};
       for (const r of rows) {
-        const name = r.name.value.trim(), colour = r.colour.value || null;
-        if (name !== (r.was.name || '') || colour !== (r.was.colour || null)) strips[String(r.channel)] = { name, colour };
+        const name = r.name.value.trim(), colour = r.colour.value || null, role = r.role.value || null;
+        if (name !== (r.was.name || '') || colour !== (r.was.colour || null) || role !== (r.was.role || null)) strips[String(r.channel)] = { name, colour, role };
       }
       if (Object.keys(strips).length) setupSend({ strips }, 'Names saved.'); else { said = 'Nothing changed.'; paint(); }
     };
@@ -457,6 +549,7 @@
     const fromLabel = node('label', 'from channel '); fromLabel.append(from);
     pasteRow.append(node('span', 'Paste names, one a line (a blank line clears that channel’s):'), paste, fromLabel, putIn);
     parts.push(node('p', 'Names and colours, as on the desk’s scribble strips: shown on each strip, under Programme sound, and wherever a channel is named. Typed here; read from the mixer itself is not built yet. '
+      + 'A role says what the channel carries (a lead vocal, the kick, playback, talkback…): set here, or accepted from what Identify the channels at sound check heard. Lead vocal is set here only: two voices sound alike. '
       + 'Under each, the cameras that show that channel’s source (its feed label, pressed to link or unlink at once): shown on the strip in the camera’s colour, with what it shows and ON AIR on the one going out. '
       + 'A camera whose “what it shows” shares a word with the name (Vox and the singer, Kick and the drums) is proposed with a ?: press it to link it, or No. A pasted list leaves the links alone.'), grid, saveNames, pasteRow);
     setupBody.replaceChildren(...parts);

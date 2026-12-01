@@ -1642,6 +1642,7 @@
       const kept = { ...(strips[c] || {}) };
       if ('name' in given) { if (given.name) kept.name = given.name; else delete kept.name; }
       if ('colour' in given) { if (given.colour) kept.colour = given.colour; else delete kept.colour; }
+      if ('role' in given) { if (given.role) kept.role = given.role; else delete kept.role; }
       for (const part of ['cameras', 'declined']) if (part in given) { if (given[part].length) kept[part] = given[part]; else delete kept[part]; }
       if (Object.keys(kept).length) strips[c] = kept; else delete strips[c];
     }
@@ -1675,7 +1676,8 @@
     d.tap_says = DESK_TAPS[d.settings.tap]; d.colours = d.colours || DESK_COLOURS;
     // The feed labels' proposals as the manager made them (deskfeeds.proposals), less what was linked or said no to here.
     d.proposals = Object.fromEntries(Object.entries(d.proposals || {}).map(([c, ids]) => [c, ids.filter(id => !(d.settings.strips[c]?.cameras || []).includes(id) && !(d.settings.strips[c]?.declined || []).includes(id))]).filter(([, ids]) => ids.length));
-    const kept = { settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals };
+    const kept = { settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals,
+      identify: identifyRead(d.settings, d.cameras || [], d.mix), roles: d.roles || DESK_ROLES };
     if (!d.settings.on) return { ...kept, listening: false, problem: null, problems: [], state: 'off' };
     const began = S.deskBegan || (S.deskBegan = t), ran = t - began;
     d.heard_ago_s = 0; d.reported_ago_s = Math.round(ran % 5 * 10) / 10;
@@ -1689,6 +1691,69 @@
     d.meters = (d.meters || []).map((m, i) => ({ ...m, rms_db: levels[i][0], peak_db: levels[i][1], clipped: levels[i][1] != null && levels[i][1] >= -0.1,
       clip_at: clips[m.channel]?.at ?? null, clips: clips[m.channel]?.count ?? 0 }));
     return { ...d, ...kept };
+  }
+  // ---- sound-check identification (deskident.py): the demonstration manager's own run, recorded once its stand-in
+  // node's line check was over (demo-site/build.py), played back here as it happened: each channel listened to in
+  // its turn of the line check (DESK_CHECK, 3 s each), then what was heard on it. Accepting puts the role (and the
+  // name, colour and cameras proposed) on the strip, kept in this tab; saying no is for this run. ----
+  const DESK_ROLES = { lead_vocal: 'lead vocal', vocal: 'vocal', speech: 'speech', kick: 'kick', snare: 'snare', toms: 'toms', overheads: 'overheads', drums_other: 'drums (other)',
+    bass: 'bass', guitar: 'guitar', keys: 'keys', playback: 'playback', audience: 'audience', talkback: 'talkback', unused: 'unused' };
+  const DESK_CHECK = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18], DESK_CHECK_S = 3;
+  function identifyRead(settings, cameras, mix) {
+    const recorded = S.answers['/api/desk#identified']?.identify, run = S.identify, t = now();
+    const idle = { running: false, run: null, channels: [], sure_at: 0.75, guess_at: 0.5, minutes: 20, model: true, model_problem: null, alone_weight: 4 };
+    if (!recorded || !run) return idle;
+    const running = !run.ended && t < run.started + 20 * 60;
+    const ended = run.ended || (running ? null : { at: run.started + 20 * 60, why: 'stopped by itself after 20 minutes' });
+    const since = (ended ? ended.at : t) - run.started, strips = settings.strips || {};
+    const channels = recorded.channels.map(heard => {
+      const c = heard.channel, turn = DESK_CHECK.indexOf(c), strip = strips[String(c)] || {};
+      if (turn >= 0 && since < turn * DESK_CHECK_S) return { channel: c, state: 'nothing', why: 'No signal yet.', proposal: null, alone: false, alone_s: 0, certainty: 0 };
+      if (turn >= 0 && since < (turn + 1) * DESK_CHECK_S) return { channel: c, state: 'listening', why: 'Listening: heard alone, as its line check goes on.', proposal: null, alone: false, alone_s: 0, certainty: 0 };
+      const f = copy(heard);
+      f.role_now = strip.role || null;
+      if (!f.proposal) return f;
+      const role = f.proposal.role;
+      if (strip.role === role || (strip.role === 'lead_vocal' && role === 'vocal')) { f.state = 'agrees'; f.proposal = null; return f; }
+      if ((run.declined || {})[c] === role) { f.state = 'declined'; f.proposal = null; return f; }
+      // Against the strips as they are in this tab: never a name over a typed one, a colour only where none, cameras not linked or said no to.
+      if (strip.name) delete f.proposal.name;
+      if (strip.colour) delete f.proposal.colour;
+      f.proposal.cameras = (f.proposal.cameras || []).filter(id => !(strip.cameras || []).includes(id) && !(strip.declined || []).includes(id) && cameras.some(cam => cam.id === id));
+      return f;
+    });
+    return { ...recorded, running, channels, on_air: false, run: { by: run.by, started_at: run.started, ends_at: run.started + 20 * 60, ended, seconds: Math.round(since) } };
+  }
+  function identifyPost(path, body) {
+    const by = `${S.answers['/api/session']?.name || 'Morgan'} (administrator)`;
+    if (path === '/api/desk/identify') {
+      if (!body || typeof body.run !== 'boolean' || Object.keys(body).length !== 1) return answer({ detail: 'Send {"run": true} or {"run": false}' }, 400);
+      const reading = deskRead();
+      if (body.run && !(reading?.identify?.running)) {
+        if (reading?.state !== 'receiving') return answer({ detail: 'the desk is not heard: switch on the audio node under Connection, and check it is sending' }, 409);
+        S.identify = { started: now(), by, ended: null, declined: {} };
+      } else if (!body.run && S.identify && !S.identify.ended) S.identify.ended = { at: now(), why: `stopped by ${by}` };
+      save(); return answer(deskRead());
+    }
+    const found = Object.fromEntries((deskRead()?.identify?.channels || []).filter(f => f.proposal).map(f => [f.channel, f.proposal]));
+    if (path === '/api/desk/identify/decline') {
+      if (!body || !Number.isInteger(body.channel)) return answer({ detail: 'Send {"channel": 1 to 64}' }, 400);
+      if (!found[body.channel]) return answer({ detail: 'Nothing is proposed for that channel now' }, 409);
+      S.identify.declined = { ...(S.identify.declined || {}), [body.channel]: found[body.channel].role };
+      save(); return answer(deskRead());
+    }
+    // Accept: {"channels": [...]} or {"sure": true}, as the manager takes them.
+    const chosen = body?.sure === true ? Object.keys(found).map(Number).filter(c => found[c].sure) : body?.channels;
+    if (!Array.isArray(chosen) || chosen.some(c => !Number.isInteger(c))) return answer({ detail: 'Send {"channels": [1 to 64, ...]} or {"sure": true}' }, 400);
+    if (!chosen.length) return answer({ detail: 'No proposal is sure (75% or more) yet' }, 409);
+    if (chosen.some(c => !found[c])) return answer({ detail: 'Nothing is proposed for that channel now: the page will show what is' }, 409);
+    const strips = deskSettings(S.answers['/api/desk']?.settings).strips, kept = { ...(S.deskStrips || {}) };
+    for (const c of chosen) {
+      const p = found[c], strip = strips[String(c)] || {};
+      kept[String(c)] = { ...(kept[String(c)] || {}), role: p.role, ...(p.name && !strip.name ? { name: p.name } : {}), ...(p.colour && !strip.colour ? { colour: p.colour } : {}),
+        ...(p.cameras?.length ? { cameras: [...(strip.cameras || []), ...p.cameras] } : {}) };
+    }
+    S.deskStrips = kept; save(); return answer(deskRead());
   }
   // The meters' frame, as /api/desk/meters sends it: the channels' levels, the held clips, and the stream's own mix of
   // the desk (its faders, mutes and master over the channels' loudness) while the desk leads the programme.
@@ -2822,7 +2887,8 @@
         if (!body.strips || typeof body.strips !== 'object' || Array.isArray(body.strips)) return answer({ detail: 'strips is {channel: {name, colour}}' }, 400);
         for (const [c, strip] of Object.entries(body.strips)) {
           if (!/^\d+$/.test(c) || Number(c) < 1 || Number(c) > 64) return answer({ detail: 'a channel is 1 to 64' }, 400);
-          if (!strip || typeof strip !== 'object' || !Object.keys(strip).length || Object.keys(strip).some(k => !['name', 'colour', 'cameras', 'declined'].includes(k))) return answer({ detail: 'each channel has a name, a colour, its cameras or what was declined' }, 400);
+          if (!strip || typeof strip !== 'object' || !Object.keys(strip).length || Object.keys(strip).some(k => !['name', 'colour', 'role', 'cameras', 'declined'].includes(k))) return answer({ detail: 'each channel has a name, a colour, a role, its cameras or what was declined' }, 400);
+          if ('role' in strip && strip.role !== null && !(strip.role in DESK_ROLES)) return answer({ detail: `a role is one of ${Object.keys(DESK_ROLES).join(', ')}, or null for none` }, 400);
           const paired = new Set((cams()?.cameras || []).map(c => c.id));
           for (const part of ['cameras', 'declined']) {
             if (!(part in strip)) continue;
@@ -2833,7 +2899,7 @@
           if ('colour' in strip && strip.colour !== null && !DESK_COLOURS.includes(strip.colour)) return answer({ detail: `a colour is one of ${DESK_COLOURS.join(', ')}, or null for none` }, 400);
         }
         const kept = { ...(S.deskStrips || {}) };
-        for (const [c, strip] of Object.entries(body.strips)) kept[String(Number(c))] = { ...(kept[String(Number(c))] || {}), ...('name' in strip ? { name: strip.name.trim().split(/\s+/).join(' ') } : {}), ...('colour' in strip ? { colour: strip.colour } : {}), ...('cameras' in strip ? { cameras: [...new Set(strip.cameras)] } : {}), ...('declined' in strip ? { declined: [...new Set(strip.declined)] } : {}) };
+        for (const [c, strip] of Object.entries(body.strips)) kept[String(Number(c))] = { ...(kept[String(Number(c))] || {}), ...('name' in strip ? { name: strip.name.trim().split(/\s+/).join(' ') } : {}), ...('colour' in strip ? { colour: strip.colour } : {}), ...('role' in strip ? { role: strip.role } : {}), ...('cameras' in strip ? { cameras: [...new Set(strip.cameras)] } : {}), ...('declined' in strip ? { declined: [...new Set(strip.declined)] } : {}) };
         S.deskStrips = kept;
       }
       if ('tap' in body) S.deskTap = body.tap;
@@ -2846,6 +2912,7 @@
       const wrong = deskMixChange(body);
       return wrong ? answer({ detail: wrong }, 400) : answer(deskRead());
     }
+    if (path.startsWith('/api/desk/identify')) return identifyPost(path, body);
     if (path === '/api/desk/clips') {
       // A held clip let go ({"channel": n}), or every one ({}).
       if (!body || typeof body !== 'object' || Object.keys(body).some(k => k !== 'channel') || ('channel' in body && (!Number.isInteger(body.channel) || body.channel < 1 || body.channel > 64))) return answer({ detail: 'Send {} for every channel, or {"channel": 1 to 64}' }, 400);

@@ -488,8 +488,25 @@ button.desk-feed.proposed { min-height:28px; width:100%; border:1px dashed var(-
 .desk-feed-toggle[aria-pressed=true] { background:#245574; border-color:#5fb4ee; border-left-color:var(--camera); color:#fff; }
 .desk-feed-toggle.proposed { border-style:dashed; } .desk-feed-no { min-height:32px; padding:0 8px; border-radius:16px; font-size:var(--text-xs); }
 .desk-names { display:grid; grid-template-columns:minmax(0,1fr); gap:4px 16px; margin:8px 0; max-width:720px; }
-details.fold .desk-name-row, .desk-name-row { display:grid; grid-template-columns:2.2em minmax(0,1fr) 7.5em; align-items:center; gap:6px; margin:0 !important; font-variant-numeric:tabular-nums; }
+details.fold .desk-name-row, .desk-name-row { display:grid; grid-template-columns:2.2em minmax(0,1fr) 7.5em 8.5em; align-items:center; gap:6px; margin:0 !important; font-variant-numeric:tabular-nums; }
 .desk-name-row input { min-width:0; padding:8px; border-top:3px solid #2c3e4f; } .desk-name-row select { margin:0; }
 .desk-paste { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; margin:12px 0; } .desk-paste > span { flex-basis:100%; }
 .desk-paste textarea { flex:1 1 220px; min-height:6em; } .desk-paste input { width:4em; }
+/* Sound-check identification (deskident.py): the run's line, and what each strip was heard as. */
+.desk-ident { margin:4px 0 8px; padding:8px 10px; border:1px solid #2c3e4f; border-radius:6px; background:#101a23; } .desk-ident[hidden] { display:none; }
+.desk-ident p { margin:0 0 6px; } .desk-ident small { display:block; color:#b7c6d4; margin-top:4px; } .desk-ident button { min-height:44px; padding:0 12px; }
+.desk-identify[aria-pressed=true] { background:#245574; border-color:#5fb4ee; color:#fff; }
+.desk-heard { display:flex; flex-direction:column; gap:3px; margin-top:4px; font-size:10px; line-height:1.25; text-align:center; color:#b7c6d4; }
+.desk-heard:empty { display:none; }
+.desk-alone { color:#4cd17f; font-weight:600; }
+.desk-propose { width:100%; min-height:36px; padding:2px; border-radius:4px; border:1px dashed #8aa1b5; border-top:3px solid #8aa1b5; background:transparent; color:#eef4f8; font-size:10px; line-height:1.2; }
+.desk-propose b, .desk-propose small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; } .desk-propose small { color:#b7c6d4; }
+.desk-propose.sure { border-style:solid; border-top-width:3px; background:#18232d; }
+.desk-propose[data-colour=red] { border-top-color:#ff5a5a; } .desk-propose[data-colour=yellow] { border-top-color:#f5d547; } .desk-propose[data-colour=green] { border-top-color:#4cd17f; }
+.desk-propose[data-colour=cyan] { border-top-color:#3fd0e0; } .desk-propose[data-colour=blue] { border-top-color:#5fa8ff; } .desk-propose[data-colour=pink] { border-top-color:#ff7ac6; }
+.desk-propose[data-colour=grey] { border-top-color:#a7b4bf; } .desk-propose[data-colour=purple] { border-top-color:#b48cff; } .desk-propose[data-colour=orange] { border-top-color:#ff9f43; }
+.desk-propose-no { min-height:28px; padding:0; border-radius:4px; font-size:10px; }
+.desk-heard-agrees { color:#4cd17f; } .desk-heard-declined { color:#8aa1b5; text-decoration:line-through; } .desk-heard-unsure { color:#ffd17a; } .desk-heard-nothing, .desk-heard-silent { color:#6f8698; }
+.desk-talkback { display:block; padding:2px; border-radius:4px; border:1px solid #547087; font-size:10px; line-height:1.2; color:#b7c6d4; }
+button.desk-talkback.warn { width:100%; min-height:36px; border-color:#ff9f43; background:#4a2a0e; color:#ffd17a; font-weight:600; }
 @media (max-width: 600px) { .desk-console { --strip-body:180px; } .desk-strip { width:60px; } .desk-master { width:84px; } }
