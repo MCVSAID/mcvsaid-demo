@@ -1620,13 +1620,63 @@
   }
   // ---- the mixing desk (deskaudio.py): the audio node's channels as the demonstration manager received them from its
   // stand-in node, kept going here: each channel's meter moves about where it was recorded, the counts and the time
-  // since the node began run on, and the settings are kept as set (switched off, nothing is heard).
+  // since the node began run on, and the settings are kept as set (switched off, nothing is heard). Its names, colours
+  // and where it is tapped (deskaudio.change), its strips' faders and mutes (deskmix.change) and its held clips are
+  // kept in this tab, as the manager keeps them.
+  const DESK_TAPS = {
+    unsaid: 'not said: an MR18 as it comes sends its channels to USB straight after the preamps, so most likely the desk\'s EQ, compression and effects are not in these channels',
+    preamp: 'straight after each channel\'s preamp: the desk\'s EQ, compression and effects are not in these channels',
+    pre_fader: 'before each channel\'s fader: its EQ and compression are in these channels; its fader, its mute and the desk\'s effects are not',
+    post_fader: 'after each channel\'s fader: its EQ, compression, fader and mute are in these channels (a fader the engineer moves moves the stream too); the desk\'s effects are not' };
+  const DESK_COLOURS = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'grey'];
+  const DESK_CLIPS = 4;                   // the channel the stand-in node drives into clipping: its rack tom's fill, once every 4 s
+  // The desk's mix as set: what was recorded, with what was changed here over it (a fader back at 0 has no gain kept).
+  function deskMix(base) {
+    const m = S.deskMix || {}, gains = { ...((base || {}).gains_db || {}), ...(m.gains_db || {}) };
+    for (const [c, db] of Object.entries(gains)) if (db === 0) delete gains[c];
+    return { mode: 'channels', pair: [17, 18], muted: [], master_db: 0, bypass: false, meter_point: 'desk', ...(base || {}), ...m, gains_db: gains };
+  }
+  function deskSettings(base) {
+    const strips = copy((base || {}).strips || {});
+    for (const [c, given] of Object.entries(S.deskStrips || {})) {
+      const kept = { ...(strips[c] || {}) };
+      if ('name' in given) { if (given.name) kept.name = given.name; else delete kept.name; }
+      if ('colour' in given) { if (given.colour) kept.colour = given.colour; else delete kept.colour; }
+      for (const part of ['cameras', 'declined']) if (part in given) { if (given[part].length) kept[part] = given[part]; else delete kept[part]; }
+      if (Object.keys(kept).length) strips[c] = kept; else delete strips[c];
+    }
+    return { ...(base || {}), ...(S.desk || {}), strips, tap: S.deskTap || (base || {}).tap || 'unsaid' };
+  }
+  // The rack tom's last clipped fill, held until cleared (deskaudio.Meters): one at 3 s into every 4.
+  function deskClips(t) {
+    const fill = Math.floor((t - 3) / 4) * 4 + 3, cleared = (S.deskClipsCleared || {})[DESK_CLIPS] ?? 0;
+    if (fill <= cleared) return {};
+    return { [DESK_CLIPS]: { at: fill, count: Math.min(40, 2 * Math.max(1, Math.floor((fill - Math.max(cleared, fill - 60)) / 4))) } };
+  }
+  // Each channel's level now, about where it was recorded, moving as music does (the meters' frame, 25 a second).
+  function deskLevels(recorded, t) {
+    const beat = Math.sin(t * Math.PI * 2) * 0.5 + 0.5, fill = ((t - 3) % 4 + 4) % 4;
+    return (recorded || []).map((m, i) => {
+      if (m.peak_db == null) return [null, null];
+      const move = (Math.sin(t * 1.7 + i * 1.3) * 3 + beat * (i < 7 ? 6 : 2)) - 3;
+      let rms = Math.min(-1, Math.round((m.rms_db + move) * 10) / 10), peak = Math.min(-0.2, Math.round((Math.max(m.peak_db + move, rms + 3)) * 10) / 10);
+      if (i + 1 === DESK_CLIPS) { const hit = Math.exp(-fill * 3); rms = Math.round((-40 + 30 * hit) * 10) / 10; peak = fill < 0.05 ? 0 : Math.round(Math.max(-60, 20 * Math.log10(hit + 0.003)) * 10) / 10; }
+      return [rms, peak];
+    });
+  }
   function deskRead() {
     const recorded = S.answers['/api/desk'];
     if (!recorded) return null;
-    const d = copy(recorded), kept = S.desk || {}, t = now();
-    d.settings = { ...d.settings, ...kept };
-    if (!d.settings.on) return { settings: d.settings, listening: false, problem: null, state: 'off' };
+    const d = copy(recorded), t = now();
+    d.settings = deskSettings(d.settings);
+    d.mix = deskMix(d.mix);
+    d.leads = S.programmeSound?.desk ? (S.programmeSound.desk === 'mixed' ? 'joined' : 'alone') : null;
+    d.taps = d.taps || Object.fromEntries(Object.entries(DESK_TAPS).map(([k, v]) => [k, v.split(':')[0]]));
+    d.tap_says = DESK_TAPS[d.settings.tap]; d.colours = d.colours || DESK_COLOURS;
+    // The feed labels' proposals as the manager made them (deskfeeds.proposals), less what was linked or said no to here.
+    d.proposals = Object.fromEntries(Object.entries(d.proposals || {}).map(([c, ids]) => [c, ids.filter(id => !(d.settings.strips[c]?.cameras || []).includes(id) && !(d.settings.strips[c]?.declined || []).includes(id))]).filter(([, ids]) => ids.length));
+    const kept = { settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals };
+    if (!d.settings.on) return { ...kept, listening: false, problem: null, problems: [], state: 'off' };
     const began = S.deskBegan || (S.deskBegan = t), ran = t - began;
     d.heard_ago_s = 0; d.reported_ago_s = Math.round(ran % 5 * 10) / 10;
     if (d.totals) {
@@ -1635,15 +1685,56 @@
       d.loss_percent = Math.round(1e5 * d.totals.lost / (d.totals.packets + d.totals.lost)) / 1000;
       if (lost) d.gaps = [...(d.gaps || []), { at: began + lost * 1.8, ms: 0.5, packets: 1 }].slice(-20);
     }
-    // Each meter a little up or down from where it was recorded, as music moves; a silent channel stays silent.
-    const beat = Math.sin(t * Math.PI * 2) * 0.5 + 0.5;
-    d.meters = (d.meters || []).map((m, i) => {
-      if (m.peak_db == null) return m;
-      const move = (Math.sin(t * 1.7 + i * 1.3) * 3 + beat * (i < 7 ? 6 : 2)) - 3;
-      const rms = Math.min(-1, Math.round((m.rms_db + move) * 10) / 10);
-      return { ...m, rms_db: rms, peak_db: Math.min(-0.2, Math.round((Math.max(m.peak_db + move, rms + 3)) * 10) / 10) };
-    });
-    return d;
+    const levels = deskLevels(d.meters, t), clips = deskClips(t);
+    d.meters = (d.meters || []).map((m, i) => ({ ...m, rms_db: levels[i][0], peak_db: levels[i][1], clipped: levels[i][1] != null && levels[i][1] >= -0.1,
+      clip_at: clips[m.channel]?.at ?? null, clips: clips[m.channel]?.count ?? 0 }));
+    return { ...d, ...kept };
+  }
+  // The meters' frame, as /api/desk/meters sends it: the channels' levels, the held clips, and the stream's own mix of
+  // the desk (its faders, mutes and master over the channels' loudness) while the desk leads the programme.
+  function deskMeters() {
+    const recorded = S.answers['/api/desk'], t = now(), settings = deskSettings(recorded?.settings);
+    if (!recorded || !settings.on) return { state: 'off', at: t, levels: [], clips: {}, mix: null };
+    const levels = deskLevels(recorded.meters, t), m = deskMix(recorded.mix);
+    let mix = null;
+    if (deskOnAir()) {
+      let power = 0, peak = null;
+      levels.forEach(([rms, pk], i) => {
+        const c = i + 1, gain = m.mode === 'pair' ? (m.pair.includes(c) ? 0 : null) : (m.gains_db[String(c)] === undefined ? 0 : m.gains_db[String(c)]);
+        if (rms == null || gain === null || m.muted.includes(c)) return;
+        power += 10 ** ((rms + gain + m.master_db) / 10); peak = Math.max(peak ?? -96, pk + gain + m.master_db);
+      });
+      mix = power ? [Math.round(10 * 10 * Math.log10(power)) / 10, Math.round(10 * Math.min(0, peak)) / 10] : [null, null];
+    }
+    return { state: 'receiving', at: t, levels, clips: deskClips(t), mix };
+  }
+  window.concertDemo = Object.assign(window.concertDemo || {}, { deskMeters });
+  // The desk's mix changed by hand (deskmix.change), checked as the manager checks it and kept in this tab: from the
+  // Mixing desk tab's strips (POST /api/desk/mix) and Programme sound ({"desk_mix": ...}). The error's words, or null.
+  function deskMixChange(m) {
+    const mix = { ...(S.deskMix || {}) };
+    const allowed = ['mode', 'pair', 'gain', 'mute', 'master_db', 'bypass', 'meter_point'];
+    if (!m || typeof m !== 'object' || !Object.keys(m).length || Object.keys(m).some(k => !allowed.includes(k))) return 'give mode, pair, gain, mute, master_db, bypass or meter_point';
+    if ('mode' in m) { if (!['channels', 'pair'].includes(m.mode)) return 'mode is channels (each at its gain) or pair (two channels as left and right)'; mix.mode = m.mode; }
+    if ('pair' in m) { if (!Array.isArray(m.pair) || m.pair.length !== 2 || !m.pair.every(c => Number.isInteger(c) && c >= 1 && c <= 64)) return 'pair is two channels, 1 to 64: [left, right]'; mix.pair = m.pair; }
+    if ('master_db' in m) { if (typeof m.master_db !== 'number' || m.master_db < -30 || m.master_db > 12) return 'master_db is -30 to 12'; mix.master_db = m.master_db; }
+    if ('meter_point' in m) { if (!['desk', 'fader'].includes(m.meter_point)) return 'meter_point is desk (as it comes) or fader (after the strip)'; mix.meter_point = m.meter_point; }
+    if (m.gain) {
+      const { channel, db } = m.gain;
+      if (!Number.isInteger(channel) || channel < 1 || channel > 64) return 'channel is 1 to 64';
+      if (db !== null && (typeof db !== 'number' || db < -60 || db > 12)) return 'db is -60 to 12, or null to leave the channel out';
+      mix.gains_db = { ...(mix.gains_db || {}), [String(channel)]: db };
+    }
+    if (m.mute) {
+      const { channel, on } = m.mute;
+      if (!Number.isInteger(channel) || channel < 1 || channel > 64) return 'channel is 1 to 64';
+      if (typeof on !== 'boolean') return 'on is true (muted) or false';
+      const muted = new Set(mix.muted || deskMix(S.answers['/api/desk']?.mix).muted);
+      if (on) muted.add(channel); else muted.delete(channel);
+      mix.muted = [...muted].sort((a, b) => a - b);
+    }
+    if ('bypass' in m) { if (typeof m.bypass !== 'boolean') return 'bypass is true or false'; mix.bypass = m.bypass; if (m.bypass) S.deskBypassedAt = now(); else S.deskOnAt = now(); }
+    S.deskMix = mix; save(); return null;
   }
   // The mixing desk leading the programme's sound (deskmix.py), as the demonstration manager reported it with the desk
   // leading (demo-site/build.py records its block): its health kept going as deskRead keeps the Mixing desk tab, its
@@ -1654,7 +1745,8 @@
     if (!recorded) return null;
     const d = JSON.parse(JSON.stringify(recorded)), heard = deskRead(), t = now();
     d.leads = chosen.desk === 'mixed' ? 'joined' : 'alone';
-    d.mix = { ...d.mix, ...(S.deskMix || {}), gains_db: { ...d.mix.gains_db, ...((S.deskMix || {}).gains_db || {}) } };
+    d.mix = deskMix(d.mix);
+    d.names = Object.fromEntries(Object.entries(deskSettings(S.answers['/api/desk']?.settings).strips).filter(([, n]) => n.name).map(([c, n]) => [c, n.name]));
     d.listening = !!heard && heard.state !== 'off';
     if (d.receiver && heard) d.receiver = { ...d.receiver, state: heard.state, meters: heard.meters || [], heard_ago_s: 0 };
     if (!d.listening) d.receiver = null;
@@ -2718,15 +2810,48 @@
     if (path === '/api/voice') return voiceShotPost(body);
     if (path === '/api/desk') {
       // The mixing desk's settings (deskaudio.change), checked as the manager checks them and kept in this tab.
-      const allowed = ['on', 'host', 'port', 'channels'];
-      if (!body || typeof body !== 'object' || Object.keys(body).some(k => !allowed.includes(k))) return answer({ detail: 'give on, host, port or channels' }, 400);
+      const allowed = ['on', 'host', 'port', 'channels', 'strips', 'tap'];
+      if (!body || typeof body !== 'object' || Object.keys(body).some(k => !allowed.includes(k))) return answer({ detail: 'give on, host, port, channels, strips or tap' }, 400);
       if ('on' in body && typeof body.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400);
       if ('port' in body && (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65534)) return answer({ detail: 'port is 1024 to 65534 (the sender reports come to the next one)' }, 400);
       if ('port' in body && body.port + 1 >= 9990 && body.port <= 10063) return answer({ detail: 'ports 9990 to 10063 are the programme mix’s and the cameras’' }, 400);
       if ('channels' in body && (!Number.isInteger(body.channels) || body.channels < 1 || body.channels > 64)) return answer({ detail: 'channels is 1 to 64' }, 400);
       if ('host' in body && (typeof body.host !== 'string' || (body.host.trim() && !/^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(body.host.trim())))) return answer({ detail: 'host is the node’s name or address, or empty for any' }, 400);
-      S.desk = { ...(S.desk || {}), ...body, ...('host' in body ? { host: body.host.trim() } : {}) };
+      if ('tap' in body && !(body.tap in DESK_TAPS)) return answer({ detail: `tap is one of ${Object.keys(DESK_TAPS).join(', ')}` }, 400);
+      if ('strips' in body) {
+        if (!body.strips || typeof body.strips !== 'object' || Array.isArray(body.strips)) return answer({ detail: 'strips is {channel: {name, colour}}' }, 400);
+        for (const [c, strip] of Object.entries(body.strips)) {
+          if (!/^\d+$/.test(c) || Number(c) < 1 || Number(c) > 64) return answer({ detail: 'a channel is 1 to 64' }, 400);
+          if (!strip || typeof strip !== 'object' || !Object.keys(strip).length || Object.keys(strip).some(k => !['name', 'colour', 'cameras', 'declined'].includes(k))) return answer({ detail: 'each channel has a name, a colour, its cameras or what was declined' }, 400);
+          const paired = new Set((cams()?.cameras || []).map(c => c.id));
+          for (const part of ['cameras', 'declined']) {
+            if (!(part in strip)) continue;
+            if (!Array.isArray(strip[part]) || strip[part].length > 8 || strip[part].some(id => typeof id !== 'string')) return answer({ detail: `${part} is a list of at most 8 camera ids` }, 400);
+            if (strip[part].some(id => !paired.has(id))) return answer({ detail: 'No such camera' }, 404);
+          }
+          if ('name' in strip && (typeof strip.name !== 'string' || strip.name.trim().length > 16 || /[\x00-\x1f\x7f]/.test(strip.name))) return answer({ detail: 'a name is up to 16 characters, on one line' }, 400);
+          if ('colour' in strip && strip.colour !== null && !DESK_COLOURS.includes(strip.colour)) return answer({ detail: `a colour is one of ${DESK_COLOURS.join(', ')}, or null for none` }, 400);
+        }
+        const kept = { ...(S.deskStrips || {}) };
+        for (const [c, strip] of Object.entries(body.strips)) kept[String(Number(c))] = { ...(kept[String(Number(c))] || {}), ...('name' in strip ? { name: strip.name.trim().split(/\s+/).join(' ') } : {}), ...('colour' in strip ? { colour: strip.colour } : {}), ...('cameras' in strip ? { cameras: [...new Set(strip.cameras)] } : {}), ...('declined' in strip ? { declined: [...new Set(strip.declined)] } : {}) };
+        S.deskStrips = kept;
+      }
+      if ('tap' in body) S.deskTap = body.tap;
+      const { strips, tap, ...rest } = body;
+      S.desk = { ...(S.desk || {}), ...rest, ...('host' in rest ? { host: rest.host.trim() } : {}) };
       save(); return answer(deskRead());
+    }
+    if (path === '/api/desk/mix') {
+      // The strips' faders, mutes, the master, the pair and the meters' choice: as {"desk_mix"} to Programme sound.
+      const wrong = deskMixChange(body);
+      return wrong ? answer({ detail: wrong }, 400) : answer(deskRead());
+    }
+    if (path === '/api/desk/clips') {
+      // A held clip let go ({"channel": n}), or every one ({}).
+      if (!body || typeof body !== 'object' || Object.keys(body).some(k => k !== 'channel') || ('channel' in body && (!Number.isInteger(body.channel) || body.channel < 1 || body.channel > 64))) return answer({ detail: 'Send {} for every channel, or {"channel": 1 to 64}' }, 400);
+      const cleared = { ...(S.deskClipsCleared || {}) };
+      if ('channel' in body) cleared[body.channel] = now(); else cleared[DESK_CLIPS] = now();
+      S.deskClipsCleared = cleared; save(); return answer(deskRead());
     }
     if (path === '/api/programme-sound') {
       // Programme sound from one camera (programmesound.py), as the manager answers; and lip sync on its own.
@@ -2737,18 +2862,8 @@
       if (body.mix_db) { S.mixDb = { ...(S.mixDb || {}), [body.mix_db.camera]: body.mix_db.db }; netSound(); save(); return answer(programmeSound()); }
       if (body.desk_mix) {
         // The desk's mix by hand (deskmix.change), and bypass: kept in the tab, as the manager keeps them in its settings.
-        const m = body.desk_mix, mix = { ...(S.deskMix || {}) };
-        if ('mode' in m) { if (!['channels', 'pair'].includes(m.mode)) return answer({ detail: 'mode is channels (each at its gain) or pair (two channels as left and right)' }, 400); mix.mode = m.mode; }
-        if ('pair' in m) { if (!Array.isArray(m.pair) || m.pair.length !== 2 || !m.pair.every(c => Number.isInteger(c) && c >= 1 && c <= 64)) return answer({ detail: 'pair is two channels, 1 to 64: [left, right]' }, 400); mix.pair = m.pair; }
-        if ('master_db' in m) { if (typeof m.master_db !== 'number' || m.master_db < -30 || m.master_db > 12) return answer({ detail: 'master_db is -30 to 12' }, 400); mix.master_db = m.master_db; }
-        if (m.gain) {
-          const { channel, db } = m.gain;
-          if (!Number.isInteger(channel) || channel < 1 || channel > 64) return answer({ detail: 'channel is 1 to 64' }, 400);
-          if (db !== null && (typeof db !== 'number' || db < -60 || db > 12)) return answer({ detail: 'db is -60 to 12, or null to leave the channel out' }, 400);
-          mix.gains_db = { ...(mix.gains_db || {}), [String(channel)]: db };
-        }
-        if ('bypass' in m) { if (typeof m.bypass !== 'boolean') return answer({ detail: 'bypass is true or false' }, 400); mix.bypass = m.bypass; if (m.bypass) S.deskBypassedAt = now(); else S.deskOnAt = now(); }
-        S.deskMix = mix; save(); return answer(programmeSound());
+        const wrong = deskMixChange(body.desk_mix);
+        return wrong ? answer({ detail: wrong }, 400) : answer(programmeSound());
       }
       if (body.others && !['aligned', 'muted', 'auto', 'mixed'].includes(body.others)) return answer({ detail: 'others is aligned, muted, auto or mixed' }, 400);
       if ('desk' in body && typeof body.desk !== 'boolean') return answer({ detail: 'desk is true (the mixing desk leads) or false' }, 400);

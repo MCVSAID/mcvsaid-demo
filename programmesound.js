@@ -191,11 +191,11 @@
   }
 
   // The mixing desk leading the programme's sound (deskmix.py): on air or not and why, bypass, its health, its timing,
-  // and its mix by hand (each channel's gain, or a stereo pair).
+  // and where its mix by hand is (the Mixing desk tab).
   function deskPart(d, leader) {
     const out = [], o = d.on_air || {}, r = d.receiver, mix = d.mix, at = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     const leaderName = leader?.name || 'the leading camera';
-    const air = node('p', !d.listening ? 'The desk is not being listened for: switch it on under Mixing desk (above). The cameras’ sound is on air meanwhile.'
+    const air = node('p', !d.listening ? 'The desk is not being listened for: switch it on on the Mixing desk tab (Connection). The cameras’ sound is on air meanwhile.'
       : o.on_air ? `The mixing desk is on air${o.stereo ? ', in stereo' : ''}${o.since ? ` since ${at(o.since)}` : ''}.`
         : `The desk is off air: ${o.why || 'the programme mix is not going'}. ${d.leads === 'alone' ? `${leaderName}’s microphone` : 'The cameras’ mix'} is on air meanwhile.`);
     air.className = o.on_air ? 'activity done' : 'recording-warning';
@@ -220,39 +220,17 @@
         : `and its trim ${k.trim_ms} ms, ${k.by === 'beacon' ? 'set from the stage beacon' : 'measured with the flashes'} at ${at(k.at)}.${(k.stale || []).length ? ` No longer known to hold: ${k.stale.join('; ')}. Measure it again.` : ''}`));
     if (!k || (k.stale || []).length) timing.className = 'recording-warning';
     out.push(timing);
-    // The mix by hand: each channel at its gain, or two channels as a stereo pair (a stream bus the board sends there).
-    const row = node('p', ''); row.className = 'recipe-load-row';
-    const mode = document.createElement('select'); mode.disabled = busy; mode.setAttribute('aria-label', 'How the desk’s channels are mixed');
-    for (const [value, text] of [['channels', 'each channel at its gain, as one sound'], ['pair', 'a stereo pair as it comes (the board’s stream bus)']]) { const opt = node('option', text); opt.value = value; opt.selected = mix.mode === value; mode.append(opt); }
-    mode.onchange = () => send({ desk_mix: { mode: mode.value } });
-    const master = document.createElement('input'); master.type = 'number'; master.min = -30; master.max = 12; master.step = 1; master.value = mix.master_db; master.disabled = busy; master.setAttribute('aria-label', 'The desk’s master, decibels');
-    master.onchange = () => send({ desk_mix: { master_db: Math.max(-30, Math.min(12, Number(master.value) || 0)) } });
-    row.append(node('span', 'The desk’s channels: '), mode, node('span', ' · master '), master, node('span', ' dB'));
-    if (mix.mode === 'pair') {
-      for (const [index, side] of [[0, 'left'], [1, 'right']]) {
-        const ch = document.createElement('input'); ch.type = 'number'; ch.min = 1; ch.max = 64; ch.value = mix.pair[index]; ch.disabled = busy; ch.setAttribute('aria-label', `The pair’s ${side} channel`);
-        ch.onchange = () => { const pair = [...mix.pair]; pair[index] = Math.max(1, Math.min(64, Math.round(Number(ch.value)) || pair[index])); send({ desk_mix: { pair } }); };
-        row.append(node('span', ` · ${side} `), ch);
-      }
-    }
-    out.push(row);
-    if (mix.mode === 'channels') {
-      const grid = node('div', ''); grid.className = 'desk-meters';
-      for (const m of (r && r.meters) || []) {
-        const db = mix.gains_db[String(m.channel)], line = node('div', ''); line.className = 'desk-meter with-gain' + (m.clipped ? ' clipped' : '');
-        const width = v => v == null ? 0 : Math.max(0, Math.min(100, (v + 60) / 60 * 100));
-        const bar = node('span', ''); bar.className = 'desk-bar';
-        const fill = node('span', ''); fill.className = 'desk-rms'; fill.style.width = `${width(m.rms_db)}%`;
-        const peak = node('span', ''); peak.className = 'desk-peak'; peak.style.left = `${width(m.peak_db)}%`;
-        bar.append(fill, peak);
-        const gain = document.createElement('input'); gain.type = 'number'; gain.min = -60; gain.max = 12; gain.step = 1; gain.disabled = busy; gain.placeholder = 'off';
-        gain.value = db === null ? '' : db ?? 0; gain.setAttribute('aria-label', `Channel ${m.channel}: gain in the desk’s mix, decibels (empty: left out)`);
-        gain.onchange = () => send({ desk_mix: { gain: { channel: m.channel, db: gain.value === '' ? null : Math.max(-60, Math.min(12, Number(gain.value) || 0)) } } });
-        line.append(node('span', `${m.channel}`), bar, node('small', m.peak_db == null ? 'silent' : `${m.peak_db} dB`), gain);
-        grid.append(line);
-      }
-      if (grid.childElementCount) out.push(grid, node('small', 'Each channel’s level as it comes from the desk (before its gain), and its gain in the desk’s mix: 0 is as it comes, empty leaves it out. Set by hand: nothing here moves by itself yet.'));
-    }
+    // The desk's own mix (faders, mutes, the master, the stereo pair) is on the Mixing desk tab, a strip a channel:
+    // said here in a line, with the channels by name, not drawn again.
+    const name = c => d.names?.[String(c)] ? `${d.names[String(c)]} (${c})` : `channel ${c}`;
+    const muted = mix.muted || [], out_ = Object.entries(mix.gains_db || {}).filter(([, db]) => db === null).map(([c]) => Number(c));
+    const where = node('p', mix.mode === 'pair'
+      ? `The desk’s mix: the board’s stereo pair as it comes, ${name(mix.pair[0])} left and ${name(mix.pair[1])} right${muted.filter(c => mix.pair.includes(c)).length ? ` (${muted.filter(c => mix.pair.includes(c)).map(name).join(' and ')} muted)` : ''}, master ${mix.master_db > 0 ? '+' : ''}${mix.master_db} dB. `
+      : `The desk’s mix: each channel at its fader, master ${mix.master_db > 0 ? '+' : ''}${mix.master_db} dB${muted.length ? `; muted: ${muted.map(name).join(', ')}` : ''}${out_.length ? `; left out: ${out_.map(name).join(', ')}` : ''}. `);
+    const link = node('a', 'Its faders, mutes and names are on the Mixing desk tab');
+    link.href = '/sound#desk'; link.onclick = event => { event.preventDefault(); history.pushState(null, '', '/sound#desk'); show('/sound'); };
+    where.append(link, node('span', '.'));
+    out.push(where);
     return out;
   }
 

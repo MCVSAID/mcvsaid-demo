@@ -380,6 +380,7 @@ window.concert = {
     // An administrator who has changed this account's role: the page is drawn again for what it may do now.
     if (this.role && data.role && data.role !== this.role) { location.reload(); return; }
     this.latest = data; this.fedAt = Date.now(); this.show();
+    document.dispatchEvent(new Event('concert-fed'));           // what is on air, for whoever shows it (the desk's feed labels)
   },
   async poll() {
     if (!this.session || this.session.role === 'tech' || Date.now() - this.fedAt < 4000) return;     // a setup tech's page reads only /api/calibrate
