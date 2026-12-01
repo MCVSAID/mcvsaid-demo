@@ -8,7 +8,10 @@
 // ingredients for the host to go over (ingredients_first): each ticked as the manager hears it named, and when all
 // are, the first step (the preparation's, if any) comes up by itself; "prep step one", "next step" or Next does it too. REC in the header says the programme is being recorded and for how long, and
 // Record and Stop at the foot start and stop it (/api/kitchen/record), as the Director page's do: they want an
-// operator's login, asked for here the first time, where nothing else on this page does.
+// operator's login, asked for here the first time. Next, Back and the On screen buttons want the page's key instead,
+// which this device is given once and keeps: from the link on the dashboard's Recipe page (its QR code; the key is
+// the address's #key=…, taken out of the address bar at once), or by an operator logging in here once
+// (/api/kitchen/key). Reading the recipe wants neither.
 (() => {
   const $ = id => document.getElementById(id);
   const store = {
@@ -16,6 +19,11 @@
     set(key, value) { try { localStorage.setItem('kitchen.' + key, JSON.stringify(value)); } catch (e) { /* kept for this visit only */ } },
   };
   let state = null, view = 'step', busy = false, lastOk = Date.now(), wasFirst = false;
+  // The page's key: from the link that set this device up (then taken out of the address, so it is not left in the
+  // history or shared with the page's address), or kept from before.
+  const linked = /^#key=([A-Za-z0-9_-]{16,128})$/.exec(location.hash);
+  if (linked) { store.set('key', linked[1]); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; } }
+  let key = store.get('key', '');
   let scale = store.get('scale', 1), prompter = store.get('prompter', false), shownAt = undefined, poller = null;
   let timers = store.get('timers', []);          // [{id, label, ends, seconds, rang}]
 
@@ -276,13 +284,44 @@
       if (Date.now() - lastOk > 5000) { $('link').classList.add('lost'); $('link').title = 'Not reaching the manager'; }
     }
   };
+  // A button that changes the show, sent with the page's key. Refused for want of it (a device not yet set up, or set
+  // up before "New link"): the key is fetched for an operator logged in here, who is asked to log in if nobody is,
+  // and the button is sent again. The device keeps the key, so this happens once.
+  const withKey = async (path, data) => {
+    const send = () => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'x-kitchen-key': key } : {}) }, body: JSON.stringify(data) });
+    let reply = await send();
+    if (reply.status !== 403) return reply;
+    const refused = await reply.clone().json().catch(() => ({}));
+    if (!refused.detail?.key_needed || !(await fetchKey())) return reply;
+    return send();
+  };
+  const fetchKey = async () => {
+    const handed = async () => {
+      const reply = await fetch('/api/kitchen/key', { cache: 'no-store' });
+      if (!reply.ok) return false;
+      key = (await reply.json()).key || ''; store.set('key', key);
+      return !!key;
+    };
+    try {
+      // Whoever is logged in here already (the easy addresses share one login); a setup tech's login is not handed it.
+      if ((await knownSession()) && (await handed())) return true;
+      const asked = await askLogin('setup');
+      if (!asked) return false;
+      const got = await handed();
+      // That login was made only to hand this tablet its key, so it is ended again: a tablet left on the counter is
+      // not an operator's for the next eight hours. Record and Stop ask for a login of their own when they are pressed.
+      try { await fetch('/api/logout', { method: 'POST', headers: { 'x-csrf-token': asked.csrf || '' } }); } catch (e) { /* it runs out by itself */ }
+      session = null;
+      return got;
+    } catch (e) { return false; }
+  };
   const move = async go => {
     if (busy || !state?.can_move) return;
     busy = true; said(''); draw();
     try {
-      const reply = await fetch('/api/kitchen/step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ go }) });
+      const reply = await withKey('/api/kitchen/step', { go });
       const body = await reply.json().catch(() => ({}));
-      if (!reply.ok) throw new Error(body.detail || `The manager said no (${reply.status})`);
+      if (!reply.ok) throw new Error(body.detail?.message || body.detail || `The manager said no (${reply.status})`);
       state = body;
     } catch (e) { said(e.message === 'Failed to fetch' ? 'Not reaching the manager: try again' : e.message); }
     busy = false; draw();
@@ -291,9 +330,9 @@
     if (busy || !state?.screen?.allowed) return;
     busy = true; said(''); draw();
     try {
-      const reply = await fetch('/api/kitchen/screen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what) });
+      const reply = await withKey('/api/kitchen/screen', what);
       const body = await reply.json().catch(() => ({}));
-      if (!reply.ok) throw new Error(body.detail || `The manager said no (${reply.status})`);
+      if (!reply.ok) throw new Error(body.detail?.message || body.detail || `The manager said no (${reply.status})`);
       state = body;
       if (what.pop) said('');
     } catch (e) { said(e.message === 'Failed to fetch' ? 'Not reaching the manager: try again' : e.message); }
@@ -306,8 +345,11 @@
     try { const reply = await fetch('/api/session', { cache: 'no-store' }); session = reply.ok ? await reply.json() : null; } catch (e) { session = null; }
     return session;
   };
-  const askLogin = () => new Promise(resolve => {
+  const WHY = { record: ['Log in to record', 'Starting and stopping the recording wants an operator’s login. The rest of this page does not.'],
+                setup: ['Set this tablet up as the host’s', 'Next, Back and the On screen buttons work on a tablet the operator has set up. An operator logs in here once (no login is asked for after that), or opens the link on the dashboard’s Recipe page: Host’s tablet.'] };
+  const askLogin = (why = 'record') => new Promise(resolve => {
     loggedIn = resolve;
+    $('login-title').textContent = WHY[why][0]; $('login-why').textContent = WHY[why][1];
     $('login-said').textContent = ''; $('code-line').hidden = true; $('password').value = ''; $('code').value = '';
     $('login').showModal(); $('username').focus();
   });

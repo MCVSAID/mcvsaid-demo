@@ -20,10 +20,10 @@
   // Prep for the show: the concise steps proposed (/api/recipe/prep's answer) and the copy of them being reviewed.
   let proposed = null, draft = null, prepVersion = 0, useModel = true;
   const drawn = {};
-  const boxes = Object.fromEntries(['load', 'now', 'run', 'ingredients', 'prep', 'screen', 'voice'].map(name => [name, node('div', '')]));
+  const boxes = Object.fromEntries(['load', 'now', 'run', 'ingredients', 'prep', 'screen', 'voice', 'host'].map(name => [name, node('div', '')]));
   boxes.run.className = 'recipe-run-box'; boxes.prep.className = 'recipe-prep';
   const message = node('p', ''); message.setAttribute('aria-live', 'polite');
-  page.append(boxes.load, boxes.now, boxes.ingredients, boxes.prep, boxes.run, boxes.screen, boxes.voice, message);
+  page.append(boxes.load, boxes.now, boxes.ingredients, boxes.prep, boxes.run, boxes.screen, boxes.voice, boxes.host, message);
 
   async function send(path, data, done) {
     busy = true; said = done === undefined ? 'Working…' : ''; paint();
@@ -584,6 +584,33 @@
     return box;
   }
 
+  // The host's tablet. The host's recipe page shows the recipe to anyone on the camera network, but its Next, Back and
+  // On screen buttons work only on a tablet that has the page's key (routes/recipe.py): this is the link that gives
+  // it one, as a QR code to scan, shown when asked for. New link makes another key.
+  let host = null, hostAsked = false, hostShown = false, hostVersion = 0;
+  const loadHost = async () => { try { host = await api('/api/kitchen/key'); } catch (error) { host = null; } hostVersion += 1; drawn.host = ''; paint(); };
+  const newLink = async () => {
+    busy = true; said = 'Working…'; paint();
+    try { host = await api('/api/kitchen/key', { method: 'POST', body: JSON.stringify({ new: true }) }); hostVersion += 1; said = 'A new link: set the host’s tablet up again with it'; } catch (error) { said = error.message; }
+    busy = false; for (const name in drawn) drawn[name] = ''; paint();
+  };
+  function hostBox() {
+    const box = node('div', ''); box.append(node('h3', 'Host’s tablet'));
+    if (!host) { box.append(node('p', 'The host’s page could not be asked about: reload to try again.')); return box; }
+    if (!host.link) { box.append(node('p', 'The host’s recipe page is not offered on the camera network yet. Offer the dashboard there (System › Logins) and the link that sets the host’s tablet up shows here.')); return box; }
+    box.append(node('p', 'The host’s recipe page shows the recipe to anyone on the camera network. Its Next, Back and On screen buttons work only on a tablet set up as the host’s: scan this code with the tablet once, or open the page on it and log in there once as an operator.'));
+    const row = node('p', '');
+    row.append(button(hostShown ? 'Hide the code' : 'Show the code', () => { hostShown = !hostShown; drawn.host = ''; paint(); }, 'The code is the key to the host’s buttons: show it to the host’s tablet, not the room'),
+               button('New link', newLink, 'Makes a new link. Tablets set up before stop moving the steps until they are set up again'));
+    box.append(row);
+    if (hostShown) {
+      const code = document.createElement('img'); code.src = `/api/kitchen/key.svg?v=${hostVersion}`; code.width = code.height = 200; code.alt = 'QR code: the link that sets a tablet up as the host’s';
+      const typed = node('p', 'Or on the tablet, open '); typed.append(node('code', host.address), node('span', ' and log in once as an operator when a button asks.'));
+      box.append(code, typed);
+    }
+    return box;
+  }
+
   function put(name, key, make) {
     if (drawn[name] === key) return;
     drawn[name] = key; boxes[name].replaceChildren(make());
@@ -605,8 +632,9 @@
     const open = name => boxes[name].querySelector('details')?.open;
     const plain = s => ({ ...s, seconds: null });
     if (!editing(boxes.load) && !(editingText && drawn.load)) { const was = open('load'); put('load', JSON.stringify([recipe && [recipe.title, recipe.url], busy, editingText]), () => loadBox(recipe)); if (was) boxes.load.querySelector('details')?.setAttribute('open', ''); }
-    if (!recipe) { proposed = draft = null; for (const name of ['now', 'run', 'ingredients', 'prep', 'screen', 'voice']) { boxes[name].replaceChildren(); drawn[name] = ''; } }
+    if (!recipe) { proposed = draft = null; for (const name of ['now', 'run', 'ingredients', 'prep', 'screen', 'voice', 'host']) { boxes[name].replaceChildren(); drawn[name] = ''; } }
     else {
+      if (hostAsked) put('host', JSON.stringify([host && [host.link, host.address], hostShown, hostVersion, busy]), hostBox);
       put('now', JSON.stringify([{ ...p, seconds: null, caption: null, history: null, steps: p.steps.map(plain) }, busy]), () => nowBox(p));
       // An open form is not redrawn under the hand that is filling it in.
       if (!editingStep && !adding && !dragging && !editing(boxes.run)) {
@@ -635,6 +663,8 @@
     if (typeof part === 'undefined' || !['/', '/recipe'].includes(part) || !csrf) return;
     if (busy) return;
     try { state = await api('/api/recipe'); fetchedAt = Date.now(); paint(); } catch (error) { message.textContent = error.message; }
+    // The host's tablet (hostBox): asked about once, on the Recipe page itself, with a recipe loaded.
+    if (!hostAsked && part === '/recipe' && state?.cooking && state.recipe) { hostAsked = true; loadHost(); }
   }
   setInterval(refresh, 1500); refresh();
   document.addEventListener('event-mode', () => { for (const name in drawn) drawn[name] = ''; refresh(); });

@@ -951,6 +951,8 @@
     }
     if (path === '/api/scene-chat' && a[path]) { chatActive(); return a[path]; }
     if (path === '/api/recipe' && a[path]) return recipeRead();
+    // The Recipe page's Host's tablet: the link that sets a tablet up as the host's. A made-up key: there is no tablet here.
+    if (path === '/api/kitchen/key') return { key: 'demonstration-only', address: 'https://recipe.mcvsaid.local/', link: 'https://recipe.mcvsaid.local/#key=demonstration-only' };
     if (path === '/api/voice') return voiceRead();
     if (path === '/api/remote') return remoteRead();
     if (path === '/api/programme-sound') return programmeSound();
@@ -2645,6 +2647,7 @@
     [/^\/api\/colour\/(capture|calibrate|obs|settings|camera|camera\/picture|match)$/, 'In the demo the colour stays as the demonstration manager matched it: its pictures are drawn stills, with no camera to take, fit, match or set again, and the network camera’s own picture stays as Calibrate colour left it.'],
     [/^\/api\/creator\/preview$/, 'In the demo there is no live picture to look for people in: on a real manager the camera’s picture is looked at now.'],
     [/^\/api\/face-blur\/(experimental|remove)$/, 'In the demo face blur stays as it is shown: on a real manager this changes OBS’s scenes.'],
+    [/^\/api\/kitchen\/key$/, 'In the demo there is no host’s tablet to set up again: on a real manager this makes a new link, and tablets set up before need it.'],
     [/^\/api\/locations\/(export|import)$/, 'In the demo there are no location files to save or bring in: on a real manager a location is kept in a file with its passphrase.'],
     [/^\/api\/network\/move$/, 'In the demo the cameras are on no network to move: on a real manager each phone is told to join the new one.'],
     [/^\/api\/offload\//, 'In the demo there are no recordings on the cameras to copy, move or delete: on a real manager they come over Wi-Fi to the library folder.'],
