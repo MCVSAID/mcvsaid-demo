@@ -1470,7 +1470,9 @@
     });
     S.calibrated = set; S.calibration = { at: Date.now() / 1000, cameras: found, programme: { offset_ms: 85, pairs: 8, spread_ms: 9, alone: true, camera: list[0]?.name }, mixed: S.programmeSound?.others === 'mixed' };
     // With the programme mix on air it is recorded once more as it is, and the mix's own timing set from that (Manager.mix_timed).
-    if (mixLeader()) { const was = S.mixTrim?.trim_ms ?? MIX_USUAL, offset = S.mixTrim ? -2 : -81; S.mixTrim = { at: now(), by: 'flash', leader: S.programmeSound.camera, off_ms: offset, wait_ms: MIX_WAIT_MS, leader_stream_ms: null, trim_ms: was - offset }; }
+    // With the mixing desk wholly on air it is the desk's own timing that is set (Manager.desk_timed), the mix's kept for fail-over.
+    if (deskOnAir()) { const was = S.deskTrim?.trim_ms ?? 0, offset = S.deskTrim ? 1 : 23; S.deskTrim = { at: now(), by: 'flash', leader: S.programmeSound.camera, off_ms: offset, clock_ms: 0.8, lip_sync_ms: S.calibrated?.[S.programmeSound.camera] ?? (S.lipSync || 0), arrival_ms: null, trim_ms: was - offset, stale: [] }; S.calibration.programme.desk_trim_ms = was - offset; }
+    else if (mixLeader()) { const was = S.mixTrim?.trim_ms ?? MIX_USUAL, offset = S.mixTrim ? -2 : -81; S.mixTrim = { at: now(), by: 'flash', leader: S.programmeSound.camera, off_ms: offset, wait_ms: MIX_WAIT_MS, leader_stream_ms: null, trim_ms: was - offset }; }
     return S.calibration;
   }
   // Before the show (preshow.py), as the manager reports it, from what the demo has been asked to do: lip sync as
@@ -1568,6 +1570,16 @@
         : heard && Math.abs(read.gap_ms) > read.unsure_ms + SURE_MS ? item('mix-trim', 'Programme mix: its timing', 'todo', `${trim} ms, ${how}. But ${heard}`, mixAction)
         : item('mix-trim', 'Programme mix: its timing', 'ready', `${trim} ms, ${how}. Nothing it rests on has begun anew since.${heard ? ` ${heard[0].toUpperCase()}${heard.slice(1)}` : ''}`));
     }
+    // The mixing desk leading (preshow.desk): on air, and its own timing measured with it on air.
+    const desk = sound.desk;
+    if (desk) {
+      const on = desk.on_air || {};
+      programme.push(on.on_air ? item('desk-on-air', 'Mixing desk: on air', 'ready', 'The desk leads the programme’s sound and is on air.')
+        : item('desk-on-air', 'Mixing desk: on air', 'todo', `The desk leads the programme’s sound but is off air: ${on.why}. The cameras’ sound is on air meanwhile.`, 'See Programme sound on the Sound page, which says why', '/sound#programme'));
+      programme.push(desk.measured ? item('desk-timing', 'Mixing desk: its timing', 'ready', `Measured with the desk on air (the flashes, at ${clock(desk.measured.at)}): trim ${desk.measured.trim_ms} ms.`)
+        : item('desk-timing', 'Mixing desk: its timing', 'todo', 'The desk’s timing is never measured with the desk on air: it is placed by the clocks alone, and the audio node’s clock may be tens of milliseconds from this computer’s.',
+          `${flashAll}, with the desk on air and a desk microphone hearing the beeps (or the stage beacon heard by one)`));
+    }
     const timed = S.netTimed ? { ended: S.netTimed.at, result: S.netTimed } : null;
     const net = network.flatMap(c => {
       const found = timed?.result?.cameras?.[c.id], input = sound.inputs.find(x => x.id === c.id), rows = [];
@@ -1631,6 +1643,30 @@
     });
     return d;
   }
+  // The mixing desk leading the programme's sound (deskmix.py), as the demonstration manager reported it with the desk
+  // leading (demo-site/build.py records its block): its health kept going as deskRead keeps the Mixing desk tab, its
+  // hand-set mix and bypass kept as set here, and its timing as Calibrate sync sets it while it is on air.
+  function deskOnAir() { return !!S.programmeSound?.desk && !(S.deskMix || {}).bypass && !(S.deskOnAt > now()) && !!S.answers['/api/programme-sound#desk'] && deskRead()?.state === 'receiving'; }
+  function deskBlock(chosen) {
+    const recorded = S.answers['/api/programme-sound#desk'];
+    if (!recorded) return null;
+    const d = JSON.parse(JSON.stringify(recorded)), heard = deskRead(), t = now();
+    d.leads = chosen.desk === 'mixed' ? 'joined' : 'alone';
+    d.mix = { ...d.mix, ...(S.deskMix || {}), gains_db: { ...d.mix.gains_db, ...((S.deskMix || {}).gains_db || {}) } };
+    d.listening = !!heard && heard.state !== 'off';
+    if (d.receiver && heard) d.receiver = { ...d.receiver, state: heard.state, meters: heard.meters || [], heard_ago_s: 0 };
+    if (!d.listening) d.receiver = null;
+    const lips = S.calibrated?.[chosen.camera] ?? (S.lipSync || 0), trim = S.deskTrim?.trim_ms ?? 0;
+    d.delay = { ...d.delay, lip_sync_ms: lips, trim_ms: trim, ms: (d.delay.arrival_ms ?? d.delay.usual_arrival_ms) - lips + trim };
+    d.measured = S.deskTrim || null;
+    const o = d.on_air || {};
+    if (!d.listening) d.on_air = { ...o, on_air: false, level: 0, why: 'the desk is not being listened for: switch it on under Mixing desk' };
+    else if (d.mix.bypass) d.on_air = { ...o, on_air: false, level: 0, why: 'bypassed', since: S.deskBypassedAt || t };
+    else if (S.deskOnAt && t < S.deskOnAt) d.on_air = { ...o, on_air: false, level: 0, why: 'coming back once it has run clean for 10 s' };
+    else d.on_air = { ...o, on_air: true, level: 1, why: null, since: S.deskOnAt || (S.deskOnAt = t), stereo: d.mix.mode === 'pair',
+      peak_db: Math.round((-11 + Math.sin(t * 2.1) * 3) * 10) / 10, rms_db: Math.round((-21 + Math.sin(t * 1.3) * 2) * 10) / 10 };
+    return d;
+  }
   function programmeSound() {
     // The chosen camera leads; in the demo every other camera is lined up with it, the third a few milliseconds moved.
     const chosen = S.programmeSound || null, list = (cams()?.cameras || []).filter(c => c.id);
@@ -1646,6 +1682,7 @@
     const levelled = { on: !!S.soundLevel, target_db: -9, problem: null, sources: S.soundLevel ? Object.fromEntries(list.filter(c => !chosen || mixed === false && (chosen.others !== 'muted' || c.id === chosen.camera)).slice(0, mixed ? 0 : 6)
       .map((c, i) => [c.name, auto ? { state: 'left alone: the automixer is working the faders' } : { level_db: -28 - i * 2, gain_db: 19 + i * 2, state: 'levelled' }]).concat(mixed ? [['Programme mix', { level_db: -24, gain_db: 15, state: 'levelled' }]] : [])) : {} };
     return { lip_sync_ms: S.lipSync || 0, level: levelled, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
+      desk: chosen?.desk ? deskBlock(chosen) : null, desk_others: chosen?.desk || null,
       automix: auto ? { open, heard: open, clarity_db: Object.fromEntries(list.slice(0, 3).map((c, i) => [c.name, [14.5, 4.2, 1.8][i]])), changes: 3 } : null, mix, measured: chosen ? { at: Date.now() / 1000 - 40, readings: {}, moved: list[2] ? { [list[2].name]: -6 } : {} } : null,
       calibration: S.calibration || null, flash_page: '/sync-flash',
       cameras: list.map((c, i) => ({ id: c.id, name: c.name, in_programme: !chosen || (!mixed && (c.id === chosen.camera || chosen.others === 'aligned')),
@@ -2695,8 +2732,29 @@
       if (body.input_volume) { S.inputVolume = { ...(S.inputVolume || {}), [body.input_volume.camera]: body.input_volume.value }; save(); return answer(programmeSound()); }
       if (body.level) { if (typeof body.level.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400); S.soundLevel = body.level.on; save(); return answer(programmeSound()); }
       if (body.mix_db) { S.mixDb = { ...(S.mixDb || {}), [body.mix_db.camera]: body.mix_db.db }; netSound(); save(); return answer(programmeSound()); }
+      if (body.desk_mix) {
+        // The desk's mix by hand (deskmix.change), and bypass: kept in the tab, as the manager keeps them in its settings.
+        const m = body.desk_mix, mix = { ...(S.deskMix || {}) };
+        if ('mode' in m) { if (!['channels', 'pair'].includes(m.mode)) return answer({ detail: 'mode is channels (each at its gain) or pair (two channels as left and right)' }, 400); mix.mode = m.mode; }
+        if ('pair' in m) { if (!Array.isArray(m.pair) || m.pair.length !== 2 || !m.pair.every(c => Number.isInteger(c) && c >= 1 && c <= 64)) return answer({ detail: 'pair is two channels, 1 to 64: [left, right]' }, 400); mix.pair = m.pair; }
+        if ('master_db' in m) { if (typeof m.master_db !== 'number' || m.master_db < -30 || m.master_db > 12) return answer({ detail: 'master_db is -30 to 12' }, 400); mix.master_db = m.master_db; }
+        if (m.gain) {
+          const { channel, db } = m.gain;
+          if (!Number.isInteger(channel) || channel < 1 || channel > 64) return answer({ detail: 'channel is 1 to 64' }, 400);
+          if (db !== null && (typeof db !== 'number' || db < -60 || db > 12)) return answer({ detail: 'db is -60 to 12, or null to leave the channel out' }, 400);
+          mix.gains_db = { ...(mix.gains_db || {}), [String(channel)]: db };
+        }
+        if ('bypass' in m) { if (typeof m.bypass !== 'boolean') return answer({ detail: 'bypass is true or false' }, 400); mix.bypass = m.bypass; if (m.bypass) S.deskBypassedAt = now(); else S.deskOnAt = now(); }
+        S.deskMix = mix; save(); return answer(programmeSound());
+      }
       if (body.others && !['aligned', 'muted', 'auto', 'mixed'].includes(body.others)) return answer({ detail: 'others is aligned, muted, auto or mixed' }, 400);
-      S.programmeSound = body.camera ? { camera: body.camera, others: body.others || 'muted' } : null;
+      if ('desk' in body && typeof body.desk !== 'boolean') return answer({ detail: 'desk is true (the mixing desk leads) or false' }, 400);
+      if (body.desk && !body.camera) return answer({ detail: 'With the desk leading, name the camera whose picture gives the mix its timing' }, 400);
+      if (body.desk && !['muted', 'mixed'].includes(body.others || 'muted')) return answer({ detail: 'With the desk leading, the other cameras stay out (muted) or join it in the mix (mixed)' }, 400);
+      if (body.desk && (cams()?.cameras || []).find(c => c.id === body.camera)?.kind === 'network') return answer({ detail: 'a network camera cannot lead the mix: choose a phone to lead, and the network camera joins it' }, 400);
+      // With the desk leading it is the programme mix (programmesound.setting): the desk one of its sources, the camera its timing.
+      if (body.desk && !S.programmeSound?.desk) S.deskOnAt = now() + 10;          // on air once it has run clean for 10 s
+      S.programmeSound = body.camera ? { camera: body.camera, others: body.desk ? 'mixed' : (body.others || 'muted'), ...(body.desk ? { desk: body.others || 'muted' } : {}) } : null;
       S.soundChangedAt = now();
       netSound();                           // a camera that sends no sound in its stream says on its card where its sound is heard now
       save(); return answer(programmeSound());

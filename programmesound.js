@@ -26,17 +26,27 @@
       const o = node('option', text); o.value = value; o.selected = (state.camera || '') === value; pick.append(o);
     }
     const others = document.createElement('select'); others.setAttribute('aria-label', 'The other cameras'); others.disabled = busy || !state.camera;
+    // The mixing desk leading (deskmix.py): the chosen camera's picture gives the mix its timing, and its microphone
+    // (with the others', when they join) is what the programme falls back to when the desk goes off air.
+    const d = state.desk, deskLeads = !!d;
     // Stay out first: phone microphones in different places, mixed, sound hollow and phasey however closely they are lined
     // up (2026-10-24), so one microphone is the coherent sound; joining is for when the others add something wanted.
-    for (const [value, text] of [['muted', 'stay out: one coherent sound (recommended)'], ['auto', 'follow the speaker: only the microphone that hears them best (automixer)'],
-      ['aligned', 'join it, each while lined up with it (can sound hollow)'],
-      ['mixed', 'join it, each kept in time with it and mixed as one sound (programme mix: new, try it before a show)']]) {
-      const o = node('option', text); o.value = value; o.selected = state.others === value; others.append(o);
+    const choices = deskLeads ? [['muted', 'stay out: the desk alone (recommended)'], ['mixed', 'join the desk, each kept in time with the leading camera and mixed with it']]
+      : [['muted', 'stay out: one coherent sound (recommended)'], ['auto', 'follow the speaker: only the microphone that hears them best (automixer)'],
+        ['aligned', 'join it, each while lined up with it (can sound hollow)'],
+        ['mixed', 'join it, each kept in time with it and mixed as one sound (programme mix: new, try it before a show)']];
+    const othersNow = deskLeads ? state.desk_others : state.others;
+    for (const [value, text] of choices) { const o = node('option', text); o.value = value; o.selected = othersNow === value; others.append(o); }
+    const leadBy = document.createElement('select'); leadBy.setAttribute('aria-label', 'What leads the programme’s sound'); leadBy.disabled = busy || !state.camera;
+    for (const [value, text] of [['camera', 'its own microphone'], ['desk', 'the mixing desk, timed by its picture (new)']]) {
+      const o = node('option', text); o.value = value; o.selected = (deskLeads ? 'desk' : 'camera') === value; leadBy.append(o);
     }
-    pick.onchange = () => send({ camera: pick.value || null, others: state.camera ? others.value : 'muted' });
-    others.onchange = () => send({ camera: state.camera, others: others.value });
-    row.append(node('span', 'Programme sound from '), pick, node('span', '; the other cameras '), others);
+    pick.onchange = () => send({ camera: pick.value || null, others: state.camera ? (deskLeads && !pick.value ? 'muted' : others.value) : 'muted', ...(deskLeads && pick.value ? { desk: true } : {}) });
+    others.onchange = () => send({ camera: state.camera, others: others.value, ...(deskLeads ? { desk: true } : {}) });
+    leadBy.onchange = () => send({ camera: state.camera, others: leadBy.value === 'desk' ? (['muted', 'mixed'].includes(state.others) ? state.others : 'muted') : (state.desk_others || 'muted'), desk: leadBy.value === 'desk' });
+    row.append(node('span', 'Programme sound from '), pick, node('span', ', led by '), leadBy, node('span', '; the other cameras '), others);
     parts.push(row);
+    if (deskLeads) parts.push(...deskPart(d, state.cameras.find(c => c.id === state.camera)));
     // A network camera over SRT whose stream sends no sound (read from the relay's copy of it, not assumed): its source in
     // OBS is silent, so where its sound is heard is said. Amber when it is the camera Programme sound comes from: then
     // nothing is heard from that camera. It can still be chosen. In the mix, its line in the list below says it.
@@ -73,12 +83,13 @@
     }
     if (state.camera && state.others === 'mixed') {
       // The programme mix (mixer.py): every microphone kept in time with the chosen camera's, mixed here, one source in OBS.
-      const m = state.mix || {};
+      // With the desk leading alone, the cameras' part of it is the leading camera's microphone, for fail-over only.
+      const m = state.mix || {}, deskAlone = deskLeads && state.desk_others === 'muted';
       const line = node('p', m.in_programme ? `The mix is in the programme (OBS source “${m.source}”, held ${m.offset_ms} ms by OBS, to be heard as ${lead?.name || 'the leading camera'}’s picture is shown); the cameras’ own microphones are muted.`
         : `The mix is not in the programme${m.why ? `: ${m.why}` : ''}.${lead?.soundless ? '' : ` ${lead?.name || 'The chosen camera'}’s own microphone is heard meanwhile.`}`);
       if (!m.in_programme) line.className = 'recording-warning';
       const list = node('ul', '');
-      for (const c of state.cameras) {
+      for (const c of deskAlone ? [] : state.cameras) {
         const e = (m.cameras || {})[c.name], db = (m.db || {})[c.id];
         // One that sends no sound in its stream is heard here or nowhere: said whether the mix reads it from the camera itself.
         // With nothing of it in the mix, the control address is named only when it is what is missing (has_control): with
@@ -98,7 +109,8 @@
         item.append(level, node('span', ' dB'));
         list.append(item);
       }
-      parts.push(line, list, node('small', 'Each phone’s sound runs on its own clock, a few parts in a million from the next, so microphones lined up once slide apart and sound hollow. Here each is followed against the leading camera’s and played a very little faster or slower to stay with it, then all are mixed into one source for OBS. It needs the camera relay on. A level left empty leaves that microphone out. What the room does is still there: a microphone far from the others is its own echo however well it keeps time.'));
+      if (deskAlone) parts.push(line, node('small', `With the desk leading alone, the mix carries ${lead?.name || 'the leading camera'}’s microphone only when the desk goes off air (bypassed, or failed over); its timing below is that sound’s.`));
+      else parts.push(line, list, node('small', 'Each phone’s sound runs on its own clock, a few parts in a million from the next, so microphones lined up once slide apart and sound hollow. Here each is followed against the leading camera’s and played a very little faster or slower to stay with it, then all are mixed into one source for OBS. It needs the camera relay on. A level left empty leaves that microphone out. What the room does is still there: a microphone far from the others is its own echo however well it keeps time.'));
       // The mix's own timing (how much sooner OBS plays it than a camera's stream) and what that rests on (Manager.mix_kept):
       // the flashes, the stage beacon, or nothing measured here; and whether it is still known to hold.
       const k = m.measured, moment = at => { const d = new Date(at * 1000), clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${clock}` : `on ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} at ${clock}`; };
@@ -176,6 +188,72 @@
     const message = node('p', said); message.setAttribute('aria-live', 'polite'); if (/not |need|fail|error|no such/i.test(said)) message.className = 'recording-warning';
     parts.push(message);
     panel.replaceChildren(...parts);
+  }
+
+  // The mixing desk leading the programme's sound (deskmix.py): on air or not and why, bypass, its health, its timing,
+  // and its mix by hand (each channel's gain, or a stereo pair).
+  function deskPart(d, leader) {
+    const out = [], o = d.on_air || {}, r = d.receiver, mix = d.mix, at = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const leaderName = leader?.name || 'the leading camera';
+    const air = node('p', !d.listening ? 'The desk is not being listened for: switch it on under Mixing desk (above). The cameras’ sound is on air meanwhile.'
+      : o.on_air ? `The mixing desk is on air${o.stereo ? ', in stereo' : ''}${o.since ? ` since ${at(o.since)}` : ''}.`
+        : `The desk is off air: ${o.why || 'the programme mix is not going'}. ${d.leads === 'alone' ? `${leaderName}’s microphone` : 'The cameras’ mix'} is on air meanwhile.`);
+    air.className = o.on_air ? 'activity done' : 'recording-warning';
+    const bypass = document.createElement('button'); bypass.disabled = busy;
+    bypass.textContent = mix.bypass ? 'Put the desk back on air' : 'Bypass: the cameras’ sound';
+    bypass.onclick = () => send({ desk_mix: { bypass: !mix.bypass } }, '/api/programme-sound', 'Saving…', mix.bypass ? 'The desk comes back in half a second.' : 'Bypassed: the cameras’ sound, crossfaded in half a second.');
+    air.append(node('span', ' '), bypass);
+    out.push(air);
+    if (o.last_failover) out.push(node('small', `Last fell back to the cameras at ${at(o.last_failover.at)}: ${o.last_failover.why} (${o.failovers} time${o.failovers === 1 ? '' : 's'}). It goes off air by itself when its sound goes missing or quiet for half a second, crossfaded before the stream would hear the gap, and comes back once it has run clean for 10 s.`));
+    if (r) {
+      const health = node('p', `Desk: ${r.state === 'receiving' ? `receiving ${r.channels} channel${r.channels === 1 ? '' : 's'}` : r.state}`
+        + ` · ${r.gaps_10min ? `${r.gaps_10min_more ? 'at least ' : ''}${r.gaps_10min} gap${r.gaps_10min === 1 ? '' : 's'} in the last 10 min (${r.gap_ms_10min} ms, the longest ${r.longest_gap_ms_10min} ms)` : 'no gaps in the last 10 min'}`
+        + `${r.drift_ppm != null ? ` · the mixer’s clock ${r.drift_ppm > 0 ? '+' : ''}${r.drift_ppm} ppm` : ''}${o.drift_ppm != null ? ` (against ${leaderName}’s ${o.drift_ppm > 0 ? '+' : ''}${o.drift_ppm}, followed)` : ''}`
+        + `${r.delay_ms != null ? ` · arrives ${r.delay_ms} ms after the node stamped it` : ''}${o.peak_db != null ? ` · its mix peaks ${o.peak_db} dB` : o.on_air || d.listening ? ' · its mix is silent' : ''}.`);
+      if (r.state !== 'receiving') health.className = 'recording-warning';
+      out.push(health);
+      for (const problem of r.problems || []) { const line = node('small', problem); line.className = 'recording-warning'; out.push(line); }
+    }
+    const p = d.delay, k = d.measured;
+    const timing = node('p', `Its timing: read ${p.ms} ms back on the wall clock from when ${leaderName}’s sound reaches the mix — its picture’s capture to arrival ${p.arrival_ms != null ? `${p.arrival_ms} ms (measured)` : `${p.usual_arrival_ms} ms (its usual: not measured yet)`}, its lip sync ${p.lip_sync_ms} ms, `
+      + (!k ? 'and no trim: not measured with the desk on air. Measure it on Set up › Calibrate (the stage beacon heard by a desk microphone, or the flashes’ beeps) while the desk is on air.'
+        : `and its trim ${k.trim_ms} ms, ${k.by === 'beacon' ? 'set from the stage beacon' : 'measured with the flashes'} at ${at(k.at)}.${(k.stale || []).length ? ` No longer known to hold: ${k.stale.join('; ')}. Measure it again.` : ''}`));
+    if (!k || (k.stale || []).length) timing.className = 'recording-warning';
+    out.push(timing);
+    // The mix by hand: each channel at its gain, or two channels as a stereo pair (a stream bus the board sends there).
+    const row = node('p', ''); row.className = 'recipe-load-row';
+    const mode = document.createElement('select'); mode.disabled = busy; mode.setAttribute('aria-label', 'How the desk’s channels are mixed');
+    for (const [value, text] of [['channels', 'each channel at its gain, as one sound'], ['pair', 'a stereo pair as it comes (the board’s stream bus)']]) { const opt = node('option', text); opt.value = value; opt.selected = mix.mode === value; mode.append(opt); }
+    mode.onchange = () => send({ desk_mix: { mode: mode.value } });
+    const master = document.createElement('input'); master.type = 'number'; master.min = -30; master.max = 12; master.step = 1; master.value = mix.master_db; master.disabled = busy; master.setAttribute('aria-label', 'The desk’s master, decibels');
+    master.onchange = () => send({ desk_mix: { master_db: Math.max(-30, Math.min(12, Number(master.value) || 0)) } });
+    row.append(node('span', 'The desk’s channels: '), mode, node('span', ' · master '), master, node('span', ' dB'));
+    if (mix.mode === 'pair') {
+      for (const [index, side] of [[0, 'left'], [1, 'right']]) {
+        const ch = document.createElement('input'); ch.type = 'number'; ch.min = 1; ch.max = 64; ch.value = mix.pair[index]; ch.disabled = busy; ch.setAttribute('aria-label', `The pair’s ${side} channel`);
+        ch.onchange = () => { const pair = [...mix.pair]; pair[index] = Math.max(1, Math.min(64, Math.round(Number(ch.value)) || pair[index])); send({ desk_mix: { pair } }); };
+        row.append(node('span', ` · ${side} `), ch);
+      }
+    }
+    out.push(row);
+    if (mix.mode === 'channels') {
+      const grid = node('div', ''); grid.className = 'desk-meters';
+      for (const m of (r && r.meters) || []) {
+        const db = mix.gains_db[String(m.channel)], line = node('div', ''); line.className = 'desk-meter with-gain' + (m.clipped ? ' clipped' : '');
+        const width = v => v == null ? 0 : Math.max(0, Math.min(100, (v + 60) / 60 * 100));
+        const bar = node('span', ''); bar.className = 'desk-bar';
+        const fill = node('span', ''); fill.className = 'desk-rms'; fill.style.width = `${width(m.rms_db)}%`;
+        const peak = node('span', ''); peak.className = 'desk-peak'; peak.style.left = `${width(m.peak_db)}%`;
+        bar.append(fill, peak);
+        const gain = document.createElement('input'); gain.type = 'number'; gain.min = -60; gain.max = 12; gain.step = 1; gain.disabled = busy; gain.placeholder = 'off';
+        gain.value = db === null ? '' : db ?? 0; gain.setAttribute('aria-label', `Channel ${m.channel}: gain in the desk’s mix, decibels (empty: left out)`);
+        gain.onchange = () => send({ desk_mix: { gain: { channel: m.channel, db: gain.value === '' ? null : Math.max(-60, Math.min(12, Number(gain.value) || 0)) } } });
+        line.append(node('span', `${m.channel}`), bar, node('small', m.peak_db == null ? 'silent' : `${m.peak_db} dB`), gain);
+        grid.append(line);
+      }
+      if (grid.childElementCount) out.push(grid, node('small', 'Each channel’s level as it comes from the desk (before its gain), and its gain in the desk’s mix: 0 is as it comes, empty leaves it out. Set by hand: nothing here moves by itself yet.'));
+    }
+    return out;
   }
 
   async function refresh() {

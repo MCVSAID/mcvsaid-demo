@@ -6,7 +6,7 @@
   if (!panel) return;
   let state = null, said = '', busy = false, editing = false, timer = null;
   const head = node('h2', 'Mixing desk');
-  const intro = node('p', 'The audio node by the mixer sends every channel of the desk here, live (RTP, 24-bit, 48 kHz). This is where it arrives: whether it is heard, what is lost on the way, how far the mixer’s clock drifts, and how loud each channel is. Nothing here is put on air yet.');
+  const intro = node('p', 'The audio node by the mixer sends every channel of the desk here, live (RTP, 24-bit, 48 kHz). This is where it arrives: whether it is heard, what is lost on the way, how far the mixer’s clock drifts, and how loud each channel is. To put the desk on air, have it lead the programme’s sound under Programme sound.');
   const form = document.createElement('form'); form.className = 'recipe-load-row';
   const status = node('div', ''); status.setAttribute('aria-live', 'polite');
   const meters = node('div', ''); meters.className = 'desk-meters';

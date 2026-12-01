@@ -420,3 +420,4 @@ details.card-more[open] > summary { font-weight:600; }
 .desk-rms { position:absolute; left:0; top:0; bottom:0; background:#6fcf97; }
 .desk-peak { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:#eef4f8; }
 .desk-meter.clipped .desk-rms, .desk-meter.clipped .desk-peak { background:#ff7a7a; } .desk-meter.clipped small { color:#ff7a7a; }
+.desk-meter.with-gain { grid-template-columns:2.2em 1fr 5.5em 4.5em; } .desk-meter.with-gain input { width:4.5em; }
