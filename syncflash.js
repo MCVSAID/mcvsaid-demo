@@ -36,11 +36,12 @@ function measured(run) {
     // The mix's own timing, the run's last step: set with the flashes, or by the stage beacon set, checked (as good as
     // right, and left), or read and not set over what is kept (calibrate.Calibrate.mix_timing).
     const late = ms => `${Math.abs(ms)} ms ${ms >= 0 ? 'late' : 'early'}`, m = r.mix;
-    if (m && !m.skipped) lines.push(m.by !== 'beacon' ? (m.trim_ms != null ? `Programme mix: timing set to ${m.trim_ms} ms` : `Programme mix: not measured (${m.why})`)
-      : m.state === 'set' ? `Programme mix: timing set to ${m.trim_ms} ms from the stage beacon (it was heard ${late(m.off_ms)})`
-      : m.state === 'checked' ? `Programme mix: timing left at ${m.trim_ms} ms, checked from the stage beacon (heard ${late(m.off_ms)}, within what that reading can tell)`
-      : m.state === 'left' ? `Programme mix: the stage beacon heard it ${late(m.off_ms)} and set nothing, it is still ${m.trim_ms} ms (${m.why})`
-      : `Programme mix: not timed from the stage beacon (${m.why})`);
+    const what = m && m.desk ? 'Mixing desk' : 'Programme mix';       // the desk on air: what a run times is the desk
+    if (m && !m.skipped) lines.push(m.by !== 'beacon' ? (m.trim_ms != null ? `${what}: timing set to ${m.trim_ms} ms` : `${what}: not measured (${m.why})`)
+      : m.state === 'set' ? `${what}: timing set to ${m.trim_ms} ms from the stage beacon (it was heard ${late(m.off_ms)})`
+      : m.state === 'checked' ? `${what}: timing left at ${m.trim_ms} ms, checked from the stage beacon (heard ${late(m.off_ms)}, within what that reading can tell)`
+      : m.state === 'left' ? `${what}: the stage beacon heard it ${late(m.off_ms)} and set nothing, it is still ${m.trim_ms} ms (${m.why})`
+      : `${what}: not timed from the stage beacon (${m.why})`);
     return 'Done.\n' + (lines.join('\n') || 'Nothing was due.');
   }
   if (run.kind === 'timing') {

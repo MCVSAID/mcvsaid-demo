@@ -15,12 +15,13 @@
   // The programme mix's own timing as the check's last step left it (calibrate.Calibrate.mix_timing): set with the flashes,
   // or by the stage beacon set, checked (left as it was, being as good as right), or read and not set over what is kept.
   function mixTimed(m) {
-    if (m.by !== 'beacon') return m.trim_ms != null ? `Programme mix: timing set to ${m.trim_ms} ms` : `Programme mix not measured: ${m.why}`;
-    if (m.state === 'ready') return `Programme mix: timing left at ${m.trim_ms} ms: it is not due`;
-    if (m.state === 'set') return `Programme mix: timing set to ${m.trim_ms} ms from the stage beacon (it was heard ${late(m.off_ms)} against the leading camera’s picture)`;
-    if (m.state === 'checked') return `Programme mix: timing left at ${m.trim_ms} ms, checked from the stage beacon (heard ${late(m.off_ms)}, within what that reading can tell)`;
-    if (m.state === 'left') return `Programme mix: the stage beacon heard it ${late(m.off_ms)} and set nothing (it is still ${m.trim_ms} ms): ${m.why}`;
-    return `Programme mix not timed from the stage beacon: ${m.why}`;
+    const what = m.desk ? 'Mixing desk' : 'Programme mix';       // the desk on air: what a run times is the desk (Manager.mix_timed)
+    if (m.by !== 'beacon') return m.trim_ms != null ? `${what}: timing set to ${m.trim_ms} ms` : `${what} not measured: ${m.why}`;
+    if (m.state === 'ready') return `${what}: timing left at ${m.trim_ms} ms: it is not due`;
+    if (m.state === 'set') return `${what}: timing set to ${m.trim_ms} ms from the stage beacon (it was heard ${late(m.off_ms)} against the leading camera’s picture)`;
+    if (m.state === 'checked') return `${what}: timing left at ${m.trim_ms} ms, checked from the stage beacon (heard ${late(m.off_ms)}, within what that reading can tell)`;
+    if (m.state === 'left') return `${what}: the stage beacon heard it ${late(m.off_ms)} and set nothing (it is still ${m.trim_ms} ms): ${m.why}`;
+    return `${what} not timed from the stage beacon: ${m.why}`;
   }
   async function api(path, body) {
     const response = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session?.csrf || '' }, body: JSON.stringify(body) });
@@ -276,6 +277,8 @@
       }
       if (r.sound) list.append(node('li', r.sound.kept ? 'Programme sound left as it was' : `Programme sound: ${r.sound.camera}${{ muted: ' alone', aligned: ', the others joined in time', mixed: ' leading the programme mix' }[r.sound.others] || ''}`));
       if (r.mix && !r.mix.skipped) list.append(node('li', mixTimed(r.mix), r.mix.why ? 'bad' : ''));
+      // With the mixing desk leading: the cameras' own mix, what the programme falls back to, timed with the desk bypassed for it (Calibrate.fallback_timing).
+      if (r.fallback && !r.fallback.skipped) list.append(node('li', `The fall-back, with the desk taken off air for it and put back. ${mixTimed(r.fallback)}`, r.fallback.why ? 'bad' : ''));
       body.append(list);
       // From the stage beacon alone: what it left, for the Pre-show calibration check on a phone (which finds just that due).
       if (r.left && run.state !== 'running') {
@@ -418,6 +421,12 @@
       // Stopped (Stop the beacon): said as that, not as a run that measured.
       body.append(node('p', last.state === 'stopped' ? `${doing} at ${when}, ${last.by}, was stopped before it was done.`
         : `${last.state === 'running' ? doing : did} at ${when}, ${last.by}${last.state === 'failed' ? `: ${not}: ${last.why}` : last.state === 'running' ? showing : ''}.`, last.state === 'failed' ? 'bad' : ''));
+      // Its hiss played louder by itself (stagebeacon.StageBeacon.run): this run is the second, made because the first was not
+      // heard clearly (last.louder); or this one was not, and is about to be made once more (last.louder_next).
+      const fellShort = l => `at ${l.from_db} dB its hiss was ${l.clear_db == null ? 'not heard' : `heard ${l.clear_db} dB clear, where ${l.needed_db} is needed,`} by ${l.unheard.join(', ')}`;
+      if (last.louder) body.append(node('p', last.louder.failed ? `Not heard clearly: ${fellShort(last.louder)}. The run made once more by itself at ${last.louder.to_db} dB did not go: ${last.louder.failed}.`
+        : `Made once more by itself with its hiss louder, at ${last.louder.to_db} dB, for what did not hear it: ${fellShort(last.louder)}. The rest stands as the first run read it.`, last.louder.failed ? 'bad' : 'hint'));
+      if (last.louder_next && last.state === 'done') body.append(node('p', `Not heard clearly: ${fellShort(last.louder_next)}. Running once more by itself at ${last.louder_next.to_db} dB.`, 'hint'));
       // What the run muted in OBS for its recording and could not unmute again, OBS having gone away (Manager.mutes_owed_back).
       if (last.left_muted?.length) body.append(node('p', `${last.left_muted.join(', ')} could not be unmuted in OBS again after this run (OBS did not answer). The manager unmutes ${last.left_muted.length > 1 ? 'them' : 'it'} once OBS answers again: look at OBS’s mixer before the show.`, 'bad'));
       const list = node('ul');
@@ -438,7 +447,11 @@
           : mixed.state === 'checked' ? `The programme mix: ${heard}, which is within what this reading can tell. Its timing is left at ${mixed.trim_ms} ms, and counts as checked.${rests}`
           : mixed.off_ms != null ? `The programme mix: ${heard}. Nothing was changed (its timing is still ${mixed.trim_ms} ms): ${mixed.why}.${rests}`
           : `The programme mix’s timing was not measured: ${mixed.why}${mixed.clear_db != null ? ` (its hiss ${mixed.clear_db} dB clear)` : ''}.${mixed.kept ? ' OBS’s recording of it is kept on this computer, with what it was read for, to be looked into (the one before it replaced).' : ''}`;
-        body.append(node('p', words, mixed.state === 'set' || mixed.state === 'checked' ? '' : 'bad'));
+        // The mixing desk on air: it was held where it was played from while OBS recorded (Manager.mix_recorded), and
+        // how far that stood from where it should be is taken off what was heard.
+        const held = !mixed.desk ? '' : mixed.desk_off_ms == null ? ' The mixing desk was on air: what was timed is the desk.'
+          : ` The mixing desk was on air: what was timed is the desk, held where it was played from while OBS recorded (${Math.abs(mixed.desk_off_ms)} ms ${mixed.desk_off_ms < 0 ? 'sooner' : 'later'} than where it should be, taken off; that place moved ${Math.abs(mixed.desk_moved_ms || 0)} ms meanwhile).`;
+        body.append(node('p', words + held, mixed.state === 'set' || mixed.state === 'checked' ? '' : 'bad'));
       }
       if (last.own) body.append(node('p', last.own.why ? `The beacon’s own part was not measured: ${last.own.why}.` : `The beacon’s own part: ${last.own.own_ms} ms (${last.own.how}${Object.keys(last.own.cameras).length > 1 ? `, the cameras within ${last.own.spread_ms} ms of each other` : ''}).`, last.own.why ? 'bad' : ''));
       // The network cameras, timed against the phones by the same light (sync.SyncKeeper.time_by_beacon).
@@ -455,7 +468,9 @@
       }
     }
     for (const [key, words] of [['corrects', 'Put a camera’s lip sync right by itself when its own lateness has moved'], ['auto', 'Measure by itself before the show (its hiss is then heard in the room every quarter of an hour, and after a stream restarts, until OBS records or streams)'],
-      ['network', 'Time the network cameras against the phones by its light, with every run']]) {
+      ['network', 'Time the network cameras against the phones by its light, with every run'],
+      ['level_auto', 'Play its hiss louder by itself, once, when a run somebody asked for did not hear it clearly (never louder than the loudest, and never a run it makes by itself)']]) {
+      if (state[key] == null) continue;
       const label = node('label'), box = document.createElement('input'); box.type = 'checkbox'; box.checked = state[key]; box.disabled = !admin;
       box.onchange = async () => { try { beacon(await api('/api/beacon/settings', { [key]: box.checked })); } catch (error) { box.checked = !box.checked; concert.fail(error); } };
       label.append(box, node('span', ` ${words}`)); body.append(label);
@@ -468,6 +483,11 @@
     const was = pick.value;
     pick.onchange = async () => { try { beacon(await api('/api/beacon/settings', { level_db: Number(pick.value) })); } catch (error) { pick.value = was; concert.fail(error); } };
     if (state.levels) { loud.append(node('span', 'Its hiss: '), pick); const line = node('p'); line.append(loud); body.append(line); }
+    // The level a run found it had to be played at to be heard (StageBeacon.level_found), until the manager starts again or a level is chosen here.
+    if (state.level_found && state.level_now_db != null && state.level_now_db !== state.level_db) {
+      const at = new Date(state.level_found.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      body.append(node('p', `Played at ${state.level_now_db} dB for now: a run at ${at} was not heard clearly at ${state.level_found.from_db} dB${state.level_found.clear_db == null ? '' : ` (${state.level_found.clear_db} dB clear)`} and was at ${state.level_found.db}. Choosing a level here forgets that.`, 'hint'));
+    }
     // How often a run is made by itself for the network cameras' timing alone (stagebeacon.NETWORK_MINUTES), in a show too.
     if (state.network_choices) {
       const often = node('label'), every = document.createElement('select'); every.disabled = !admin || !state.network;

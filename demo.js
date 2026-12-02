@@ -1156,6 +1156,9 @@
     const ownMeasured = S.beaconOwn && beacons[0] ? { ...(base.own_measured || {}), [beacons[0].id]: { at: S.beaconOwn.at, how: S.beaconOwn.how } } : base.own_measured;
     return { ...base, beacons, own_measured: ownMeasured, candidates, test_seconds: base.test_seconds || 8, tested: test || base.tested || null,
       corrects: S.beaconCorrects ?? base.corrects, auto: S.beaconAuto ?? base.auto, level_db: S.beaconLevel ?? base.level_db, running, last: run || base.last,
+      // Its hiss played louder by itself when a run did not hear it clearly (stagebeacon.StageBeacon.run): the demonstration's
+      // cameras all hear it as it comes, so no run is made once more, and the level it is played at is the one chosen.
+      level_auto: S.beaconLevelAuto ?? base.level_auto ?? true, level_now_db: S.beaconLevel ?? base.level_db, level_found: null,
       network: S.beaconNetwork ?? base.network ?? true, network_minutes: S.beaconNetworkMinutes ?? base.network_minutes ?? 15, mix: mixFacts(beacons) };
   }
   function stopBeacon() {
@@ -3229,6 +3232,7 @@
       if (typeof body.corrects === 'boolean') S.beaconCorrects = body.corrects;
       if (typeof body.auto === 'boolean') S.beaconAuto = body.auto;
       if (typeof body.network === 'boolean') S.beaconNetwork = body.network;
+      if (typeof body.level_auto === 'boolean') S.beaconLevelAuto = body.level_auto;
       if ((beaconRead().network_choices || []).includes(body.network_minutes)) S.beaconNetworkMinutes = body.network_minutes;
       if ((beaconRead().levels || []).includes(body.level_db)) S.beaconLevel = body.level_db;
       save(); return answer(beaconRead());
