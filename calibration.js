@@ -4,9 +4,10 @@
 // the run going on (started from that phone), followed here and stopped from here if need be; and what was measured.
 // And "Do what is due from the stage beacon" (calibrate.py, kind 'beacon'): started here, at the PC or on a tablet, its
 // questions shown and answered here, and nobody walked on stage; what the beacon could not do is listed for the phone.
+// And OBS itself (obsapp.py): closed, it is said first in Before the show and on the Stage beacon card, with Start OBS.
 (() => {
   const $ = selector => document.querySelector(selector);
-  let session = null, timer = null, drawn = '', going = null;
+  let session = null, timer = null, drawn = '', going = null, obs = null;
   function node(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
   // How far sound is from its picture, in words; and a moment, with its day when that is not today (a timing kept may be days old).
   const late = ms => `${Math.abs(ms)} ms ${ms >= 0 ? 'late' : 'early'}`;
@@ -46,7 +47,7 @@
     let state = null;
     try { state = await api('/api/calibrate'); window.concert.polled(true); }
     catch (error) { if (error.status === 401) { location.reload(); return; } window.concert.polled(false); }
-    if (state) draw(state);
+    if (state) { obs = state.obs || null; draw(state); }
     try { preshow(await api('/api/preshow')); } catch (error) { if (error.status === 401) { location.reload(); return; } }
     let lit = null;
     try { lit = await api('/api/beacon'); beacon(lit); } catch (error) { if (error.status === 401) { location.reload(); return; } }
@@ -58,6 +59,26 @@
     const sig = JSON.stringify(state);
     if (sig === drawn) return; drawn = sig;
     phone(state); now(state); cameras(state);
+  }
+
+  // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, or open and not letting it in.
+  const obsAway = () => obs && (obs.state === 'closed' || obs.state === 'refusing') ? obs : null;
+  // Start OBS: asks the manager to open it on its computer and waits for its remote control. An OBS that is open is
+  // never started again or restarted, and nothing is put on air or recorded by it.
+  const START_OBS = 'Start OBS';
+  function startObs() {
+    const button = node('button', obs?.starting ? 'Starting OBS…' : START_OBS); button.type = 'button'; button.className = 'primary'; button.disabled = !!obs?.starting;
+    button.title = 'Opens OBS on the manager’s computer and waits for its remote control to answer. Nothing is put on air or recorded.';
+    button.onclick = async () => {
+      button.disabled = true; button.textContent = 'Starting OBS: waiting for its remote control…';
+      try {
+        const found = await api('/api/obs/start', {});
+        obs = found.obs;
+        if (found.answered) window.concert.say(found.said); else window.concert.fail(new Error(found.said));
+      } catch (error) { window.concert.fail(error); }
+      shown = ''; beaconDrawn = ''; drawn = ''; refresh();
+    };
+    return button;
   }
 
   // Before the show (preshow.py): each thing with its state, what is known of it, and the one thing to do about it.
@@ -96,6 +117,7 @@
           action.append(node('span', '.'));
           said.append(action);
         }
+        if (item.start) said.append(startObs());
         if (item.measure) {
           // Its lip sync from the room's sound, now (lipsync.py): its picture on air and its microphone alone meanwhile.
           const words = 'Measure it now from the room’s sound';
@@ -122,14 +144,15 @@
   function beaconDue(report) {
     const box = node('div', undefined, 'beacon-due');
     const go = node('button', BY_BEACON); go.type = 'button'; go.className = 'primary';
-    const lit = report.beacon;
-    go.disabled = !lit || (going && !going.waiting);
+    const lit = report.beacon, away = report.groups.some(g => g.items.some(i => i.id === 'obs' && i.state === 'todo'));
+    go.disabled = !lit || away || (going && !going.waiting);
     go.onclick = async () => {
       go.disabled = true;
       try { drawn = ''; draw(await api('/api/calibrate/start', { kind: 'beacon' })); $('#now').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       catch (error) { go.disabled = false; concert.fail(error); }
     };
     box.append(go);
+    if (away) box.append(node('p', 'Not until OBS is open and answering (OBS, the first thing in the list below): the beacon sets and times what OBS plays, and with OBS closed there is nothing to measure.', 'hint'));
     box.append(node('p', !lit ? 'Needs a stage beacon standing ready: a spare phone on a stand in the stage area, set to Stage beacon, with its beacon screen up (Stage beacon, below).'
       : `From here or a tablet, with nobody on stage: the stage beacon (${lit.name}) sets the lip sync of each camera that is due${lit.timing ? ' and times the network cameras by its light' : ''}`
         + `${lit.mix && !lit.mix.cannot ? ', and with the programme mix its timing too' : ''}, all from this one press: it waits for the cameras to be lined up, looks again when a reading needs a second one, and tries once more by itself when a run fails. It asks only for the cameras’ colours when those are due (turn the cameras to the same view), and where the programme’s sound comes from when nothing is chosen yet. `
@@ -281,9 +304,16 @@
   const switched = answer => { beaconNote = `${answer.switched.name} ${answer.switched.on ? 'is a stage beacon now' : 'is a camera again'}: ${answer.switched.screen}.`; };
   const FOUND = { marked: 'its mark taken (lip sync as it is now)', checked: 'unchanged', moved: 'moved', corrected: 'moved, and its lip sync put right', beacon: 'moved with every other camera: the beacon, not the camera' };
   function beacon(state) {
-    const sig = JSON.stringify(state);
+    const away = obsAway();
+    const sig = JSON.stringify([state, away && [away.state, away.said, away.starting, away.can_start]]);
     if (sig === beaconDrawn) return; beaconDrawn = sig;
     const body = $('#beacon-body'); body.replaceChildren();
+    // OBS closed, or open and not letting the manager in: said before anything is pressed, with Start OBS when it would start it.
+    if (away) {
+      const line = node('p', `${away.said.replace(/\.$/, '')}${away.state === 'closed' && away.cannot_start ? `. ${away.cannot_start}` : ''}. A run that sets lip sync, times the network cameras or times the programme mix waits for it; a check, and the beacon’s own part, are read from the camera relay and still run. `, 'bad');
+      if (away.can_start || away.starting) line.append(startObs());
+      body.append(line);
+    }
     const admin = session?.role === 'admin';
     // Managing the beacon phones (StageBeacon.set_mode/test/stop): the administrator's, but stopping a run.
     const act = (button, path, body, done) => async () => {

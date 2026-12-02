@@ -66,12 +66,13 @@
       on.onchange = () => send({ level: { on: on.checked } });
       const label = document.createElement('label'); label.htmlFor = on.id; label.textContent = ' Level the programme’s sound by itself';
       line.append(on, label, node('small', ' Turns each camera heard in the programme up (or down) in OBS until its loud moments peak near '
-        + `${state.level.target_db} dB, slowly, and not while nothing is heard; a limiter in OBS catches the peaks. Switched off, every fader it moved is put back.`));
+        + `${state.level.target_db} dB, slowly, and only for sound that is going on: a quiet room, and a noise that passes, are left as they are. A limiter in OBS catches the peaks. `
+        + 'While the mixing desk is on air the programme mix is left to the desk’s own faders. Switched off, every fader it moved is put back.'));
       parts.push(line);
       const heard = Object.entries(state.level.sources || {});
       if (state.level.on && (heard.length || state.level.problem)) {
         parts.push(node('small', state.level.problem ? `Levelling is waiting for OBS: ${state.level.problem}.`
-          : heard.map(([name, s]) => `${name}: ${s.gain_db == null ? '' : `${s.gain_db > 0 ? '+' : ''}${s.gain_db} dB, `}${s.level_db == null ? '' : `heard at ${s.level_db} dB, `}${s.state}`).join(' · ')));
+          : heard.map(([name, s]) => `${name}: ${s.gain_db == null ? '' : `${s.gain_db > 0 ? '+' : ''}${s.gain_db} dB, `}${s.level_db == null ? '' : `heard at ${s.level_db} dB, `}${s.room_db == null ? '' : `the room at ${s.room_db} dB, `}${s.state}`).join(' · ')));
       }
     }
     if (state.camera && state.others === 'auto') {

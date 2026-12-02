@@ -1517,12 +1517,17 @@
         : item(id, label, 'ready', `${said}.${e.matched_after != null ? ` Its match left it at ${e.matched_after}.` : ''}`);
     });
   }
+  // How OBS stands (obsapp.ObsApp.state), as the demonstration manager recorded it: open and answering, here always.
+  function obsRead() {
+    return { state: 'answering', said: 'OBS is open and answering the manager', why: null, since: null, version: null, starting: false, can_start: false, cannot_start: null, last: null,
+      ...(cams()?.obs || {}), looked: now() };
+  }
   function preshowRead() {
     calibrateRead();                                    // a run that has just finished counts at once
     const t = now(), clock = at => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
     const all = (cams()?.cameras || []).filter(c => c.id), phones = all.filter(c => c.kind !== 'network'), network = all.filter(c => c.kind === 'network');
     const sound = programmeSound(), mixed = sound.others === 'mixed', cal = S.calibration, began = S.preshowBegan || (S.preshowBegan = t - 2400);
-    const item = (id, label, state, detail, action, href) => ({ id, label, state, detail, action: state === 'todo' || state === 'unknown' ? action || null : null, href: (state === 'todo' || state === 'unknown') && action ? href || null : null, measure: null });
+    const item = (id, label, state, detail, action, href) => ({ id, label, state, detail, action: state === 'todo' || state === 'unknown' ? action || null : null, href: (state === 'todo' || state === 'unknown') && action ? href || null : null, measure: null, start: false });
     const flash = 'Calibrate sound from the calibrate page on a phone, held where this camera sees it', flashAll = 'Calibrate sound from the calibrate page on a phone, held where the cameras see it';
     const byFlash = 'Time the network cameras from the calibrate page on a phone, held where this camera and a phone camera both see it', lit = standing();
     const timeIt = lit?.timing ? `Time the network cameras now, on the Stage beacon card here (${lit.name}): by its light as OBS shows it from this camera and from a phone, with nobody on stage (the Pre-show calibration check on a phone offers the same first). Where this camera does not see the beacon: t${byFlash.slice(1)}` : byFlash;
@@ -1608,7 +1613,10 @@
     const version = cams()?.manager_version || 'this release', dropped = phones.length > 2 ? phones[phones.length - 1] : null;
     const links = all.map(c => c === dropped ? item(`connection:${c.id}`, `${c.name}: connection`, 'todo', `Dropped its connection 1 time in the last hour, last at ${clock(began + 1500)}. The reason reported: the camera Wi-Fi was lost for 6 s.`, 'See its card on Cameras: its Wi-Fi, its heat and its battery', '/cameras')
       : item(`connection:${c.id}`, `${c.name}: connection`, 'ready', c.kind === 'network' ? 'Showing a picture, without a break in the last hour.' : 'Connected, with no drop in the last hour.'));
-    const groups = [{ id: 'lip-sync', title: 'Lip sync, camera by camera', items: lips, empty: null }, { id: 'programme', title: 'Programme sound', items: programme, empty: null },
+    // OBS itself, first (preshow.obs_app, obsapp.py): the demonstration's OBS is always open and answering.
+    const obs = obsRead();
+    const groups = [{ id: 'obs', title: 'OBS', items: [item('obs', 'OBS on this computer', 'ready', `Open, and answering the manager${obs.version ? ` (OBS ${obs.version})` : ''}.`)], empty: null },
+      { id: 'lip-sync', title: 'Lip sync, camera by camera', items: lips, empty: null }, { id: 'programme', title: 'Programme sound', items: programme, empty: null },
       ...(net.length ? [{ id: 'network', title: 'Network cameras', items: net, empty: null }] : []),
       ...(colour.length || chartItems(item, clock).length ? [{ id: 'colour', title: 'Colour match', items: [...colour, ...chartItems(item, clock)], empty: null }] : []),
       { id: 'relay', title: 'Camera relay', items: [item('relay', 'Camera relay: same release as the manager', 'ready', `Both are on ${version}.`)], empty: null },
@@ -1837,11 +1845,14 @@
     // A network camera's own input volume (tenveo.py), as the manager reads it from the camera.
     const inputs = (cams()?.cameras || []).filter(c => c.kind === 'network').map(c => ({ id: c.id, name: c.name, volume: (S.inputVolume || {})[c.id] ?? 40, most: 60, guard: !!(S.inputGuard || {})[c.id],
       guarding: (S.inputGuard || {})[c.id] ? { listening: true, peak_db: -11.4, lowered: null, floor: Math.max(1, ((S.inputVolume || {})[c.id] ?? 40) - 12), stopped: false } : null }));
-    // Levelling (level.py), as the manager reports it: each source heard brought up to level; the automixer's left alone.
+    // Levelling (level.py), as the manager reports it: each source heard brought up to level; the automixer's left alone,
+    // and so is the programme mix while the mixing desk is on air (its mix is set by hand on the Mixing desk tab).
+    const desk = chosen?.desk ? deskBlock(chosen) : null;
+    const mixLevelled = desk?.on_air?.on_air ? { gain_db: 0, state: 'left alone: the mixing desk is on air, its mix set by hand on the Mixing desk tab' } : { level_db: -24, room_db: -47.5, gain_db: 15, state: 'levelled' };
     const levelled = { on: !!S.soundLevel, target_db: -9, problem: null, sources: S.soundLevel ? Object.fromEntries(list.filter(c => !chosen || mixed === false && (chosen.others !== 'muted' || c.id === chosen.camera)).slice(0, mixed ? 0 : 6)
-      .map((c, i) => [c.name, auto ? { state: 'left alone: the automixer is working the faders' } : { level_db: -28 - i * 2, gain_db: 19 + i * 2, state: 'levelled' }]).concat(mixed ? [['Programme mix', { level_db: -24, gain_db: 15, state: 'levelled' }]] : [])) : {} };
+      .map((c, i) => [c.name, auto ? { state: 'left alone: the automixer is working the faders' } : { level_db: -28 - i * 2, room_db: -46 - i * 3, gain_db: 16 + i * 2, state: i === 2 ? 'as far up as the room’s own sound allows' : 'levelled' }]).concat(mixed ? [['Programme mix', mixLevelled]] : [])) : {} };
     return { lip_sync_ms: S.lipSync || 0, level: levelled, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
-      desk: chosen?.desk ? deskBlock(chosen) : null, desk_others: chosen?.desk || null,
+      desk, desk_others: chosen?.desk || null,
       automix: auto ? { open, heard: open, clarity_db: Object.fromEntries(list.slice(0, 3).map((c, i) => [c.name, [14.5, 4.2, 1.8][i]])), changes: 3 } : null, mix, measured: chosen ? { at: Date.now() / 1000 - 40, readings: {}, moved: list[2] ? { [list[2].name]: -6 } : {} } : null,
       calibration: S.calibration || null, flash_page: '/sync-flash',
       cameras: list.map((c, i) => ({ id: c.id, name: c.name, in_programme: !chosen || (!mixed && (c.id === chosen.camera || chosen.others === 'aligned')),
@@ -2960,6 +2971,8 @@
       if (body.clear) { S.calibrated = null; S.calibration = null; S.soundMeasured = null; S.beaconRests = null; S.mixTrim = null; S.mixMeasured = null; save(); return answer(programmeSound()); }      // the mix back on its usual timing, too
       calibrateSync(); save(); return answer(programmeSound());
     }
+    // Start OBS (obsapp.py): the demonstration's OBS is open, so nothing is started, as the manager answers then.
+    if (path === '/api/obs/start') return answer({ started: false, answered: true, seconds: 0, said: 'OBS is already open and answering: nothing was started', obs: obsRead() });
     if (path === '/api/calibrate/start') {
       if (!['sync', 'colour', 'timing', 'walk', 'beacon'].includes(body.kind)) return answer({ detail: 'Send kind (sync, colour, timing, walk or beacon), for colour reference and obs, and for walk all (true: every camera, not only those due)' }, 400);
       if (body.kind === 'beacon' && !standing()) return answer({ detail: 'No stage beacon stands ready: make a spare phone a stage beacon (Stage beacon, below), its beacon screen up' }, 409);

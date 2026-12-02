@@ -4,6 +4,7 @@
 // Sound is the sync flash page (syncflash.js, ?manager=1), which flashes while the manager measures; timing the network
 // cameras is the same page without its beeps (?manager=timing), offered when there is a network camera. The chart
 // itself, and what happens when the phone's screen changes size under it, is chartrun.js.
+// With OBS closed on the manager's computer nothing can be measured: said at the top, with Start OBS (obsapp.py).
 (() => {
   const $ = selector => document.querySelector(selector);
   let session = null, lock = null, timer = null, current = null, tries = 0, again = null;
@@ -37,7 +38,29 @@
     timer = setTimeout(refresh, fast ? 300 : 2000);
   }
 
+  // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, where Start OBS opens it on the
+  // manager's computer, or open and not letting the manager in, which is put right at that computer.
+  let opening = false;
+  function obsLine(obs) {
+    const away = obs && (obs.state === 'closed' || obs.state === 'refusing');
+    $('#obs-away').hidden = !away;
+    if (!away) return;
+    const busy = opening || obs.starting;
+    $('#obs-said').textContent = busy ? 'OBS is being started on the manager’s computer: waiting for its remote control to answer.'
+      : obs.state === 'closed' ? `OBS is closed on the manager’s computer: nothing can be measured until it is open. ${obs.can_start ? 'Start it from here.' : `${obs.cannot_start || 'It cannot be started from here'}.`}`
+      : `${obs.said.replace(/\.$/, '')}. Nothing can be measured until the manager is let in: put that right in OBS, at the manager’s computer.`;
+    $('#obs-start').hidden = !(obs.can_start || busy); $('#obs-start').disabled = busy;
+  }
+  $('#obs-start').onclick = async () => {
+    opening = true; $('#obs-start').disabled = true; say('');
+    $('#obs-said').textContent = 'OBS is being started on the manager’s computer: waiting for its remote control to answer.';
+    try { say((await api('/api/obs/start', {})).said); }
+    catch (error) { say(error.message); }
+    opening = false; refresh();
+  };
+
   function take(state) {
+    obsLine(state.obs);
     const select = $('#reference'), keep = select.value;
     select.replaceChildren(new Option('the camera that sees the chart best', 'auto'), new Option('the chart’s own colours', 'chart'),
       ...state.cameras.map(c => new Option(c.name + (c.online ? '' : ' (not connected)'), c.id)));

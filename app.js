@@ -837,6 +837,21 @@ function namesButton() {
   button.onclick = () => refreshNames(button);
   return button;
 }
+// Start OBS (obsapp.py): the manager opens OBS on this computer and waits for its remote control to answer. An OBS
+// that is open is never started again or restarted, and nothing is put on air or recorded by it.
+let obsOpening = false;
+function startObsButton(obs) {
+  const busy = obsOpening || obs.starting;
+  const button = node('button', busy ? 'Starting OBS: waiting for its remote control…' : 'Start OBS'); button.disabled = busy;
+  button.title = 'Opens OBS on this computer and waits for its remote control to answer. Nothing is put on air or recorded.';
+  button.onclick = async () => {
+    obsOpening = true; button.disabled = true; button.textContent = 'Starting OBS: waiting for its remote control…';
+    try { result.textContent = (await api('/api/obs/start', { method: 'POST', body: '{}' })).said; }
+    catch (error) { result.textContent = `OBS was not started: ${error.message}`; }
+    obsOpening = false; refresh();
+  };
+  return button;
+}
 function scenesButton() {
   const button = node('button', 'Refresh OBS scenes');
   button.title = 'Makes in OBS what the cameras need and it does not have: a listening source for each camera, its full-screen scene and its split screens. Nothing is changed or removed.';
@@ -1278,7 +1293,7 @@ async function drawAll() {
   concert.polled(true);
   try {
     window.concert.feed(answer);
-    const { cameras: paired, camera_capacity = 5, release, app_auto_update, battery_protect, phone_silence, power, keep_awake, sync, show_minutes, director, manager_version, away = false, ready, clocks_set_automatically, auto } = answer;
+    const { cameras: paired, camera_capacity = 5, release, app_auto_update, battery_protect, phone_silence, power, keep_awake, sync, show_minutes, director, manager_version, away = false, ready, clocks_set_automatically, auto, obs } = answer;
     studioSummary = answer.creator || null;          // Creator Studio's framings, for each card's What it shows (shows.js)
     // The cameras in use at this location; those set aside are left out of everything but their own short list.
     const cameras = paired.filter(c => c.in_use !== false), aside = paired.filter(c => c.in_use === false);
@@ -1946,6 +1961,8 @@ async function drawAll() {
         for (const item of shown ? ready.worth_checking : []) { const line = node('p', `! ${item}`); line.className = 'warn'; readyPanel.append(line); }
         if (ready.state !== 'fail') { const more = node('button', readyOpen ? 'Hide' : `See the ${count}`); more.onclick = () => { readyOpen = !readyOpen; refresh(); }; readyPanel.append(more); }
       }
+      // OBS closed on this computer (obsapp.py): started from here.
+      if (obs && obs.state === 'closed' && (obs.can_start || obs.starting)) readyPanel.append(startObsButton(obs));
       // A camera OBS has no source for is put right from here.
       if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) readyPanel.append(scenesButton());
       if (scenesSaid) readyPanel.append(node('p', scenesSaid));

@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=f539fb8e0658"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calibrate</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=2f6361be4001"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calibrate</title>
 <!-- The calibration pages, for a phone or tablet held in front of the cameras: at https://calibrate.mcvsaid.local
      (webnames.py) and at /calibrate on the dashboard. Logged in as a setup tech or an operator, it drives Calibrate
      (calibrate.py, calibrate.js): the manager measures sound, colour and the network cameras' timing from what this page shows. Without a login,
@@ -17,6 +17,9 @@
     </form>
     <div id="actions" hidden>
       <p id="who"></p>
+      <!-- OBS closed on the manager's computer, or open and not letting the manager in (obsapp.py): nothing below can measure until it answers. -->
+      <div class="choice" id="obs-away" hidden><b>OBS is not answering</b><span id="obs-said" role="status"></span>
+        <button id="obs-start">Start OBS</button></div>
       <div class="choice" id="walk">
         <b>Pre-show calibration check</b>
         <span id="due">With a stage beacon standing ready, offers the beacon first and walks you only to the cameras it
