@@ -97,6 +97,7 @@ function show(path) {
   // The side bar marks the section that is open, and shows the pages' state.
   window.concert.subCurrent = part === '/system' ? `/system#${systemTab}` : part === '/sound' ? `/sound#${soundTab}` : part === '/recordings' ? '/recordings' : null;
   window.concert.nav(role, show);
+  document.dispatchEvent(new Event('concert-part'));             // a panel that keeps its own showing (sees.js) follows at once
   refresh();
 }
 let polling = false;
@@ -1431,7 +1432,23 @@ async function drawAll() {
         const sound = node('label', ''), soundBox = document.createElement('input'); soundBox.type = 'checkbox'; soundBox.checked = director.sound.enabled;
         soundBox.onchange = () => direct({ audio_cues: soundBox.checked });
         const heard = Object.entries(director.sound.heard || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, level]) => `${(director.instruments || []).find(i => i[0] === key)?.[1] || key} ${Math.round(level * 100)}%`);
-        sound.append(soundBox, node('span', ` ${words().listen ? words().listen : director.event_mode?.music === false ? `Listen to the room: laughter and applause favour the ${words().crowd} camera` : director.event_mode?.mode && director.event_mode.mode !== 'concert' ? 'Listen for which instrument or voice is to the fore, and favour its camera' : 'Listen for which instrument is to the fore, and favour its camera'}${director.sound.enabled ? (director.sound.problem ? ` · not listening: ${director.sound.problem}` : heard.length ? ` · hearing ${heard.join(', ')}` : ' · nothing clearly to the fore') : ''}${director.sound.solo ? ` · SOLO: ${(director.instruments || []).find(i => i[0] === director.sound.solo.instrument)?.[1] || director.sound.solo.instrument} for ${Math.round(director.sound.solo.seconds)} s` : ''}`)); settings.append(sound);
+        sound.append(soundBox, node('span', ` ${words().listen ? words().listen : director.event_mode?.music === false ? `Listen to the room: laughter and applause favour the ${words().crowd} camera` : director.event_mode?.mode && director.event_mode.mode !== 'concert' ? 'Listen for which instrument or voice is to the fore, and favour its camera' : 'Listen for which instrument is to the fore, and favour its camera'}${director.sound.enabled || director.sound.desk?.leads ? (director.sound.enabled && director.sound.problem && !director.sound.desk?.leads ? ` · not listening: ${director.sound.problem}` : heard.length ? ` · hearing ${heard.join(', ')}` : ' · nothing clearly to the fore') : ''}${director.sound.solo ? ` · SOLO: ${(director.instruments || []).find(i => i[0] === director.sound.solo.instrument)?.[1] || director.sound.solo.instrument} for ${Math.round(director.sound.solo.seconds)} s` : ''}`)); settings.append(sound);
+        // The mixing desk's channels whose roles were confirmed at sound check (deskfore.py): each one's own level says how
+        // strongly its instrument plays, in place of the guess from the mixed sound. Shown once any channel carries one.
+        const desk = director.sound.desk, carried = Object.entries(desk?.names || {});
+        if (desk && (carried.length || desk.on === false)) {
+          const row = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = desk.on !== false;
+          box.onchange = () => direct({ audio_cues_from_desk: box.checked });
+          const named = key => (director.instruments || []).find(i => i[0] === key)?.[1] || key;
+          const state = desk.on === false ? '' : desk.leads ? ' · following the desk now' : ' · the desk is not being heard (Sound › Mixing desk)';
+          const waiting = desk.leads && desk.waiting?.length ? ` · channel${desk.waiting.length === 1 ? '' : 's'} ${desk.waiting.join(', ')} not heard playing yet` : '';
+          row.append(box, node('span', ` Hear each instrument from its own channel on the mixing desk, as confirmed at sound check${carried.length ? `: ${carried.map(([key, who]) => `${named(key)} ← ${who}`).join('; ')}` : ''}${state}${waiting}`));
+          settings.append(row);
+          // A camera linked to some of an instrument's channels follows those only (two guitarists, each their own camera).
+          const own = Object.entries(desk.own_names || {}).map(([id, keys]) => `${cameras.find(c => c.id === id)?.name || id} ← ${Object.entries(keys).map(([key, who]) => `${named(key)}: ${who}`).join('; ')}`);
+          settings.append(node('small', own.length ? `Each its own: ${own.join(' · ')}. Only the camera whose channels play out takes the solo.`
+            : 'Two players of one instrument (two guitarists)? Which camera shows whose channel is worked out by watching each picture move as each channel plays (Sound › Mixing desk); until then both cameras follow both.'));
+        }
         // Not listening for want of something installable: the AI assistance panel has the steps, with buttons or commands.
         if (director.sound.enabled && director.sound.problem && role === 'admin') {
           const fix = node('button', 'Set up listening…');

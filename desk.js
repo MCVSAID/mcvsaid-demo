@@ -55,6 +55,8 @@
   const tools = node('div', ''); tools.className = 'desk-tools';
   // Sound-check identification (deskident.py): the run's line, under the toolbar.
   const identLine = node('div', ''); identLine.className = 'desk-ident'; identLine.setAttribute('aria-live', 'polite');
+  // Two of one instrument (deskpair.py): which camera shows whose channel, worked out by watching, a line each.
+  const pairLine = node('div', ''); pairLine.className = 'desk-ident'; pairLine.hidden = true;
   const console_ = node('div', ''); console_.className = 'desk-console'; console_.setAttribute('role', 'group'); console_.setAttribute('aria-label', 'The desk’s channels');
   const legend = node('small', '');
   const listens = node('p', 'This page only listens: nothing here can change the desk. Its own faders, mutes, EQ and names stay as the engineer sets them. The faders and mutes here make the stream’s own mix of the channels, heard when the desk leads the programme’s sound (Programme sound).');
@@ -71,7 +73,7 @@
   const status = node('div', '');
   connection.append(connectionSummary, form, status);
   const message = node('p', ''); message.setAttribute('aria-live', 'polite');
-  panel.append(head, health, problems, tools, identLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
+  panel.append(head, health, problems, tools, identLine, pairLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
 
   // The toolbar: the stream's mix (each channel at its fader, or the board's stereo pair as it comes), what the meters
   // show, and one button that clears every held clip.
@@ -433,7 +435,7 @@
     leadsLine.textContent = state.leads ? `The desk leads the programme’s sound now${state.leads === 'joined' ? ', the cameras joining it' : ''}: what these faders and mutes do is heard, each change ramped over 50 ms. On air or not, and why, is on Programme sound.`
       : 'The desk does not lead the programme’s sound: these faders and mutes set its mix for when it does (Programme sound, led by the mixing desk).';
     tapLine.textContent = `Where these channels are tapped on the desk — ${state.tap_says}.`;
-    paintIdent();
+    paintIdent(); paintPairs();
     paintSetup(); paintConnection();
     message.textContent = said; message.className = said ? 'recording-warning' : '';
   }
@@ -446,7 +448,7 @@
     identify.setAttribute('aria-pressed', String(!!i.running));
     identify.disabled = busy || (!i.running && !heardNow);
     identify.title = i.running ? 'Stop listening: what was heard stays proposed until the next run' : heardNow ? `Listens to each channel on its own while the band line-checks and plays (at most ${i.minutes} minutes), and proposes what it carries` : 'The desk is not heard: switch the node on under Connection';
-    const key = JSON.stringify([i.running, run, i.model, i.model_problem, i.on_air, (i.channels || []).map(f => [f.state, f.proposal?.sure]), admin(), busy, i.cpu_percent]);
+    const key = JSON.stringify([i.running, run, i.model, i.model_problem, i.on_air, (i.channels || []).map(f => [f.state, f.proposal?.sure]), admin(), busy, i.cpu_percent, state.sees]);
     if (key === identDrawn) return;
     identDrawn = key;
     if (!run) { identLine.replaceChildren(); identLine.hidden = true; return; }
@@ -466,14 +468,48 @@
     if (i.on_air) notes.push('The desk is on air: listening at a slower pace, so the programme mix comes first.');
     notes.push('Proposals only: nothing changes until accepted. A name is proposed only for a strip with none; two voices are proposed as “vocal”, and which is the lead is yours to say (Set up). Talkback is never guessed from its sound.');
     if (!admin()) notes.push('Accepting or saying no is the administrator’s, as the names and feed labels are: you can start and stop the listening and see what it hears.');
+    // Then the cameras (camerasees.py): asked what they see once channels are accepted, so what each shows is waiting too.
+    const sees = state.sees;
+    if (sees?.supported) {
+      const cams = node('p', sees.running ? 'Looking at the cameras now, to suggest what each one shows…'
+        : sees.waiting ? `${sees.waiting} camera suggestion${sees.waiting === 1 ? '' : 's'} waiting: ` : sees.finished ? 'The cameras were looked at: ' : sees.model ? 'Once channels are accepted, the cameras are looked at to suggest what each shows: ' : '');
+      if (!sees.running && (sees.waiting || sees.finished || sees.model)) { const go = node('a', 'Cameras › What the cameras see'); go.href = '/cameras'; cams.append(go); }
+      if (cams.textContent) parts.push(cams);
+      for (const u of sees.unseen || []) { const line = node('small', `No camera shows the ${u.name.toLowerCase()} (${u.channels}): its channel cannot steer the shots until one does.`); parts.push(line); }
+      parts.push(node('small', 'Accepted channels steer the director by themselves: each one’s level says when its instrument plays and who takes a solo (Director › Hear each instrument from its own channel).'));
+    }
     for (const n of notes) { const line = node('small', n); parts.push(line); }
     identLine.replaceChildren(...parts);
+  }
+  let pairDrawn = '';
+  function paintPairs() {
+    const pairing = state.pairing || [], key = JSON.stringify([pairing.map(p => [p.state, p.applied, p.sure, Math.round(p.apart_s / 5), p.pairs]), admin(), busy]);
+    if (key === pairDrawn) return;
+    pairDrawn = key;
+    pairLine.hidden = !pairing.length;
+    const parts = [];
+    for (const p of pairing) {
+      const who = p.pairs.map(x => `${x.name} shows ${x.channels}`).join('; ');
+      let line;
+      if (p.applied) line = node('p', `${p.name}: paired by watching who plays: ${who}. Each camera now follows its own player, solos too. To change it, link or unlink under Set up.`);
+      else if (p.state === 'one player') line = node('p', `${p.name}: ${p.channels.join(', ')} rise and fall together, so they are one player: nothing to pair.`);
+      else if (p.state === 'paired') {
+        line = node('p', `${p.name}: by watching who plays, a guess (${percent(p.certainty)}): ${who}. `);
+        const yes = node('button', 'Pair them so'); yes.type = 'button'; yes.disabled = !admin() || busy;
+        yes.onclick = () => identifySend('/api/desk/pair', { instrument: p.instrument }, `${p.name}: paired.`);
+        line.append(yes);
+      } else if (p.state === 'unsure') line = node('p', `${p.name}: ${p.channels.join(', ')}: watching the cameras showing it; their pictures do not yet follow one player each clearly enough to pair.`);
+      else line = node('p', `${p.name}: ${p.channels.join(', ')} and the cameras showing it: watching who plays which (${Math.round(p.apart_s)} of ${p.needed_s} s heard apart; each one playing alone at the line check is quickest).`);
+      parts.push(line);
+    }
+    if (pairing.length) parts.push(node('small', 'Two players of one instrument: each camera is paired with the channel its picture moves with, and a sure pairing is put on the strips by itself. Not tried with a real band.'));
+    pairLine.replaceChildren(...parts);
   }
   async function identifySend(path, body, done) {
     busy = true; paint();
     try { state = await api(path, { method: 'POST', body: JSON.stringify(body) }); said = done; }
     catch (error) { said = error.message; }
-    finally { busy = false; setupDrawn = ''; identDrawn = ''; paint(); }
+    finally { busy = false; setupDrawn = ''; identDrawn = ''; pairDrawn = ''; paint(); }
   }
 
   // ---- Set up: names, colours (typed by hand: reading them from the mixer is later work) and the tap point ----

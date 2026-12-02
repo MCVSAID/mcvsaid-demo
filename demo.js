@@ -957,6 +957,8 @@
     if (path === '/api/remote') return remoteRead();
     if (path === '/api/programme-sound') return programmeSound();
     if (path === '/api/desk') return deskRead();
+    if (path === '/api/cameras/sees') return seesRead();
+    if (path === '/api/cameras') directorSound();
     if (path === '/api/calibrate') return calibrateRead();
     if (path === '/api/preshow') return preshowRead();
     if (path === '/api/beacon') return beaconRead();
@@ -1685,7 +1687,7 @@
     // The feed labels' proposals as the manager made them (deskfeeds.proposals), less what was linked or said no to here.
     d.proposals = Object.fromEntries(Object.entries(d.proposals || {}).map(([c, ids]) => [c, ids.filter(id => !(d.settings.strips[c]?.cameras || []).includes(id) && !(d.settings.strips[c]?.declined || []).includes(id))]).filter(([, ids]) => ids.length));
     const kept = { settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals,
-      identify: identifyRead(d.settings, d.cameras || [], d.mix), roles: d.roles || DESK_ROLES };
+      identify: identifyRead(d.settings, d.cameras || [], d.mix), roles: d.roles || DESK_ROLES, sees: seesBrief(), pairing: pairRead() };
     if (!d.settings.on) return { ...kept, listening: false, problem: null, problems: [], state: 'off' };
     const began = S.deskBegan || (S.deskBegan = t), ran = t - began;
     d.heard_ago_s = 0; d.reported_ago_s = Math.round(ran % 5 * 10) / 10;
@@ -1732,6 +1734,164 @@
     });
     return { ...recorded, running, channels, on_air: false, run: { by: run.by, started_at: run.started, ends_at: run.started + 20 * 60, ended, seconds: Math.round(since) } };
   }
+
+  // ---- the desk's confirmed channels steering the director (deskfore.py), and what the cameras see (camerasees.py) ----
+  // A role accepted at sound check (in this tab) stands for what a camera can be given, one each, as deskfore.keys_of
+  // makes it; the Director page then hears each instrument from its own channel. The cameras' look is the demonstration
+  // manager's own (demo-site/build.py: its stand-in model asked of each camera's picture three times), played back here
+  // over nine seconds, its suggestions measured against what each camera shows in this tab.
+  const SEES_SURE = 0.7, SEES_LOOK_S = 9, SEES_AGAIN_S = 600;
+  const deskWords = name => String(name || '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  function deskCarried() {
+    const strips = deskSettings(S.answers['/api/desk']?.settings).strips, focus = director().camera_focus || {};
+    const shown = new Set(Object.values(focus).flat()), said = Object.entries(strips).filter(([, st]) => st.role);
+    const lead = said.some(([, st]) => st.role === 'lead_vocal'), out = {};
+    const either = (named, plain, special) => named || (shown.has(special) && !shown.has(plain)) ? special : plain;
+    for (const [c, st] of said.sort((a, b) => a[0] - b[0])) {
+      const w = deskWords(st.name);
+      if (w.some(x => ['talk', 'talkback', 'tb', 'cue', 'comms'].includes(x))) continue;
+      const key = st.role === 'lead_vocal' ? 'vocals' : st.role === 'vocal' ? (lead || w.some(x => ['bv', 'bvs', 'bgv', 'backing', 'harmony', 'choir'].includes(x)) ? 'backing_vocals' : 'vocals')
+        : ['kick', 'snare', 'toms', 'overheads', 'drums_other'].includes(st.role) ? 'drums' : st.role === 'bass' ? 'bass'
+        : st.role === 'guitar' ? either(w.some(x => ['acoustic', 'ac', 'acc', 'acou', 'nylon'].includes(x)), 'guitar', 'acoustic_guitar')
+        : st.role === 'keys' ? either(w.some(x => ['piano', 'pno', 'grand', 'upright'].includes(x)), 'keyboards', 'piano') : null;
+      if (key) (out[key] = out[key] || []).push(Number(c));
+    }
+    return out;
+  }
+  function deskCueNames(carried) {
+    const strips = deskSettings(S.answers['/api/desk']?.settings).strips;
+    return Object.fromEntries(Object.entries(carried).map(([key, cs]) => [key, cs.map(c => strips[String(c)]?.name ? `${strips[String(c)].name} (${c})` : `channel ${c}`).join(', ')]));
+  }
+  function deskCues() {
+    const carried = deskCarried(), on = !S.deskCuesOff, heard = deskSettings(S.answers['/api/desk']?.settings).on && Object.keys(carried).length > 0, t = now();
+    const levels = Object.fromEntries(Object.keys(carried).map((key, i) => [key, Math.round(Math.max(0, 0.55 + 0.45 * Math.sin(t / 6 + i * 1.9)) * 1000) / 1000]));
+    const strips = deskSettings(S.answers['/api/desk']?.settings).strips, own = {};
+    for (const [key, cs] of Object.entries(carried)) for (const c of cs) for (const id of strips[String(c)]?.cameras || []) ((own[id] = own[id] || {})[key] = own[id][key] || []).push(c);
+    for (const [id, keys] of Object.entries(own)) { for (const key of Object.keys(keys)) if (keys[key].length >= carried[key].length) delete keys[key]; if (!Object.keys(keys).length) delete own[id]; }
+    return { on, leads: on && heard, carried, levels: on && heard ? levels : {}, waiting: [], own, names: deskCueNames(carried), own_names: Object.fromEntries(Object.entries(own).map(([id, keys]) => [id, deskCueNames(keys)])) };
+  }
+  function directorSound() {
+    const d = director(), desk = deskCues();
+    if (!d.sound) return;
+    d.sound.desk = desk;
+    if (desk.leads) d.sound.heard = Object.fromEntries(Object.entries(desk.levels).filter(([, v]) => v >= 0.15).map(([k, v]) => [k, v]));
+  }
+  // Two of one instrument (deskpair.py): which camera shows whose channel, worked out by watching. The demonstration
+  // manager's pictures never move, so it cannot watch anyone play; this plays back how a pairing goes, from when roles
+  // are accepted: the guitars (Gtr L and Gtr 2, one camera on them) heard apart for long enough, then paired with the
+  // camera that shows the first, and put on the strips by itself as the manager does when sure; the two keys channels
+  // rise and fall together, one player. Accepting a guess ("Pair them so") is answered as the manager answers it.
+  const PAIR_NEEDED_S = 45;
+  function pairCandidates() {
+    const focus = director().camera_focus || {}, crowd = director().crowd_camera || null, out = {};
+    for (const [key, channels] of Object.entries(deskCarried())) {
+      if (key === 'drums' || channels.length < 2) continue;
+      const cameras = Object.entries(focus).filter(([id, keys]) => keys.includes(key) && keys.length <= 2 && !keys.includes('band') && id !== crowd).map(([id]) => id).sort();
+      if (cameras.length) out[key] = [channels, cameras];
+    }
+    return out;
+  }
+  function toldApart(strips, channels, cameras) {
+    return channels.some(c => { const st = strips[String(c)] || {}, linked = (st.cameras || []).filter(id => cameras.includes(id));
+      return (linked.length && linked.length !== cameras.length) || (st.declined || []).some(id => cameras.includes(id)); });
+  }
+  function pairPut(key, channels, cameras, pairs) {
+    const strips = deskSettings(S.answers['/api/desk']?.settings).strips, kept = { ...(S.deskStrips || {}) };
+    for (const c of channels) {
+      const st = strips[String(c)] || {}, mine = Object.entries(pairs).filter(([, cs]) => cs.includes(c)).map(([id]) => id);
+      kept[String(c)] = { ...(kept[String(c)] || {}), cameras: [...(st.cameras || []).filter(id => !cameras.includes(id)), ...mine],
+        declined: [...(st.declined || []).filter(id => !cameras.includes(id)), ...cameras.filter(id => !mine.includes(id))] };
+    }
+    S.deskStrips = kept; S.paired = { ...(S.paired || {}), [key]: { pairs, channels, cameras } };
+  }
+  function pairRead() {
+    const t = now(), strips = deskSettings(S.answers['/api/desk']?.settings).strips, mode_ = mode() || 'concert';
+    const label = c => strips[String(c)]?.name ? `${strips[String(c)].name} (${c})` : `channel ${c}`, cam = id => named(id) || id;
+    const names = S.answers['/api/cameras/sees#looked']?.names || {}, out = [];
+    for (const [key, [channels, cameras]] of Object.entries(pairCandidates())) {
+      const done = S.paired?.[key], since = S.pairStart ? t - S.pairStart : 0;
+      const base = { instrument: key, name: names[key] || key, channels: channels.map(label), needed_s: PAIR_NEEDED_S, sure: false, certainty: 0, pairs: [], applied: false };
+      if (done) { out.push({ ...base, state: 'paired', applied: true, sure: true, certainty: 0.86, apart_s: PAIR_NEEDED_S, players: channels.map(label),
+        pairs: Object.entries(done.pairs).map(([id, cs]) => ({ camera: id, name: cam(id), channels: cs.map(label).join(', ') })) }); continue; }
+      if (toldApart(strips, channels, cameras)) continue;
+      if (key === 'keyboards' || key === 'piano') { out.push({ ...base, state: 'one player', apart_s: 0, players: [channels.map(label).join(', ')] }); continue; }
+      const apart = Math.min(PAIR_NEEDED_S, Math.round(since * 0.75));
+      if (apart < PAIR_NEEDED_S || mode_ !== 'concert') { out.push({ ...base, state: 'watching', apart_s: apart, players: channels.map(label) }); continue; }
+      pairPut(key, channels, cameras, Object.fromEntries(cameras.map(id => [id, [channels[0]]]))); save();
+      return pairRead();
+    }
+    return out;
+  }
+  function pairPost(body) {
+    if (!body || typeof body.instrument !== 'string') return answer({ detail: 'Send {"instrument": key}' }, 400);
+    const found = pairRead().find(p => p.instrument === body.instrument);
+    if (!found || found.state !== 'paired' || found.applied) return answer({ detail: 'nothing is paired for that instrument now' }, 409);
+    return answer(deskRead());
+  }
+  function seesRead() {
+    const recorded = S.answers['/api/cameras/sees#looked'], t = now(), d = director(), look = S.sees;
+    const names = recorded?.names || {};
+    const focus = d.camera_focus || {}, crowd = d.crowd_camera || null;
+    const running = !!look && !look.ended && t - look.started < SEES_LOOK_S;
+    const finished = look ? (look.ended || look.started + SEES_LOOK_S) : null;
+    const carried = deskCarried(), band = deskCueNames(carried), proposed = {};
+    const cameras = cams().cameras.filter(c => c.in_use !== false && !c.beacon).map(c => {
+      const entry = { id: c.id, name: c.name, slot: c.slot, shows: focus[c.id] || [], crowd: c.id === crowd };
+      const seen = (recorded?.cameras || []).find(r => r.id === c.id)?.seen;
+      if (!look || running || look.ended && t - look.started < SEES_LOOK_S || !seen) return entry;
+      entry.seen = seen;
+      if ((look.declined || []).includes(c.id)) { entry.declined = true; return entry; }
+      const shows = seen.shows || [];
+      if (!shows.length || shows.includes('guitar_or_bass')) return entry;
+      const sure = seen.certainty >= SEES_SURE;
+      if (shows.length === 1 && shows[0] === 'audience') { if (crowd !== c.id) entry.proposal = { crowd: true, sure: sure && !crowd, certainty: seen.certainty }; }
+      else if ([...shows].sort().join() !== [...entry.shows].sort().join()) entry.proposal = { shows, sure, certainty: seen.certainty };
+      if (entry.proposal) proposed[c.id] = entry.proposal;
+      return entry;
+    });
+    const shownKeys = new Set([...Object.values(focus).flat(), ...Object.values(proposed).flatMap(p => p.shows || [])]);
+    const named = key => names[key] || key;
+    return { running, look: running ? Math.min(3, Math.floor((t - look.started) / 3) + 1) : look ? 3 : null, looks: 3, started: look?.started || null, finished: running ? null : finished,
+      problem: null, by: look?.by || null, supported: ['concert', 'worship'].includes(mode() || 'concert'), model: true, sure_at: SEES_SURE,
+      band: Object.entries(band).map(([key, channels]) => ({ key, name: named(key), channels })),
+      unseen: Object.entries(band).filter(([key]) => !shownKeys.has(key)).map(([key, channels]) => ({ key, name: named(key), channels })),
+      cameras, names };
+  }
+  function seesBrief() {
+    const r = seesRead();
+    return { running: r.running, supported: r.supported, model: r.model, problem: null, waiting: r.cameras.filter(c => c.proposal).length, unseen: r.unseen, finished: r.finished };
+  }
+  function seesStart() { S.sees = { started: now(), by: `${S.answers['/api/session']?.name || 'Morgan'}`, declined: [] }; }
+  function seesPost(path, body) {
+    if (path === '/api/cameras/sees') {
+      if (!body || typeof body.run !== 'boolean') return answer({ detail: 'Send {"run": true} or {"run": false}' }, 400);
+      if (body.run) seesStart(); else if (S.sees && !S.sees.ended) S.sees.ended = now();
+      save(); return answer(seesRead());
+    }
+    const report = seesRead(), found = Object.fromEntries(report.cameras.filter(c => c.proposal).map(c => [c.id, c.proposal]));
+    if (path === '/api/cameras/sees/decline') {
+      if (!body || typeof body.camera !== 'string') return answer({ detail: 'Send {"camera": id}' }, 400);
+      if (!found[body.camera]) return answer({ detail: 'Nothing is proposed for that camera now' }, 409);
+      S.sees.declined = [...(S.sees.declined || []), body.camera]; save(); return answer(seesRead());
+    }
+    const chosen = body?.sure === true ? Object.keys(found).filter(id => found[id].sure) : body?.cameras;
+    if (!Array.isArray(chosen)) return answer({ detail: 'Send {"cameras": [ids]} or {"sure": true}' }, 400);
+    if (!chosen.length) return answer({ detail: 'No suggestion is sure (70% or more)' }, 409);
+    if (chosen.some(id => !found[id])) return answer({ detail: 'Nothing is proposed for that camera now: the page will show what is' }, 409);
+    const d = director(), given = {};
+    for (const id of chosen) { if (found[id].crowd) { d.crowd_camera = id; given[id] = []; } else { given[id] = found[id].shows; if (d.crowd_camera === id) d.crowd_camera = null; } }
+    focusPost(given);
+    // Each channel confirmed at sound check linked to the cameras that now show its instrument (deskfeeds.proposals).
+    const focus = d.camera_focus || {}, strips = deskSettings(S.answers['/api/desk']?.settings).strips, kept = { ...(S.deskStrips || {}) };
+    for (const [key, channels] of Object.entries(deskCarried())) {
+      const showing = Object.entries(focus).filter(([, keys]) => keys.includes(key) && keys.length <= 2 && !keys.includes('band')).map(([id]) => id);
+      for (const c of channels) {
+        const st = strips[String(c)] || {}, have = [...(st.cameras || []), ...(st.declined || [])], add = showing.filter(id => !have.includes(id));
+        if (add.length) kept[String(c)] = { ...(kept[String(c)] || {}), cameras: [...(st.cameras || []), ...add] };
+      }
+    }
+    S.deskStrips = kept; save(); return answer(seesRead());
+  }
   function identifyPost(path, body) {
     const by = `${S.answers['/api/session']?.name || 'Morgan'} (administrator)`;
     if (path === '/api/desk/identify') {
@@ -1761,7 +1921,11 @@
       kept[String(c)] = { ...(kept[String(c)] || {}), role: p.role, ...(p.name && !strip.name ? { name: p.name } : {}), ...(p.colour && !strip.colour ? { colour: p.colour } : {}),
         ...(p.cameras?.length ? { cameras: [...(strip.cameras || []), ...p.cameras] } : {}) };
     }
-    S.deskStrips = kept; save(); return answer(deskRead());
+    S.deskStrips = kept;
+    // The instruments are known now: the cameras are looked at too, unless they were lately (routes/sees.after_sound_check).
+    if (!S.sees || now() - S.sees.started > SEES_AGAIN_S) seesStart();
+    S.pairStart = S.pairStart || now();                // two of one instrument: watched from now (pairRead)
+    save(); return answer(deskRead());
   }
   // The meters' frame, as /api/desk/meters sends it: the channels' levels, the held clips, and the stream's own mix of
   // the desk (its faders, mutes and master over the channels' loudness) while the desk leads the programme.
@@ -2464,6 +2628,7 @@
     if ('take' in body) { cutTo(body.take, true); d.hold_until = d.enabled ? t + 10 : null; }
     if ('enabled' in body) { d.enabled = !!body.enabled; S.nextCut = t + 6; }
     if (body.camera_focus && typeof body.camera_focus === 'object') focusPost(body.camera_focus);
+    if (typeof body.audio_cues_from_desk === 'boolean') { S.deskCuesOff = !body.audio_cues_from_desk; directorSound(); }
     if (Array.isArray(body.favoured_splits)) d.favoured_splits = body.favoured_splits.filter(p => Array.isArray(p) && p.length === 2).map(p => [...p].sort());
     if ('record' in body) {
       if (body.record) { S.recStart = t; d.recording = { started: t, seconds: 0, file: 'demo-programme.mkv' }; d.cuts = 0; }
@@ -2924,6 +3089,8 @@
       return wrong ? answer({ detail: wrong }, 400) : answer(deskRead());
     }
     if (path.startsWith('/api/desk/identify')) return identifyPost(path, body);
+    if (path.startsWith('/api/cameras/sees')) return seesPost(path, body);
+    if (path === '/api/desk/pair') return pairPost(body);
     if (path === '/api/desk/clips') {
       // A held clip let go ({"channel": n}), or every one ({}).
       if (!body || typeof body !== 'object' || Object.keys(body).some(k => k !== 'channel') || ('channel' in body && (!Number.isInteger(body.channel) || body.channel < 1 || body.channel > 64))) return answer({ detail: 'Send {} for every channel, or {"channel": 1 to 64}' }, 400);
