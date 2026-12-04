@@ -5,7 +5,8 @@ the MCVSAID site at **https://mcvsaid.com**.
 
 It is the real dashboard, running entirely in your browser with **simulated cameras**: six made-up phones and a made-up
 network camera with drawn pictures, made-up performers, and nothing connected. Nothing you press leaves your browser, and what you change lasts
-only until you close the tab (or press *Start over*). The programme monitor shows drawn stills, not video.
+only until you close the tab (or press *Start over*). Visits are counted by Cloudflare Web Analytics, without cookies: it
+sees which pages are opened, not what you press. The programme monitor shows drawn stills, not video.
 
 Choose *Cooking* as the kind of event (under the name in the side bar) to see the **Recipe** page: a recipe part-way
 through its preparation, its steps to move through and edit, and *Try a phrase*, which stands in for what the cook
