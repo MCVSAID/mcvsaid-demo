@@ -11,7 +11,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: calc(20px * var(--scale))/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: calc(var(--foot, 64px) + 8px); touch-action: manipulation; }
+/* The page is the screen's height: the views scroll inside main (the Ingredients and All steps lists), and the Step view
+   never does (below). */
+body { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; padding-bottom: calc(var(--foot, 64px) + 8px); touch-action: manipulation; }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 header, nav, #timers, footer, #follow, #said { font-size: var(--chrome); }
@@ -30,7 +32,35 @@ nav button { flex: 1; white-space: nowrap; padding: 0.55em 0.8em; border-radius:
 nav button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 #have { opacity: 0.7; }
 
-main { flex: 1; padding: 0.4em 16px 1em; max-width: 46em; width: 100%; margin: 0 auto; }
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4em 16px 1em; max-width: 46em; width: 100%; margin: 0 auto; }
+
+/* The Step view, read like a teleprompter (2026-12-05): the step and every ingredient on the screen at once, never
+   scrolled. Side by side on a screen wider than it is tall, the ingredients beneath on one held upright, in two columns
+   where they fit. kitchen.js's fit() makes the recipe's words smaller (--fit, of the size A+ and A− chose) only as far as
+   they must be for all of it to fit. */
+body.stepping main { overflow: hidden; max-width: 80em; padding-bottom: 0.4em; }
+#view-step { --fit: 1; font-size: calc(1em * var(--fit)); height: 100%; overflow: hidden; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.4em 1.4em; align-content: start; }
+#view-step[hidden] { display: none; }
+#view-step .prompt { min-width: 0; }
+.pantry { min-width: 0; border-left: 1px solid var(--line); padding-left: 1em; }
+.pantry[hidden] { display: none; }
+.pantry h3 { margin: 0.8em 0 0.3em; }
+/* As many columns as there is room for: more as fit() makes the words smaller, so a long list goes across, not down. */
+.pantry ul { list-style: none; margin: 0; padding: 0; font-size: 1.05em; line-height: 1.25; column-width: 11em; column-gap: 1.4em; }
+.pantry li { break-inside: avoid; padding: 0.2em 0; border-bottom: 1px solid var(--line); }
+.pantry li.ticked { color: var(--soft); text-decoration: line-through; }
+@media (orientation: portrait), (max-width: 700px) {
+  #view-step { grid-template-columns: minmax(0, 1fr); }
+  .pantry { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
+}
+/* A short screen (a phone on its side): the page's own chrome slimmer, so the recipe has the room. */
+@media (max-height: 500px) {
+  header { padding-top: max(0.25em, env(safe-area-inset-top)); padding-bottom: 0.1em; } #where { display: none; }
+  nav { padding-top: 0.15em; padding-bottom: 0.15em; } nav button { padding: 0.3em 0.8em; }
+  footer { padding-top: 0.25em; padding-bottom: calc(0.25em + env(safe-area-inset-bottom)); } .move, .on, .tool { min-height: 2.2em; }
+  body.stepping main { padding-top: 0; }
+}
 .label { margin: 0.6em 0 0.2em; min-height: 1.2em; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85em; }
 #short { margin: 0 0 0.3em; font-size: 1.9em; line-height: 1.15; }
 .text { margin: 0 0 0.8em; font-size: 1.45em; line-height: 1.4; }
@@ -96,12 +126,14 @@ footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap
 #follow { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 0.6em 16px calc(0.6em + env(safe-area-inset-bottom)); text-align: center; color: var(--soft); background: var(--bg); border-top: 1px solid var(--line); font-size: 0.8em; }
 #said { position: fixed; left: 16px; right: 16px; bottom: calc(var(--foot, 64px) + 6px); margin: 0; text-align: center; color: var(--warn); font-size: 0.85em; pointer-events: none; }
 
-/* Prompter: the step alone, for a host who glances at it and says it in their own words. No tabs, a one-line header,
-   the step's name and words as large as the text size makes them, the full width of the screen. */
+/* Prompter: the Step view with nothing else, for a host who glances at it and says it in their own words. No tabs, a
+   one-line header, the step's name and words as large as the text size makes them (and the screen allows: fit), with
+   the ingredients beside them. */
 body.prompter nav, body.prompter #title { display: none; }
 body.prompter header { padding-top: max(0.35em, env(safe-area-inset-top)); padding-bottom: 0; }
 body.prompter #where { font-size: 0.85em; }
 body.prompter main { max-width: none; padding-top: 0; }
+body.prompter .pantry ul { font-size: 1.2em; }
 body.prompter #short { font-size: 2.6em; line-height: 1.1; margin-bottom: 0.25em; }
 body.prompter .text, body.prompter #short:not([hidden]) + .text { font-size: 1.6em; line-height: 1.35; color: var(--ink); }
 body.prompter #short[hidden] + .text { font-size: 2em; line-height: 1.25; }

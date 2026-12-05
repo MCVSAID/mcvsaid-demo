@@ -249,7 +249,7 @@
       shots: c.began[s.id] != null && (c.status[s.id] === 'done' || shown(s.id) >= 15) ? s.stations : [], next: n === next }));
     const step = index >= 0 ? steps[index] : null;
     return { title: r.recipe.title, url: r.recipe.url, count: steps.length, current: index >= 0 ? index + 1 : null, current_id: c.current, step, next: next != null ? steps[next] : null,
-      seconds: step ? Math.round(t - c.since) : null, needs: step && t - c.since < 15 ? Object.fromEntries(step.stations.map(k => [k, 1])) : {}, follow: r.progress?.follow || 'auto',
+      seconds: step ? Math.round(t - c.since) : null, needs: step && t - c.since < 15 ? Object.fromEntries(step.stations.map(k => [k, 1])) : {}, follow: r.progress?.follow || 'manual',
       covered: {}, missed: [], caption: null, history: [], steps: listed, prep: { count: steps.filter(s => s.section === 'prep').length, shown: r.overlay.prep !== false },
       finished: listed.length > 0 && listed.every(s => ['done', 'skipped'].includes(s.status)), undo: c.undos.length ? c.undos[c.undos.length - 1].what : null };
   }
@@ -363,10 +363,6 @@
     "slowly", "quickly", "now", "then", "next", "finally", "first", "again", "still", "also", "just", "lightly", "immediately", "once", "when", "if"]);
   const CAUTION = /^(?:take care|be careful|careful|make sure|be sure|don't|do not|try not|avoid|watch)\b/i;
   const DANGLING = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "into", "its", "of", "on", "or", "over", "some", "the", "then", "to", "until", "with", "your"]);
-  // As speech.own_words: no phrase ending mid-way ("…and fry for"), and no "the" put before "in" ("stir in…").
-  const TRAILING = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'into', 'on', 'at', 'for', 'with', 'from', 'over', 'your', 'our', 'then', 'until', 'by']);
-  const NO_THE = new Set(['the', 'a', 'an', 'your', 'our', 'in', 'into', 'on', 'over', 'up', 'out', 'down', 'off', 'with', 'to', 'for', 'and', 'it', 'them', 'all', 'each',
-    'every', 'some', 'one', 'two', 'three', 'four', 'five', 'six', 'half', 'until', 'well', 'gently', 'everything', 'together', 'through', 'back', 'away']);
   const squash = text => String(text || '').split(/\s+/).filter(Boolean).join(' ');
   function firstAction(text) {
     for (const clause of squash(text).split(/(?<=[.;:!?])\s+|,\s+/)) {
@@ -432,7 +428,7 @@
     return out;
   }
   function prepCheck(recipe) {
-    // Check the room: the cameras each station has, as the manager recorded them; Rehearse: each step's number and words.
+    // Check the room: the cameras each station has, as the manager recorded them; Rehearse: each step's number (speech.rehearsal).
     if (!recipe) return null;
     const recorded = R().prep?.check?.room || [], cameras = {};
     for (const r of recorded) if (r.cameras.length) for (const k of r.stations) cameras[k] = [...new Set([...(cameras[k] || []), ...r.cameras])];
@@ -442,17 +438,9 @@
     const steps = [];
     for (const [section, key, word] of [['prep', 'prep', 'Prep'], ['method', 'steps', 'Step']]) (recipe[key] || []).forEach((s, n) => steps.push({ ...s, section, number: n + 1, label: `${word} ${n + 1}` }));
     const spokenNumber = n => Object.keys(NUM).find(k => NUM[k] === n && !/(st|nd|rd|th)$/.test(k)) || String(n);
-    const ownWords = s => [...new Set([s.short, s.text].flatMap(given => {
-      // As spotter.phrase_key writes it: plain words, numbers as words.
-      const words = String(given || '').split(/[,.;:()!?]|\band then\b/)[0].toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-zà-ÿ0-9'\s-]/g, ' ').replace(/-/g, ' ')
-        .split(/\s+/).filter(Boolean).map(w => (/^\d+$/.test(w) ? spokenNumber(Number(w)) : w)).slice(0, 8);
-      while (words.length > 3 && TRAILING.has(words[words.length - 1])) words.pop();
-      if (words.length < 3) return [];
-      return NO_THE.has(words[1]) || words.length >= 8 ? [words.join(' ')] : [words.join(' '), [words[0], 'the', ...words.slice(1)].join(' ')];
-    }))];
     return {
       room: steps.map(s => { const found = [...new Set((s.stations || []).flatMap(k => cameras[k] || []))]; return { id: s.id, label: s.label, short: s.short || s.caption, stations: s.stations || [], cameras: found, covered: found.length > 0 }; }),
-      calls: steps.map(s => { const words = ownWords(s); return { id: s.id, label: s.label, short: s.short || s.caption || s.text, number: `${s.section === 'prep' ? 'prep step' : 'step'} ${spokenNumber(s.number)}`, words, unheard: words.length ? null : 'fewer than 3 words: Whisper hears it' }; }),
+      calls: steps.map(s => ({ id: s.id, label: s.label, short: s.short || s.caption || s.text, number: `${s.section === 'prep' ? 'prep step' : 'step'} ${spokenNumber(s.number)}` })),
     };
   }
   function prepPost(body) {
@@ -545,7 +533,8 @@
   const STEPS = [[new RegExp(`\\b${LED}\\s+(?:the\\s+|our\\s+)?(?:(prep|preparation)\\s+)?step\\s+(?:number\\s+)?(\\d{1,2})\\b`), 1], [new RegExp(`\\b${LED}\\s+(?:the|our)\\s+(\\d{1,2})\\s+(?:(prep|preparation)\\s+)?step\\b`), 1, true],
     [/\b(?:(prep|preparation)\s+)?step\s+(?:number\s+)?(\d{1,2})\s+(?:now|next|again)\b/, 1], [/^(?:\S+\s+){0,2}?(?:(prep|preparation)\s+)?step\s+(?:number\s+)?(\d{1,2})\b(?!\s+(?:is|was|will|would|can|could|should|where|when|that|of|in)\b)/, 0.85]];
   const ELSEWHERE = /\b(?:in|after|before|from|since|during|like|skip|skipping|until|till)\s+(?:the\s+)?(?:(?:prep|preparation)\s+)?step\s+(?:number\s+)?\d/;
-  const NEXT = /\b(?:on|onto|to|for)\s+(?:the|our)\s+next\s+step\b|^(?:\S+\s+){0,2}?(?:the\s+)?next\s+step\b|\bnext\s+step\s*(?:now|then|please)?$|\b(?:moving|move|let's move|lets move|we'll move|carry|carrying|time to move)\s+on\b(?!\s+to\b)/;
+  // As speech.NEXT, "on to the next one" with it ("one" is 1 once normalised).
+  const NEXT = /\b(?:on|onto|to|for)\s+(?:the|our)\s+next\s+step\b|^(?:\S+\s+){0,2}?(?:the\s+)?next\s+step\b|\bnext\s+step\s*(?:now|then|please)?$|\b(?:moving|move|let's move|lets move|we'll move|carry|carrying|time to move)\s+on\b(?!\s+to\b)|\b(?:on\s+to|onto)\s+(?:the|our)\s+next\s+(?:one|1)\b|\b(?:go|going|move|moving|head|heading|get|getting)\s+(?:on\s+)?to\s+(?:the|our)\s+next\s+(?:one|1)\b/;
   const BACK = /\b(?:go|going|let's go|lets go|we'll go|jump|jumping|step|stepping|head|heading|come|coming)\s+back\s+(?:a|one)\s+step\b|\bback\s+a\s+step\b|\b(?:to|on|onto)\s+(?:the|our)\s+(?:previous|step before)\b|^(?:\S+\s+){0,2}?(?:the\s+)?previous\s+step\b|\bback\s+to\s+(?:the|our)\s+last\s+step\b/;
   const BACK_ELSEWHERE = /\b(?:in|after|before|during|like|from)\s+(?:the|our)\s+(?:previous|last)\s+step\b/;
   const FINAL = /\b(?:on|onto|to|for|at|now)\s+(?:the|our)\s+(?:final|very last|last)\s+step\b|^(?:\S+\s+){0,2}?(?:the\s+)?final\s+step\b/;
@@ -584,20 +573,7 @@
             if (share > best) { best = share; chosen = s; } });
           if (chosen && best >= 0.5) { found.push({ kind: 'step', score: 0.6 + 0.4 * best, id: chosen.id, label: chosen.label }); break; }
         }
-        // A step said in its own words or its concise wording (speech.said_step): most of its words (all, for a concise
-        // wording of two), the next step first, then the nearest ahead, then behind. Not when denied.
-        if (!found.length && !/\b(?:don't|do not|won't|will not|not yet|never)\b/.test(text)) {
-          const heard = new Set(text.split(' ').map(singular)), own = said => [...new Set(normal(said || '').split(' ').filter(w => w && !STOP.has(w)).map(singular))];
-          let best = 0, chosen = null;
-          steps.map((s, n) => [s, n]).sort((a, b) => ((a[1] <= here) - (b[1] <= here)) || Math.abs(a[1] - here) - Math.abs(b[1] - here)).forEach(([s]) => {
-            for (const [kind, words] of [['text', own(s.text)], ['short', own(s.short)]]) {
-              if (words.length < (kind === 'short' ? 2 : 3)) continue;
-              const share = words.filter(w => heard.has(w)).length / words.length;
-              if (share >= (words.length < 3 ? 1 : 0.75) && share > best) { best = share; chosen = s; }
-            }
-          });
-          if (chosen) found.push({ kind: 'step', score: 0.8, id: chosen.id, label: chosen.label });
-        }
+        // A step read out or narrated in its own words moves nothing (speech.py, On the host's call).
       }
     }
     const hide = text.match(HIDE), r = text.match(RECIPE);

@@ -121,7 +121,7 @@
     const undo = button(p.undo ? `Undo: ${p.undo}` : 'Undo', () => step({ undo: true }), p.undo ? `Puts back: ${p.undo}` : 'Nothing to undo'); undo.disabled = busy || !p.undo;
     row.append(back, next, undo); box.append(row);
     const follow = document.createElement('select'); follow.setAttribute('aria-label', 'Who moves through the steps');
-    for (const [v, t] of [['auto', 'The director moves on when it sees the next step (you and spoken cues can too)'], ['manual', 'Only you and spoken cues move through the steps']]) { const o = node('option', t); o.value = v; o.selected = p.follow === v; follow.append(o); }
+    for (const [v, t] of [['auto', 'The director moves on when it sees the next step (you and spoken cues can too)'], ['manual', 'Only you, the host’s page and the host’s calls move through the steps']]) { const o = node('option', t); o.value = v; o.selected = p.follow === v; follow.append(o); }
     follow.onchange = () => overlay({ follow: follow.value }); follow.disabled = busy;
     box.append(follow);
     const owed = Object.keys(p.needs || {});
@@ -397,17 +397,16 @@
   }
 
   function rehearse(calls, loaded) {
-    // Rehearse: what the host can say for each step, its number and its own concise words as the quick spotter hears them.
+    // Rehearse: what the host can say for each step: its number. Reading a step out does not move it (speech.py).
     const box = node('div', ''); box.className = 'recipe-rehearse'; box.append(node('h4', 'Rehearse'));
-    box.append(node('small', loaded ? 'Say a step’s number or its words to go to it. Try one to see what it does: it acts on the show as if the host said it (Undo, above, takes it back).' : 'What the host will be able to say once these steps are used.'));
+    box.append(node('small', (loaded ? 'Say a step’s number to go to it, or “next step” or “on to the next one” to go on. Reading a step out does not move it: the host reads the recipe page and calls the step when it is done. Try one to see what it does: it acts on the show as if the host said it (Undo, above, takes it back).' : 'What the host will be able to say once these steps are used: each step’s number, “next step” or “on to the next one”. Reading a step out does not move it.')));
     const ol = document.createElement('ol');
     for (const c of calls) {
       const li = document.createElement('li'); li.append(node('strong', `${c.label} · ${c.short || ''}`), node('br', ''));
-      for (const phrase of [c.number, ...c.words]) {
+      for (const phrase of [c.number]) {
         const chip = loaded ? button(`“${phrase}”`, () => tryPhrase(phrase), 'Try it, as if the host said it', 'link') : node('q', phrase);
         li.append(chip, node('span', ' '));
       }
-      if (c.unheard) li.append(node('small', `Its own words: ${c.unheard}.`));
       ol.append(li);
     }
     box.append(ol);
@@ -524,7 +523,7 @@
     box.append(checkbox('Act on what the cook says', v.enabled, on => voice({ enabled: on }), !v.allowed));
     const cues = node('div', ''); cues.className = 'recipe-cues';
     cues.append(checkbox('“Let’s see that recipe”: the recipe on screen, with its QR code when it has an address; “hide the recipe”: put away', v.cues.recipe, on => voice({ cues: { recipe: on } })),
-      checkbox('“Right now we’re on step two”, “next step”, “back a step”, “back to the sauce”, “the final step”: that step begun, forward or back, and popped up on screen', v.cues.step, on => voice({ cues: { step: on } })),
+      checkbox('“Right now we’re on step two”, “next step”, “on to the next one”, “back a step”, “back to the sauce”, “the final step”: that step begun, forward or back, and popped up on screen. Reading a step out does not move it', v.cues.step, on => voice({ cues: { step: on } })),
       checkbox('An ingredient on the list named: its line at the foot of the screen for a few seconds; called out (“now to our butter”), shown again even if it just was', v.cues.ingredient, on => voice({ cues: { ingredient: on } })));
     box.append(cues);
     if (v.enabled) {

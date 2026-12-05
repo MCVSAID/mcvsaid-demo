@@ -1,8 +1,10 @@
 // The host's recipe page (kitchen.html). Asks the manager for the recipe being cooked and where the cooking is
 // (/api/kitchen) every couple of seconds, so the operator's moves and the director's own show here too; Next and Back
 // (buttons, a swipe, or the arrow keys) move that place for everyone (/api/kitchen/step), and its On screen buttons show or put away the recipe card and pop the step's name up on the
-// programme (/api/kitchen/screen). Prompter (its button, or P) is the step alone, as large as it goes, asked for every
-// second, so a step the host calls out ("step two", "moving on", "let's make the sauce": speech.py) is on this screen
+// programme (/api/kitchen/screen). The Step view is the host's teleprompter: the step and every ingredient on the
+// screen at once, never scrolled, its words made smaller only as far as they must be to fit (fit). Prompter (its
+// button, or P) is that with nothing else, as large as it goes, asked for every second, so a step the host calls
+// ("step two", "next step", "on to the next one": speech.py; reading the step out moves nothing) is on this screen
 // at once, flashed, with who moved it. What is this device's alone is kept in it: the ingredients ticked, the timers
 // running, the text size and Prompter. Once a recording starts, and until a step begins, the Step view is the
 // ingredients for the host to go over (ingredients_first): each ticked as the manager hears it named, and when all
@@ -28,7 +30,33 @@
   let timers = store.get('timers', []);          // [{id, label, ends, seconds, rang}]
 
   // -- text size --------------------------------------------------------------------------------------------------
-  const setScale = value => { scale = Math.min(prompter ? 2.4 : 1.8, Math.max(0.8, Math.round(value * 10) / 10)); document.documentElement.style.setProperty('--scale', scale); store.set('scale', scale); };
+  const setScale = value => { scale = Math.min(prompter ? 2.4 : 1.8, Math.max(0.8, Math.round(value * 10) / 10)); document.documentElement.style.setProperty('--scale', scale); store.set('scale', scale); fit(); };
+
+  // -- the Step view fits the screen ------------------------------------------------------------------------------------
+  // The host reads it like a teleprompter, so the step and every ingredient are on the screen at once, never scrolled
+  // (2026-12-05). The recipe's words keep the size A+ and A− chose where they fit, and are made smaller (--fit) only as
+  // far as they must be: the largest that fits, found in a few tries. A recipe too long for the screen even at a third
+  // of the size is shown at that, the rest cut off rather than scrolled.
+  const FIT_LEAST = 0.33;
+  function fit() {
+    const box = document.getElementById('view-step');
+    if (!box) return;
+    document.body.classList.toggle('stepping', !box.hidden);
+    if (box.hidden) return;
+    // Whether all of it is inside the view: measured by what is last in each part as well, which a cut-off column hides
+    // from scrollHeight.
+    const inside = () => {
+      const room = box.getBoundingClientRect();
+      return [...box.querySelectorAll('.prompt > :not([hidden]), #pantry-list li')].every(el => { const at = el.getBoundingClientRect(); return at.bottom <= room.bottom + 0.5 && at.right <= room.right + 0.5; });
+    };
+    const fits = size => { box.style.setProperty('--fit', size); return box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth && inside(); };
+    if (fits(1)) return;
+    let low = FIT_LEAST, high = 1;
+    for (let n = 0; n < 8; n++) { const mid = (low + high) / 2; if (fits(mid)) low = mid; else high = mid; }
+    box.style.setProperty('--fit', low);
+  }
+  new ResizeObserver(() => fit()).observe(document.querySelector('main'));
+  document.fonts?.ready?.then(() => fit());
   setScale(scale);
   $('smaller').onclick = () => setScale(scale - 0.1);
   $('larger').onclick = () => setScale(scale + 0.1);
@@ -53,6 +81,7 @@
     view = name;
     for (const tab of document.querySelectorAll('#views [role=tab]')) tab.setAttribute('aria-selected', String(tab.dataset.view === name));
     for (const v of ['step', 'ingredients', 'all']) $('view-' + v).hidden = v !== name || !state?.recipe;
+    fit();
   };
   for (const tab of document.querySelectorAll('#views [role=tab]')) tab.onclick = () => show(tab.dataset.view);
 
@@ -142,6 +171,18 @@
     const all = state?.recipe?.ingredients?.length || 0;
     const have = [...$('ingredients').querySelectorAll('input')].filter(b => b.checked).length;
     $('have').textContent = all ? `${have}/${all}` : '';
+    drawPantry();
+  };
+  // Every ingredient beside the step, those ticked off on the Ingredients tab struck through. Not while the ingredients
+  // are gone over first, when they are the step itself (#listing).
+  const drawPantry = () => {
+    const lines = state?.recipe?.ingredients || [], ticked = new Set(store.get(tickKey(), []));
+    const first = !(state?.current) && !!state?.ingredients_first?.on;
+    $('pantry').hidden = !lines.length || first;
+    $('pantry-list').replaceChildren(...lines.map((line, n) => {
+      const li = document.createElement('li'); li.textContent = line; li.className = ticked.has('i' + n + ':' + line) ? 'ticked' : ''; return li;
+    }));
+    fit();
   };
   $('untick').onclick = () => { store.set(tickKey(), []); drawIngredients(); };
   let drawnIngredients = '';
@@ -218,20 +259,20 @@
     if (!at && first.on) {
       const named = new Set(first.named || []);
       $('listing').replaceChildren(...recipe.ingredients.map((line, n) => { const li = document.createElement('li'); li.textContent = line; li.className = named.has(n) ? 'named' : ''; return li; }));
-      if (!wasFirst) { view = 'step'; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      if (!wasFirst) { view = 'step'; document.querySelector('main').scrollTo({ top: 0 }); }
     }
     wasFirst = !at && !!first.on;
     // A new step: flashed and scrolled to its top, so a glance finds it.
     if (shownAt !== undefined && shownAt !== state.current) {
       const view = $('view-step'); view.classList.remove('arrived'); void view.offsetWidth; view.classList.add('arrived');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.querySelector('main').scrollTo({ top: 0 });
     }
     shownAt = state.current;
     // In Prompter, what the host may say to move the steps, and when words do not move them.
     const voice = state.voice || {};
     $('voice').hidden = !prompter || !voice.listening || !voice.steps;
     $('voice').textContent = !voice.live ? '🎙 Calling out a step moves it once recording starts; till then, Next or a swipe'
-      : '🎙 Listening: “step 2”, “next step”, “moving on”, or the step in your own words';
+      : '🎙 Listening: “step 2”, “next step”, “on to the next one”. Reading the step out does not move it';
     const chips = $('step-timers'); chips.replaceChildren();
     for (const t of at ? times(at.text) : []) {
       const chip = document.createElement('button'); chip.className = 'chip';
@@ -268,6 +309,7 @@
     $('back').disabled = busy || !at || index === 0;
     $('next').disabled = busy || state.finished;
     $('next').textContent = !at ? (first.on && coming ? `${coming.label} ›` : 'Start ›') : coming ? 'Next ›' : 'Finish ✓';
+    drawPantry();
     show(prompter ? 'step' : view);
   };
 
