@@ -86,7 +86,9 @@
   const STATES = { ready: ['Ready', 'ok'], todo: ['Needs doing', 'fail'], unknown: ['Cannot tell', 'warn'], idle: ['Not in use', ''] };
   let shown = '';
   function preshow(report) {
-    const sig = JSON.stringify({ ...report, at: undefined });
+    // How long Do what is due still waits (its 'in_s') changes every poll: counted down here instead (dueCountdown).
+    const lit = report.beacon, wait = lit?.wait;
+    const sig = JSON.stringify({ ...report, at: undefined, beacon: lit && { ...lit, wait: wait && { ...wait, in_s: undefined } } });
     if (sig === shown) return; shown = sig;
     const body = $('#preshow-body'); body.replaceChildren();
     const worst = report.counts.todo ? 'todo' : report.counts.unknown ? 'unknown' : 'ready';
@@ -142,17 +144,31 @@
 
   // Do what is due from the stage beacon (calibrate.py, kind 'beacon'): the check's steps from here, with nobody on stage.
   const BY_BEACON = 'Do what is due from the stage beacon';
+  // While what the programme's timing rests on settles (Manager.timing_wait: the manager, the mix, the desk, the leading
+  // camera's stream or OBS's take of the mix begun anew a few minutes ago), the button waits, counting down, with why.
+  let dueUntil = 0;
+  const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  setInterval(() => {
+    const button = document.querySelector('.beacon-due button.primary'), left = Math.ceil((dueUntil - Date.now()) / 1000);
+    if (!button || !dueUntil) return;
+    if (left > 0) { button.textContent = `${BY_BEACON} (ready in ${clock(left)})`; return; }
+    dueUntil = 0; shown = ''; refresh();          // its time has come: asked again, and drawn as it now is
+  }, 1000);
   function beaconDue(report) {
     const box = node('div', undefined, 'beacon-due');
     const go = node('button', BY_BEACON); go.type = 'button'; go.className = 'primary';
     const lit = report.beacon, away = report.groups.some(g => g.items.some(i => i.id === 'obs' && i.state === 'todo'));
-    go.disabled = !lit || away || (going && !going.waiting);
+    const wait = lit?.wait;
+    dueUntil = wait ? Date.now() + wait.in_s * 1000 : 0;
+    if (wait) go.textContent = `${BY_BEACON} (ready in ${clock(wait.in_s)})`;
+    go.disabled = !lit || away || (going && !going.waiting) || !!wait;
     go.onclick = async () => {
       go.disabled = true;
       try { drawn = ''; draw(await api('/api/calibrate/start', { kind: 'beacon' })); $('#now').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       catch (error) { go.disabled = false; concert.fail(error); }
     };
     box.append(go);
+    if (wait) box.append(node('p', `Waiting: ${wait.why}. It can be pressed when the time is up.`, 'hint due-wait'));
     if (away) box.append(node('p', 'Not until OBS is open and answering (OBS, the first thing in the list below): the beacon sets and times what OBS plays, and with OBS closed there is nothing to measure.', 'hint'));
     box.append(node('p', !lit ? 'Needs a stage beacon standing ready: a spare phone on a stand in the stage area, set to Stage beacon, with its beacon screen up (Stage beacon, below).'
       : `From here or a tablet, with nobody on stage: the stage beacon (${lit.name}) sets the lip sync of each camera that is due${lit.timing ? ' and times the network cameras by its light' : ''}`
