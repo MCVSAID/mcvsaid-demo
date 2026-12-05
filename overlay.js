@@ -1,6 +1,8 @@
 // The overlay page in OBS (overlay.py): asks the manager twice a second what to show, and shows it: the recipe, its QR
 // code, the step captions, and for a few seconds a step popped up or an ingredient's line as a lower third.
 // When the recipe is up, and each step's wording on it, is the manager's to say (overlay.py): this page shows what it is sent.
+// The card is the whole recipe ('full') or, as a step begins or is popped up, the list of steps ('steps': no ingredients,
+// the step being cooked larger, with its details under it when they are on).
 const key = new URLSearchParams(location.search).get('key') || '';
 const $ = id => document.getElementById(id);
 // drawn: the recipe the card was last filled with, which is not always the one last shown (a pop-up keeps the card away).
@@ -54,6 +56,7 @@ function fit(card, tries = 10) {
 }
 
 function fill(state) {
+  $('card').classList.toggle('steps-only', state.recipe.kind === 'steps');
   $('title').textContent = state.title;
   const ingredients = state.recipe.ingredients || [];
   $('ingredients-part').hidden = !ingredients.length;
@@ -74,6 +77,10 @@ function mark(state) {
       li.classList.toggle('done', finished.includes(index + 1));
     });
   }
+  // The list of steps: the step being cooked's details under it, when they are on.
+  for (const old of document.querySelectorAll('#card .step-details')) old.remove();
+  const here = document.querySelector('#steps li.current, #prep li.current');
+  if (here && state.recipe?.kind === 'steps' && state.recipe.details) here.append(Object.assign(document.createElement('div'), { className: 'step-details', textContent: state.recipe.details }));
 }
 
 // Explain the director: caption cards, each added with a fade and taken away with one, keyed by when and what.
@@ -108,7 +115,7 @@ function show(state) {
   // The recipe.
   // The recipe, giving way to a step popped up where it goes.
   const recipeKey = state.recipe ? JSON.stringify([state.title, state.recipe]) : null;
-  const where = JSON.stringify([state.current_prep, state.current, state.done]);
+  const where = JSON.stringify([state.current_prep, state.current, state.done, state.recipe?.details || '']);
   if (state.recipe && !state.popup) {
     const refill = recipeKey !== drawn;
     fade(card, true, sideChanged || refill || card.hidden ? () => { place(); if (refill) { fill(state); drawn = recipeKey; } mark(state); fit(card); } : null);

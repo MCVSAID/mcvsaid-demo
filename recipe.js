@@ -498,6 +498,7 @@
     const qr = toggle('qr', o.qr, 'Show QR code', 'Hide QR code', 'Q'); qr.disabled = busy || !recipe.url; if (!recipe.url) qr.title = 'Give the recipe’s address (Title and address, above) to show its QR code'; row.append(qr);
     row.id = 'overlay-buttons'; box.append(row);
     box.append(whenShown(o));
+    box.append(checkbox('As each step begins (and when one is popped up), list the steps with that one picked out, in place of the whole recipe and the single step', o.step_list !== false, on => overlay({ step_list: on })));
     box.append(checkbox('Show each step’s details when it pops up (each step can say otherwise, under its More)', o.step_details, on => overlay({ step_details: on })));
     box.append(checkbox('Call out each step on screen as it begins, and “continued” when the programme comes back to it', o.captions, on => overlay({ captions: on })));
     const shown = o.showing || {};

@@ -481,19 +481,24 @@
   function whenShown(o) {
     const given = o.moments || {};
     return { when: WHEN.includes(o.when) ? o.when : o.recipe ? 'always' : 'asked', moments: Object.fromEntries(MOMENTS.map(k => [k, given[k] !== false])),
-      moment_seconds: o.moment_seconds || 20, step_details: !!o.step_details, card_seconds: o.card_seconds || 30 };
+      moment_seconds: o.moment_seconds || 20, step_details: !!o.step_details, step_list: o.step_list !== false, card_seconds: o.card_seconds || 30 };
   }
-  function cardUp() {
+  // Which card is up (overlay.py card_kind): 'full', the whole recipe; 'steps', the list of steps, as a step begins or is
+  // popped up (step_list, on unless switched off); or null.
+  function cardKind() {
     const r = R(), c = S.cook, t = now(), f = c.flash || {}, o = whenShown(r.overlay);
-    if (f.recipe && f.recipe.until > t) return true;
     const steps = run(), done = steps.length > 0 && steps.every(s => c.status[s.id]);
     if (!done) c.finished = null; else if (c.finished == null) c.finished = t;
-    if (o.when === 'always') return c.hidden == null;
-    if (o.when !== 'moments') return false;
+    if (o.step_list && f.popup && f.popup.until > t) return 'steps';
+    if (f.recipe && f.recipe.until > t) return 'full';
+    if (o.when === 'always') return c.hidden == null ? 'full' : null;
+    if (o.when !== 'moments') return null;
     const recording = S.answers['/api/cameras']?.director?.recording;
-    const began = [o.moments.record && recording ? recording.started : null, o.moments.step && c.current ? c.since : null, o.moments.end ? c.finished : null];
-    return began.some(b => b != null && b <= t && t < b + o.moment_seconds && (c.hidden == null || b > c.hidden));
+    const began = [[o.moments.record && recording ? recording.started : null, 'record'], [o.moments.step && c.current ? c.since : null, 'step'], [o.moments.end ? c.finished : null, 'end']];
+    const live = began.filter(([b]) => b != null && b <= t && t < b + o.moment_seconds && (c.hidden == null || b > c.hidden)).sort((a, b) => b[0] - a[0])[0];
+    return !live ? null : o.step_list && live[1] === 'step' ? 'steps' : 'full';
   }
+  const cardUp = () => cardKind() !== null;
   const showCard = () => { S.cook.flash.recipe = { until: now() + whenShown(R().overlay).card_seconds }; S.cook.hidden = null; };
   const hideCard = () => { delete S.cook.flash.recipe; S.cook.hidden = now(); };
   function overlayPost(body) {
@@ -504,7 +509,7 @@
     if (body.moment_seconds !== undefined && !(typeof body.moment_seconds === 'number' && body.moment_seconds >= 5 && body.moment_seconds <= 120)) return refused('moment_seconds must be 5 to 120');
     if (body.card !== undefined && !['show', 'hide'].includes(body.card)) return refused('card must be "show" or "hide"');
     const before = whenShown(o).when;
-    for (const k of ['recipe', 'qr', 'captions', 'obs', 'step_details']) if (typeof body[k] === 'boolean') o[k] = body[k];
+    for (const k of ['recipe', 'qr', 'captions', 'obs', 'step_details', 'step_list']) if (typeof body[k] === 'boolean') o[k] = body[k];
     if (typeof body.recipe === 'boolean') o.when = body.recipe ? 'always' : 'asked';
     if (body.when) { o.when = body.when; o.recipe = body.when === 'always'; }
     if (body.moments) o.moments = { ...whenShown(o).moments, ...body.moments };
@@ -772,8 +777,10 @@
   function overlayNow() {
     const c = S.cook, r = R(); if (!c || !r?.recipe || !cooking()) return [];
     const t = now(), shown = [], f = c.flash || {};
-    if (f.popup && f.popup.until > t) shown.push(['popup', `${f.popup.label} of ${f.popup.of}`, f.popup.caption]);
-    else if (cardUp()) shown.push(['card', r.recipe.title, c.current ? run()[at(c.current)]?.label || '' : '']);
+    const kind = cardKind(), here = c.current ? run()[at(c.current)] : null;
+    if (kind === 'steps') shown.push(['card', `${r.recipe.title} · the steps`, here ? `▶ ${here.label} of ${run().filter(x => x.section === here.section).length}` : '']);
+    else if (f.popup && f.popup.until > t) shown.push(['popup', `${f.popup.label} of ${f.popup.of}`, f.popup.caption]);
+    else if (kind) shown.push(['card', r.recipe.title, here?.label || '']);
     if (f.lower && f.lower.until > t) shown.push(['lower', f.lower.text, '']);
     return shown;
   }
