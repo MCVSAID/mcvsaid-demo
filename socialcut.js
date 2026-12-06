@@ -365,6 +365,20 @@
     ed.starting = false; ed.playing = true;
     ed.master.play().catch(() => { ed.playing = false; }); loop();
   }
+  // "Play it" beside a shot or a thing to check: the program monitor brought into view, the edit at the show's time,
+  // and played from there (2026-12-06, the owner: pressing it "doesn't do anything": it only moved the playhead, with
+  // the monitor scrolled out of sight above).
+  async function playFrom(t) {
+    if (!ed) return;
+    if (ed.mode !== 'edit') { ed.mode = 'edit'; buildProgram(); buildBin(); }
+    if (ed.master && !ed.master.paused) ed.master.pause();
+    seek(t);
+    ed.program.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (ed.master?.src) {
+      if (ed.master.seeking) await new Promise(resolve => { ed.master.addEventListener('seeked', resolve, { once: true }); setTimeout(resolve, 2000); });
+      if (ed.master.paused && !ed.starting) playPause();
+    }
+  }
   function loop() { cancelAnimationFrame(ed.frame); if (!ed.playing) return; sync(); ed.frame = requestAnimationFrame(loop); }
   function seek(t) {
     const end = media().programme.seconds || reviewing.view.shots.at(-1)?.to || t;
@@ -440,7 +454,7 @@
     const chosen = chosenFor(shot), shown = chosen || shot.shown.join(' + ');
     const head = node('p', `${clock(shot.from)}–${clock(shot.to)} · ${chosen ? `${chosen}, as you chose` : `${shown}${shot.why && !flag ? ` (${shot.why})` : ''}`}`);
     if (flag) { head.className = 'recording-warning'; head.append(node('small', ` · ${flag.say}`)); }
-    const go = node('button', 'Play it'); go.onclick = () => seek(shot.from); head.append(node('span', ' '), go);
+    const go = node('button', 'Play it'); go.onclick = () => playFrom(shot.from); head.append(node('span', ' '), go);
     box.append(head);
     const row = node('div', ''); row.className = 'social-stills';
     const at = (shot.from + shot.to) / 2;
@@ -728,7 +742,7 @@
   // -- below the timeline: what to check, the shots' cameras, the short version's lines, the words ---------------------
   function inspector() {
     const { view: v, draft: d } = reviewing, box = node('div', ''); box.className = 'social-review';
-    if (v.flags.length) { const list = node('ul', ''); for (const f of v.flags) { const li = node('li', `${f.from !== null ? `${clock(f.from)}–${clock(f.to)}: ` : ''}${f.say}`); if (f.from !== null) { const go = node('button', 'Go'); go.onclick = () => seek(f.from); li.append(node('span', ' '), go); } list.append(li); } box.append(node('h4', `To check first (${v.flags.length})`), list); }
+    if (v.flags.length) { const list = node('ul', ''); for (const f of v.flags) { const li = node('li', `${f.from !== null ? `${clock(f.from)}–${clock(f.to)}: ` : ''}${f.say}`); if (f.from !== null) { const go = node('button', 'Play it'); go.onclick = () => playFrom(f.from); li.append(node('span', ' '), go); } list.append(li); } box.append(node('h4', `To check first (${v.flags.length})`), list); }
     else box.append(node('p', 'Nothing in particular to check: look over what you like.'));
     box.append(node('h4', 'Cameras'));
     box.append(node('small', 'Each shot of V1 with every camera’s picture at its middle: press a picture to show that camera for the whole shot (pressing the one shown keeps it, and the model leaves it alone).'));
@@ -887,7 +901,7 @@
     // Shown with the Recordings page's other sections (app.js's PARTS); asked only while it is.
     if (typeof part === 'undefined' || part !== '/social-cuts' || panel.hidden || document.hidden || !csrf || (busy && !now)) return;
     try { state = await api('/api/social-cuts'); } catch (error) { said = error.message; }
-    paint();
+    paint(); openWanted();
     if (ed && reviewing && state) {
       if (reviewing.awaitingPreviews && state.job?.state !== 'making') {
         reviewing.awaitingPreviews = false;
@@ -900,14 +914,17 @@
     }
   }
   // Opened from a recording's "Social cut and editor ›" (/social-cuts#<its file name>): its editor, where it has a cut.
-  let opened = null;
-  async function shown() {
-    await refresh(true);
-    const named = decodeURIComponent(location.hash.slice(1));
-    if (!named || named === opened || reviewing) return;
-    opened = named;
-    if (state?.recordings.some(r => r.recording === named && r.cut)) openReview(named);
+  // Asked for until the list of shows has come (the first ask can come before the page is logged in to).
+  let wanted = decodeURIComponent(location.hash.slice(1)) || null;
+  function openWanted() {
+    if (!wanted || !state || reviewing) return;
+    const named = wanted; wanted = null;
+    if (state.recordings.some(r => r.recording === named && r.cut)) openReview(named);
     else document.querySelector(`#social-cuts [data-recording="${CSS.escape(named)}"]`)?.scrollIntoView({ block: 'start' });
+  }
+  async function shown() {
+    wanted = decodeURIComponent(location.hash.slice(1)) || wanted;
+    await refresh(true);
   }
   document.addEventListener('social-cuts-shown', shown);
   setInterval(refresh, 3000); shown();
