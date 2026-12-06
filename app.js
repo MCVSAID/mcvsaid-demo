@@ -41,7 +41,9 @@ const PARTS = {
   '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound', '#desk-audio'],
   // Power in a page of its own (2026-11-06): the plugs the chargers are on, and what each one charges.
   '/power': ['#power', '#keep-awake'],
-  '/recordings': ['#recordings-tabs', '#pc-recordings', '#social-cuts', '#relay'],
+  '/recordings': ['#recordings-tabs', '#pc-recordings', '#relay'],
+  // Social cuts and their editor, a page of their own in the Library (2026-12-06).
+  '/social-cuts': ['#social-cuts'],
   '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#network', '#access', '#locations', '#transfer', '#ai-system', '#relay-system', '#decoding', '#face-blur-system'],
 };
 // System's own sections, each a tab: [address after the #, name, its panels]. Done once per installation, phone or venue.
@@ -90,6 +92,7 @@ function show(path) {
     document.dispatchEvent(new Event('sound-section'));          // voice.js and programmesound.js draw the one that is open
   }
   if (part === '/recordings') window.concert.tabs(document.querySelector('#recordings-tabs'), window.concert.recordingTabs, '/recordings');
+  if (part === '/social-cuts') document.dispatchEvent(new Event('social-cuts-shown'));     // socialcut.js asks at once, and opens one named after the #
   const page = window.concert.pages.find(p => p[0] === (window.concert.under[part] || part));
   const title = part === '/recordings' ? 'PC recordings' : part === '/system' ? SYSTEM.find(([id]) => id === systemTab)[1] : part === '/sound' ? SOUND.find(([id]) => id === soundTab)[1] : page[1];
   document.title = `${title} · MCVSAID`;
@@ -2061,6 +2064,12 @@ async function drawAll() {
           if (files.state === 'failed' || problems.length) line.className = 'recording-warning';
           item.append(line);
         } else item.append(node('small', 'No camera files: camera files (below) were off while it was recorded.'));
+        // Its social cut, and the editor, a press away (the page of their own in the Library).
+        if (done.ok && files?.state === 'made') {
+          const name = (done.file || '').split('/').pop(), go = document.createElement('a');
+          go.href = window.concert.at(`/social-cuts#${encodeURIComponent(name)}`); go.className = 'button'; go.textContent = 'Social cut and editor ›';
+          const line = node('p', ''); line.append(go); item.append(line);
+        }
         pcPanel.append(item);
       }
       if (colour) {

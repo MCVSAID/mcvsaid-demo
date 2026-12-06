@@ -22,6 +22,8 @@ window.concert = {
           ['/colour', 'Colour', 'White balance, exposure, chart calibration and LUTs', 'admin', 'Set up', 'colour'],
           ['/people', 'People', 'People on stage recognised with their consent (performers, speakers): stars, who each camera follows (Plus AI)', 'admin', 'Set up', 'people'],
           ['/offload', 'Recordings', 'On the phones and on this computer: the files, and how they are made', null, 'Library', 'recordings'],
+          // A page of its own (2026-12-06, the owner: "make the Editor more obvious to get to in the Library section").
+          ['/social-cuts', 'Social cuts', 'Cuts of a finished show for social media, and the editor to review and change them', null, 'Library', 'scissors'],
           ['/system', 'System', 'Cameras, network, logins, locations, this computer', 'admin', 'Administration', 'system'],
           ['/users', 'Users', 'Who can log in, by name, and with what rights: add, remove, reset passwords, change roles', 'admin', 'Administration', 'people']],
   // On a phone, these are along the bottom; the rest are under More.
@@ -35,7 +37,7 @@ window.concert = {
   at(path) { return path === '/' ? this.showAt : path; },
   // Pages only for one kind of event (modes.py): shown in the side bar only while it is the one in use.
   onlyIn: { '/recipe': 'cooking', '/karaoke': 'karaoke' },
-  inPlace: ['/', '/recipe', '/cameras', '/colour', '/director', '/sound', '/power', '/recordings', '/system', '/locations'],   // parts of the one main page: switched without loading anything
+  inPlace: ['/', '/recipe', '/cameras', '/colour', '/director', '/sound', '/power', '/recordings', '/social-cuts', '/system', '/locations'],   // parts of the one main page: switched without loading anything
   // The tabs within Recordings, the same on its two pages, and System's and Sound's sections: under their page in the side bar.
   recordingTabs: [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']],
   systemTabs: [['/system#devices', 'Cameras'], ['/system#updates', 'Updates'], ['/system#network', 'Network'], ['/system#logins', 'Logins'], ['/system#locations', 'Locations & backups'], ['/system#pc', 'This computer']],
@@ -526,6 +528,7 @@ window.concert = {
       layout: '<rect x="3" y="3" width="18" height="7" rx="1"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M7 15l3-5M17 15l-3-5"/>',
       director: '<path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 9l2-5 15 3-1 2"/><path d="M9 5.2l-1 3.8M14 6.2l-1 2.8"/>',
       colour: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7" r="1.2" fill="currentColor"/>',
+      scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
       recordings: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13.5" r="2.5" fill="currentColor"/>',
       heat: '<path d="M10 4a2 2 0 0 1 4 0v10.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
       people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.4c1.9.8 3 2.8 3 5.6"/>',

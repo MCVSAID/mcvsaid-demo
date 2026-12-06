@@ -919,7 +919,7 @@
       const r = body.review || {};
       if (!Array.isArray(r.cameras || []) || !Array.isArray(r.labels || []) || typeof (r.short || {}) !== 'object') return answer({ detail: 'the review is an object' }, 400);
       S.socialReview = { form: 1, cameras: r.cameras || [], short: { keep: (r.short || {}).keep || [], drop: (r.short || {}).drop || [] }, labels: r.labels || [], captions: r.captions ?? null, pace: r.pace || [],
-        clips: (r.clips || []).filter(c => c && [2, 3].includes(c.track) && typeof c.camera === 'string' && c.to > c.from), audio: r.audio || { programme: { gain_db: 0, mute: false }, clips: { gain_db: 0, mute: false } } };
+        must_say: (r.must_say || []).filter(m => typeof m === 'string' && m.trim()).slice(0, 20), clips: (r.clips || []).filter(c => c && [2, 3].includes(c.track) && typeof c.camera === 'string' && c.to > c.from), audio: r.audio || { programme: { gain_db: 0, mute: false }, clips: { gain_db: 0, mute: false } } };
       const listed = state.recordings.find(x => x.recording === body.recording); if (listed) listed.review_saved = true;
       save(); return answer(S.socialReview);
     }

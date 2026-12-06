@@ -348,9 +348,22 @@
     }
     return ed.cams[name];
   }
-  function playPause() {
+  // Play starts the sound only once the pictures it needs are ready at the right moment: a camera seeking after the
+  // sound has begun is seen late (2026-12-06, the owner: "the audio is not lining up in the editor playback").
+  async function playPause() {
     if (!ed?.master?.src) return;
-    if (ed.master.paused) { ed.playing = true; ed.master.play().catch(() => { ed.playing = false; }); loop(); } else ed.master.pause();
+    if (!ed.master.paused || ed.starting) { ed.starting = false; ed.master.pause(); return; }
+    ed.starting = true; ed.playing = false; sync();
+    const t = reviewing.playhead, want = pictureAt(t);
+    const ready = video => new Promise(resolve => {
+      const done = () => resolve();
+      if (video.readyState >= 3 && !video.seeking) return done();
+      video.addEventListener('canplay', done, { once: true }); video.addEventListener('seeked', done, { once: true }); setTimeout(done, 2000);
+    });
+    await Promise.all([ed.master, ...want.cameras.map(name => ed.cams[name]).filter(Boolean)].map(ready));
+    if (!ed?.starting) return;
+    ed.starting = false; ed.playing = true;
+    ed.master.play().catch(() => { ed.playing = false; }); loop();
   }
   function loop() { cancelAnimationFrame(ed.frame); if (!ed.playing) return; sync(); ed.frame = requestAnimationFrame(loop); }
   function seek(t) {
@@ -368,19 +381,36 @@
     const t = reviewing.playhead, want = pictureAt(t), playing = ed.playing && !master.paused;
     master.muted = reviewing.draft.audio.programme.mute; master.volume = level('programme');
     let shown = 0;
-    for (const [name, video] of Object.entries(ed.cams)) if (!want.cameras.includes(name)) { video.hidden = true; if (!video.paused) video.pause(); }
+    // Every camera's preview is kept at its moment, the ones not shown too (hidden), so a cut to one is in step at once.
+    // Each is steered: nudged a little faster or slower to stay within a frame of the sound, put back by a seek only
+    // when far out (it measured 70 ms behind with the old 0.3 s leeway, never put right).
+    const steer = (video, target) => {
+      if (video.readyState < 1) return;
+      const behind = target - video.currentTime;
+      if (!playing) { video.playbackRate = 1; if (Math.abs(behind) > 0.02) video.currentTime = target; if (!video.paused) video.pause(); return; }
+      if (Math.abs(behind) > 0.5 || (video.paused && Math.abs(behind) > 0.1)) { video.currentTime = target; video.playbackRate = 1; }
+      else video.playbackRate = Math.abs(behind) < 0.015 ? 1 : Math.max(0.8, Math.min(1.25, 1 + behind * 2));
+      if (video.paused) video.play().catch(() => {});
+    };
+    for (const camera of media().cameras) {
+      if (window.concertDemo || want.cameras.includes(camera.name)) continue;
+      const part = partAt(camera.name, t);
+      if (!part?.preview) { if (ed.cams[camera.name]) { ed.cams[camera.name].hidden = true; ed.cams[camera.name].pause(); } continue; }
+      const video = camVideo(camera.name), src = mediaUrl(part.preview);
+      if (video.dataset.src !== src) { video.dataset.src = src; video.src = src; }
+      video.hidden = true; video.muted = true;
+      if (playing) steer(video, into(part, t)); else if (!video.paused) video.pause();
+    }
     want.cameras.forEach((name, k) => {
       const part = partAt(name, want.t);
       if (!part?.preview || window.concertDemo) return;
       const video = camVideo(name), src = mediaUrl(part.preview);
       if (video.dataset.src !== src) { video.dataset.src = src; video.src = src; }
-      const target = into(part, want.t);
-      if (video.readyState >= 1 && Math.abs(video.currentTime - target) > (playing ? 0.3 : 0.04)) video.currentTime = target;
+      steer(video, into(part, want.t));
       video.hidden = false; shown++;
       video.style.left = want.cameras.length > 1 ? `${k * 50}%` : '0'; video.style.width = want.cameras.length > 1 ? '50%' : '100%';
       const sound = want.clip?.sound;
       video.muted = !sound; video.volume = sound ? level('clips') : 0;
-      if (playing && video.paused) video.play().catch(() => {}); else if (!playing && !video.paused) video.pause();
     });
     // No preview for it (the demo, or not made yet): its still picture, while stopped.
     const stillWanted = !shown && want.cameras.length && !playing;
@@ -713,6 +743,18 @@
     if (v.lines.length && (v.covers.length || v.lines.some(l => l.kept))) {
       box.append(node('h4', 'The short version: what is said at normal speed'));
       if (v.covers.length) { const list = node('ul', ''); for (const c of v.covers) list.append(node('li', `${c.said_at !== null ? `✓ ${clock(c.said_at)}` : '✗ never found said'} · ${c.text}`)); box.append(list); }
+      // Points of your own it must cover too: a step the recipe left out. Found where they are said at the next cut.
+      box.append(node('p', 'Also must be said in the short version (a step the recipe leaves out, say): found where you say it at the next cut.'));
+      d.must_say = d.must_say || [];
+      d.must_say.forEach((text, n) => {
+        const line = node('p', ''), input = document.createElement('input'); input.value = text; input.maxLength = 200; input.size = 60; input.setAttribute('aria-label', `Point ${n + 1} the short version must say`);
+        input.onchange = () => { d.must_say[n] = input.value.trim(); d.must_say = d.must_say.filter(Boolean); redraw(); };
+        const remove = node('button', 'Remove'); remove.onclick = () => { d.must_say.splice(n, 1); redraw(); };
+        line.append(input, node('span', ' '), remove); box.append(line);
+      });
+      const add = document.createElement('input'); add.placeholder = 'Put it back in the turned-off oven for 2 minutes'; add.maxLength = 200; add.size = 60; add.setAttribute('aria-label', 'Another point the short version must say');
+      const addButton = node('button', 'Add'); addButton.onclick = () => { if (add.value.trim()) { d.must_say.push(add.value.trim()); redraw(); } };
+      const adding = node('p', ''); adding.append(add, node('span', ' '), addButton); box.append(adding);
       box.append(node('small', 'Ticked lines play at normal speed in the short version; the rest is fast-forwarded. Tick or untick to change it.'));
       const near = (t, list) => list.some(x => Math.abs(x - t) < 0.05);
       const lines = node('div', ''); lines.className = 'social-lines';
@@ -755,7 +797,7 @@
   }
 
   function item(recording) {
-    const card = node('article', ''); card.className = 'recording-item';
+    const card = node('article', ''); card.className = 'recording-item'; card.dataset.recording = recording.recording;
     card.append(node('h3', `${recording.title ? `${recording.title} · ` : ''}${recording.recording}`));
     const facts = [new Date(recording.modified * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
       recording.mode ? `${recording.mode[0].toUpperCase()}${recording.mode.slice(1)}` : null, recording.steps ? `${recording.steps} step${recording.steps === 1 ? '' : 's'} marked` : null,
@@ -799,7 +841,7 @@
       const open = reviewing?.recording === recording.recording;
       const ask = node('p', open ? '' : recording.to_check ? `Ready for your review: ${recording.to_check} thing${recording.to_check === 1 ? '' : 's'} to check first. ` : `Ready for your review${recording.review_saved ? ' (you have reviewed it)' : ''}. `);
       if (!open && recording.to_check && !recording.review_saved) ask.className = 'recording-warning';
-      if (!open) { const go = node('button', recording.review_saved ? 'Review and edit again' : 'Review and edit'); go.disabled = busy; go.onclick = () => openReview(recording.recording); ask.append(go); }
+      if (!open) { const go = node('button', 'Open in the editor'); go.className = 'primary'; go.disabled = busy; go.onclick = () => openReview(recording.recording); ask.append(go); }
       else ask.append(node('span', 'Open in the editor.'));
       card.append(ask);
     }
@@ -820,7 +862,7 @@
     const key = JSON.stringify([state, busy, said, asked, reviewing && [reviewing.recording, reviewing.draft, reviewing.all, reviewing.select]]);
     if (key === drawn) return;
     drawn = key;
-    const out = [node('h2', 'Social cuts')];
+    const out = [node('h2', 'Finished shows')];
     out.push(node('p', 'A cut of a finished show for social media, made by the manager on this computer: one unbroken run with nothing skipped, the talk at normal speed and the quiet stretches fast-forwarded (the longer, the faster), the pictures from each camera’s own file, and a few words on screen at each step. A full version with every word, and a short one with only what must be said (in Cooking, each ingredient and step of the recipe, where the cook says it). Made after the show, never during one.'));
     if (!state.ready.speech) { const line = node('p', 'Needs speech recognition, set up in AI assistance (Director page): it hears what was said, to pace the cut.'); line.className = 'recording-warning'; out.push(line); }
     else if (!state.ready.pillow) { const line = node('p', 'Needs Pillow for the captions: set speech recognition up again in AI assistance (Director page).'); line.className = 'recording-warning'; out.push(line); }
@@ -843,7 +885,7 @@
   }
   async function refresh(now) {
     // Shown with the Recordings page's other sections (app.js's PARTS); asked only while it is.
-    if (typeof part === 'undefined' || part !== '/recordings' || panel.hidden || document.hidden || !csrf || (busy && !now)) return;
+    if (typeof part === 'undefined' || part !== '/social-cuts' || panel.hidden || document.hidden || !csrf || (busy && !now)) return;
     try { state = await api('/api/social-cuts'); } catch (error) { said = error.message; }
     paint();
     if (ed && reviewing && state) {
@@ -857,5 +899,16 @@
       ed.again.disabled = busy || state.live || state.job?.state === 'making'; buildBin();
     }
   }
-  setInterval(refresh, 3000); refresh();
+  // Opened from a recording's "Social cut and editor ›" (/social-cuts#<its file name>): its editor, where it has a cut.
+  let opened = null;
+  async function shown() {
+    await refresh(true);
+    const named = decodeURIComponent(location.hash.slice(1));
+    if (!named || named === opened || reviewing) return;
+    opened = named;
+    if (state?.recordings.some(r => r.recording === named && r.cut)) openReview(named);
+    else document.querySelector(`#social-cuts [data-recording="${CSS.escape(named)}"]`)?.scrollIntoView({ block: 'start' });
+  }
+  document.addEventListener('social-cuts-shown', shown);
+  setInterval(refresh, 3000); shown();
 })();
