@@ -139,6 +139,31 @@ details.fold[open] > summary { color:#fff; } details.fold > :not(summary) { marg
 details.fold label { display:block; margin:6px 0; }
 /* A dropdown on a camera card is never wider than the card, whatever its longest choice. */
 article select { max-width:calc(100% - 8px); text-overflow:ellipsis; }
+/* The social cut's review (socialcut.js): each shot with every camera's picture to choose from, the short version's lines. */
+.social-review { margin-top:12px; padding-top:8px; border-top:1px solid #2c3a48; } .social-review h4 { margin:14px 0 6px; }
+.social-shot { margin:8px 0 12px; } .social-stills { display:flex; flex-wrap:wrap; gap:8px; }
+.social-still { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:4px; background:#141c24; border:2px solid #2c3a48; border-radius:8px; color:inherit; cursor:pointer; }
+.social-still[aria-pressed="true"] { border-color:#f2c14e; } .social-still img { width:192px; height:108px; object-fit:cover; border-radius:4px; background:#0b1117; }
+.social-lines { max-height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:2px; } .social-lines label { display:block; }
+.social-lines label small, .social-shot p small { display:inline; }
+.social-timeline { margin:10px 0 14px; } .social-row { display:flex; align-items:center; gap:8px; margin:3px 0; }
+.social-row-name { width:56px; flex:none; font-size:12px; color:#b7c6d4; text-align:right; }
+.social-track { position:relative; flex:1; height:18px; background:#141c24; border-radius:4px; overflow:hidden; }
+.social-track.social-axis { background:none; height:16px; overflow:visible; } .social-tick { position:absolute; top:0; font-size:11px; color:#8ea2b4; transform:translateX(-50%); }
+.social-track.social-normal { background:#3c5a74; } .social-block { position:absolute; top:0; bottom:0; border:0; padding:0; margin:0; min-width:2px; }
+button.social-block { cursor:pointer; } button.social-block:hover, button.social-block:focus-visible { outline:2px solid #fff; z-index:1; }
+.social-block.chosen { box-shadow:inset 0 0 0 2px #fff; } .social-block.hindsight { outline:2px dotted #fff; outline-offset:-2px; } .social-block.swapped { box-shadow:inset 0 0 0 2px #fff; outline:1px dashed #0b1117; }
+.social-block.fast { background:repeating-linear-gradient(45deg, #1b2733 0 4px, #24384a 4px 8px); } .social-block.fast.faster { background:repeating-linear-gradient(45deg, #111922 0 4px, #1b2733 4px 8px); }
+.social-block.flag { background:#d9534f; opacity:0.8; } .social-step { position:absolute; top:1px; transform:translateX(-50%); font-size:11px; background:#f2c14e; color:#111; border-radius:8px; padding:0 4px; line-height:16px; }
+.social-key { font-size:12px; margin:6px 0 0 64px; } .social-swatch::before { content:''; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--swatch); margin-left:8px; }
+.social-shot.focused { outline:2px solid #f2c14e; outline-offset:4px; border-radius:6px; }
+.social-timeline { position:relative; } .social-timeline-body { position:relative; user-select:none; touch-action:none; cursor:crosshair; }
+.social-marked { position:absolute; top:0; bottom:0; background:rgba(242,193,78,0.25); border-left:2px solid #f2c14e; border-right:2px solid #f2c14e; pointer-events:none; }
+.social-block.paced.normal { background:#3c5a74; box-shadow:inset 0 0 0 2px #fff; } .social-block.paced.fast { box-shadow:inset 0 0 0 2px #fff; }
+.social-block.avoided { background:repeating-linear-gradient(-45deg, rgba(217,83,79,0.7) 0 3px, transparent 3px 7px); box-shadow:inset 0 0 0 2px #fff; }
+.social-actions { margin:8px 0 0 64px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.social-peek { position:absolute; top:-8px; transform:translateY(-100%); display:flex; gap:6px; padding:6px; background:#0b1117; border:1px solid #2c3a48; border-radius:8px; z-index:5; pointer-events:none; }
+.social-peek img { width:160px; height:90px; object-fit:cover; border-radius:4px; display:block; } .social-peek small { display:block; }
 .recording-item { margin:10px 0; padding:14px 16px; } .recording-item h3 { margin:0 0 6px; overflow-wrap:anywhere; } .recording-item small { display:block; color:#b7c6d4; overflow-wrap:anywhere; margin:4px 0; }
 #pc-recordings { color:#b7c6d4; } #pc-recordings h2, #pc-recordings h3 { color:#eef4f8; }
 #relay { margin:18px 0; color:#b7c6d4; } #relay h2 { color:#eef4f8; font-size:var(--text-lg); } #relay label { display:block; color:#eef4f8; } #relay small { display:block; margin:4px 0; }
@@ -530,3 +555,35 @@ button.desk-talkback.warn { width:100%; min-height:36px; border-color:#ff9f43; b
 #camera-sees .sees-row button { min-height:44px; padding:0 12px; margin-left:8px; }
 #camera-sees small { color:#b7c6d4; }
 #camera-sees > small { display:block; margin-top:6px; } #camera-sees > button { min-height:44px; padding:0 12px; }
+
+/* The social cut's editor (socialcut.js): a window of its own over the page, laid out as an editing program's is. */
+body.nle-open { overflow:hidden; }
+.nle { position:fixed; inset:0; z-index:1000; overflow-y:auto; background:#0b1117; color:#e6edf3; padding:10px 14px 40px; display:flex; flex-direction:column; gap:10px; }
+.nle-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .nle-head strong { margin-right:auto; font-size:15px; } .nle-said { color:#b7c6d4; font-size:13px; }
+.nle-top { display:grid; grid-template-columns:minmax(200px, 260px) 1fr 1fr; gap:10px; align-items:start; }
+@media (max-width: 900px) { .nle-top { grid-template-columns:1fr; } }
+.nle-bin, .nle-monitor, .nle-timeline, .nle-inspector { background:#111a23; border:1px solid #2c3a48; border-radius:8px; padding:8px; min-width:0; }
+.nle h4 { margin:0 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:0.04em; color:#b7c6d4; }
+.nle-items { display:flex; flex-direction:column; gap:4px; max-height:360px; overflow-y:auto; }
+.nle-item { display:flex; gap:8px; align-items:center; text-align:left; padding:4px; background:#141c24; border:1px solid #2c3a48; border-radius:6px; color:inherit; }
+.nle-item[aria-pressed="true"] { border-color:#f2c14e; } .nle-item img { width:96px; height:54px; object-fit:cover; border-radius:4px; background:#000; flex:none; }
+.nle-item span { display:flex; flex-direction:column; } .nle-item small { color:#8ea2b4; }
+.nle-screen { position:relative; aspect-ratio:16/9; background:#000; border-radius:6px; overflow:hidden; }
+.nle-video { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain; background:#000; } .nle-cam { object-fit:cover; }
+.nle-buttons { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; } .nle-time { font-variant-numeric:tabular-nums; color:#b7c6d4; margin-left:6px; }
+.nle-marks { font-size:12px; color:#b7c6d4; margin-top:4px; } .nle-showing { display:block; margin-top:4px; color:#b7c6d4; }
+.nle-grab { cursor:grab; padding:3px 8px; border:1px dashed #5fb4ee; border-radius:6px; font-size:12px; color:#5fb4ee; }
+.nle-tools { display:flex; gap:10px; align-items:center; margin-bottom:6px; flex-wrap:wrap; }
+.nle-scroll { overflow-x:auto; padding-bottom:4px; }
+.nle .social-row-name { position:sticky; left:0; z-index:3; background:#111a23; width:150px; white-space:nowrap; display:flex; align-items:center; justify-content:flex-end; gap:4px; }
+.nle .social-track.nle-clips { background:#0d141b; height:26px; } .nle-clip { border-radius:3px; overflow:hidden; color:#111; font-size:11px; line-height:26px; padding-left:3px; white-space:nowrap; cursor:grab; box-shadow:inset 0 0 0 1px rgba(0,0,0,0.4); }
+.nle-clip.picked { outline:2px solid #fff; z-index:2; } .social-track.nle-drop { outline:2px dashed #f2c14e; }
+.nle .social-track.nle-audio { background:#0d141b; } .nle-sound { background:repeating-linear-gradient(90deg, #3f7d5a 0 2px, #2f5e44 2px 5px); }
+.nle-audio .nle-clip { line-height:18px; opacity:0.85; } .social-track.nle-audio.muted .social-block { opacity:0.25; }
+.nle-level { display:inline-flex; gap:2px; } .nle-level button { padding:0 5px; font-size:11px; } .nle-level button[aria-pressed="true"] { background:#d9534f; color:#fff; }
+.nle-level input { width:44px; font-size:11px; padding:1px 2px; }
+.nle-playhead { position:absolute; top:0; bottom:0; width:2px; background:#ff4d4d; pointer-events:none; z-index:4; left:calc(var(--name, 120px) + (100% - var(--name, 120px)) * var(--at, 0)); }
+.nle .social-actions, .nle .social-key { margin-left:158px; }
+.nle-screen[data-empty]::after { content:attr(data-empty); position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#8ea2b4; font-size:13px; }
+.nle .social-row { align-items:stretch; } .nle .social-track:not(.nle-clips):not(.social-axis) { height:20px; }
+.nle .social-row-name .nle-level button, .nle .social-row-name .nle-level input { height:20px; max-height:20px; box-sizing:border-box; min-height:0; padding:0 4px; font-size:11px; line-height:18px; border-radius:4px; }

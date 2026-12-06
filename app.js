@@ -41,7 +41,7 @@ const PARTS = {
   '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound', '#desk-audio'],
   // Power in a page of its own (2026-11-06): the plugs the chargers are on, and what each one charges.
   '/power': ['#power', '#keep-awake'],
-  '/recordings': ['#recordings-tabs', '#pc-recordings', '#relay'],
+  '/recordings': ['#recordings-tabs', '#pc-recordings', '#social-cuts', '#relay'],
   '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#network', '#access', '#locations', '#transfer', '#ai-system', '#relay-system', '#decoding', '#face-blur-system'],
 };
 // System's own sections, each a tab: [address after the #, name, its panels]. Done once per installation, phone or venue.

@@ -881,6 +881,67 @@
     const k = karaoke(), up = k.line.find(e => e.state === 'up'), next = k.line.filter(e => e.state === 'waiting').slice(0, 3), show = e => ({ name: e.name, song: songName(e.song) });
     return { up: up ? show(up) : null, next: next.map(show), code: k.signup ? k.code : null };
   }
+  // Social cuts (socialcut.py): what the demonstration manager listed, its made-up cut of the cooking show among them.
+  // A cut started here goes through the real one's stages in about half a minute, then shows that cut's report: the
+  // demo has nothing to listen to or decode, and makes no video.
+  const SOCIAL_STAGES = [['listening', 0.25], ['editing', 0.10], ['lining up', 0.05], ['looking at the cameras', 0.10], ['pictures', 0.35], ['sound', 0.03], ['finishing', 0.12]];
+  function socialRead() {
+    const state = S.answers['/api/social-cuts'], job = state.job;
+    if (job?.state === 'making') {
+      const share = Math.min(1, (now() - job.since) / 30);
+      let before = 0;
+      for (const [stage, weight] of SOCIAL_STAGES) { if (share < before + weight || stage === 'finishing') { job.stage = stage; break; } before += weight; }
+      job.share = Math.round(share * 1000) / 1000;
+      job.detail = 'in the demo nothing is listened to or decoded';
+      if (share >= 1) {
+        const made = state.recordings.find(r => r.recording === job.recording)?.cut || state.recordings.find(r => r.cut)?.cut || { seconds: 0, programme_seconds: 0 };
+        Object.assign(job, { state: 'made', share: 1, result: { ...made, took_seconds: 30 }, at: now() });
+      }
+      save();
+    }
+    return { ...state, live: false, ready: { ...state.ready, speech: true, pillow: true } };
+  }
+  function socialReview(query) {
+    const view = S.answers['/api/social-cuts/review'];
+    if (!view) throw new Error('the social cut’s review was not recorded for the demo');
+    const asked = new URLSearchParams(query).get('recording');
+    if (asked !== view.recording) return null;
+    return { ...view, review: S.socialReview || view.review };
+  }
+  // A camera's picture at a moment of the show: in the demo, the camera's recorded picture, whatever the moment.
+  window.concertDemo = Object.assign(window.concertDemo || {}, {
+    still: name => { const camera = (cams()?.cameras || []).find(c => c.name === name); return camera ? `/api/colour/preview/${encodeURIComponent(camera.id)}` : null; } });
+  function socialPost(path, body) {
+    const state = S.answers['/api/social-cuts'];
+    if (path === '/api/social-cuts/review') {
+      const view = S.answers['/api/social-cuts/review'];
+      if (!view || body.recording !== view.recording) return answer({ detail: 'that recording has no social cut to review yet' }, 404);
+      const r = body.review || {};
+      if (!Array.isArray(r.cameras || []) || !Array.isArray(r.labels || []) || typeof (r.short || {}) !== 'object') return answer({ detail: 'the review is an object' }, 400);
+      S.socialReview = { form: 1, cameras: r.cameras || [], short: { keep: (r.short || {}).keep || [], drop: (r.short || {}).drop || [] }, labels: r.labels || [], captions: r.captions ?? null, pace: r.pace || [],
+        clips: (r.clips || []).filter(c => c && [2, 3].includes(c.track) && typeof c.camera === 'string' && c.to > c.from), audio: r.audio || { programme: { gain_db: 0, mute: false }, clips: { gain_db: 0, mute: false } } };
+      const listed = state.recordings.find(x => x.recording === body.recording); if (listed) listed.review_saved = true;
+      save(); return answer(S.socialReview);
+    }
+    if (!state) return answer({ detail: 'Not in the demo' }, 404);
+    if (path === '/api/social-cuts/previews') return answer({ detail: 'In the demo there are no recordings to make previews of: the monitors show still pictures.' }, 409);
+    if (path === '/api/social-cuts/stop') {
+      if (state.job?.state === 'making') Object.assign(state.job, { state: 'stopped', problem: 'stopped from the dashboard', at: now() });
+      save(); return answer(state.job || { state: null });
+    }
+    if (path === '/api/social-cuts/settings') {
+      const keys = Object.keys(state.settings);
+      if (!body || typeof body !== 'object' || !Object.keys(body).length || Object.entries(body).some(([k, v]) => !keys.includes(k) || typeof v !== 'boolean')) return answer({ detail: `give any of ${keys.join(', ')}, each true or false` }, 400);
+      Object.assign(state.settings, body); save(); return answer(state.settings);
+    }
+    const recording = state.recordings.find(r => r.recording === body.recording);
+    if (!recording) return answer({ detail: 'the recording is not there' }, 409);
+    if (recording.why_not) return answer({ detail: recording.why_not }, 409);
+    if (!recording.camera_files) return answer({ detail: 'its camera files have not been made (yet): the social cut is made from them' }, 409);
+    if (state.job?.state === 'making') return answer({ detail: `a social cut of ${state.job.recording} is being made: wait for it, or stop it` }, 409);
+    state.job = { state: 'making', recording: recording.recording, stage: 'starting', share: 0, detail: '', since: now(), model: 'qwen3-vl-8b', tall: state.settings.tall };
+    save(); return answer(state.job);
+  }
   function karaokeRead() {
     const k = karaoke(), rows = k.line.map(e => ({ ...e, song_name: songName(e.song) }));
     return { line: rows, songs: prompter().scripts.map(x => ({ id: x.id, name: x.name })), code: k.code, approve: k.approve, signup: k.signup,
@@ -956,6 +1017,8 @@
     if (path === '/api/colour') return colourRead();
     if (path === '/api/teleprompter') return promptRead();
     if (path === '/api/karaoke') return karaokeRead();
+    if (path === '/api/social-cuts' && a[path]) return socialRead();
+    if (path === '/api/social-cuts/review') return socialReview(query);
     if (path.startsWith('/api/teleprompter/scripts/')) return promptText(decodeURIComponent(path.slice('/api/teleprompter/scripts/'.length)));
     if (path in a) return a[path];
     if (path.startsWith('/api/commands/')) return { state: 'SUCCEEDED', result: { type: 'ack', ok: true } };
@@ -3049,6 +3112,7 @@
       const sources = (body.sections || []).map(id => pieces.find(piece => piece.id === id)).filter(Boolean).slice(0, 4).map(piece => ({ id: piece.id, doc: piece.doc, title: piece.title }));
       return answer({ answer: null, how: 'guide', why: S.help ? S.help.assistant.why : null, sources, places: (body.places || []).slice(0, 6), ms: null });
     }
+    if (path.startsWith('/api/social-cuts')) return socialPost(path, body);
     if (path === '/api/voice') return voiceShotPost(body);
     if (path === '/api/desk') {
       // The mixing desk's settings (deskaudio.change), checked as the manager checks them and kept in this tab.

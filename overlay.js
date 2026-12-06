@@ -128,11 +128,22 @@ function show(state) {
       $('popup-caption').textContent = state.popup.caption; $('popup-text').textContent = state.popup.text || ''; $('popup-text').hidden = !state.popup.text; });
     else fade(popup, false);
   } else if (state.popup && sideChanged) fade(popup, true, place);
-  // An ingredient's line, as a lower third on the cook's side.
-  const named = state.lower ? `${state.lower.at}|${state.lower.text}` : null;
+  // Ingredients' lines, as a lower third on the cook's side: those named close together stacked, each new one coming
+  // in under the others (overlay.py, lower_third).
+  const lines = state.lower ? (state.lower.lines || [state.lower.text]) : [];
+  const named = state.lower ? `${state.lower.at}|${lines.join('|')}` : null;
   if (named !== shown.lower) {
-    if (state.lower) fade(lower, true, () => { lower.textContent = state.lower.text; });
-    else fade(lower, false);
+    const fill = () => {
+      const had = [...lower.children].map(e => e.textContent);
+      lower.replaceChildren(...lines.map(text => {
+        const line = document.createElement('div'); line.className = 'lower-line'; line.textContent = text;
+        if (!had.includes(text) && had.length) { line.classList.add('fading'); requestAnimationFrame(() => requestAnimationFrame(() => line.classList.remove('fading'))); }
+        return line;
+      }));
+    };
+    if (!state.lower) fade(lower, false);
+    else if (!lower.hidden && shown.lower) fill();                     // up already: lines come and go in it, no fade of the whole
+    else fade(lower, true, fill);
   }
   document.body.classList.toggle('lower-up', !!state.lower);
   // The QR code of the recipe's address.

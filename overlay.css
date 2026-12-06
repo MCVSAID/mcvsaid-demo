@@ -67,8 +67,10 @@ body { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #ff
 /* An ingredient named: a lower third at the foot of the programme on the cook's side, beside a step's caption. */
 #lower { position: absolute; bottom: 7vh; max-width: 30vw; padding: 0.8vw 1.6vw 0.8vw 1.2vw; background: rgba(14, 18, 24, 0.86);
   border-left: 0.45vw solid #7fc8a9; border-radius: 0.6vw; font-size: 1.7vw; font-weight: 600; line-height: 1.2;
-  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
-  transition: opacity 0.45s ease; opacity: 1; }
+  display: flex; flex-direction: column; gap: 0.5vw; transition: opacity 0.45s ease; opacity: 1; }
+#lower .lower-line { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; transition: opacity 0.45s ease; opacity: 1; }
+#lower .lower-line.fading { opacity: 0; }
+#lower .lower-line + .lower-line { padding-top: 0.5vw; border-top: 1px solid rgba(255, 255, 255, 0.14); }
 .side-right #lower { left: 3vw; } .side-left #lower { right: 3vw; }
 /* With the QR code in the cook's corner, the ingredient's line sits just above it. */
 body:not(.no-qr) #lower { bottom: calc(5vh + 13vw); }
