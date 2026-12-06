@@ -120,16 +120,23 @@
     keep.onclick = () => saveReview(false); again.onclick = () => saveReview(true); close.onclick = () => closeEditor(true);
     const saidLine = node('span', ''); saidLine.className = 'nle-said';
     head.append(node('strong', `Editing the social cut of ${reviewing.recording}`), saidLine, keep, again, close);
-    const top = node('div', ''); top.className = 'nle-top';
-    const bin = node('section', ''); bin.className = 'nle-bin';
+    // A workspace that fills the window and never scrolls as a whole (2026-12-06, the owner: "cumbersome jumping down
+    // the whole page and losing the timeline"): beside the monitors a panel of tabs (the media bin, what to check, the
+    // shots, the short version, the words) that scrolls within itself; the timeline below, always in view.
+    const main = node('div', ''); main.className = 'nle-main';
+    const side = node('section', ''); side.className = 'nle-side';
+    const tabs = node('nav', ''); tabs.className = 'nle-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'What the side panel shows');
+    const panel = node('div', ''); panel.className = 'nle-panel'; panel.setAttribute('role', 'tabpanel');
+    side.append(tabs, panel);
+    const bin = node('div', ''); bin.className = 'nle-bin';
     const source = node('section', ''); source.className = 'nle-monitor';
     const program = node('section', ''); program.className = 'nle-monitor';
-    top.append(bin, source, program);
+    main.append(side, source, program);
     const timelineBox = node('section', ''); timelineBox.className = 'nle-timeline';
-    const inspector = node('section', ''); inspector.className = 'nle-inspector';
-    root.append(head, top, timelineBox, inspector);
+    root.append(head, main, timelineBox);
     document.body.append(root); document.body.classList.add('nle-open');
-    ed = { root, bin, source, program, timelineBox, inspector, said: saidLine, again, cams: {}, frame: 0, playing: false, mode: 'edit' };
+    reviewing.tab = reviewing.tab || 'check';
+    ed = { root, bin, source, program, timelineBox, tabs, panel, said: saidLine, again, cams: {}, frame: 0, playing: false, mode: 'edit' };
     ed.keys = keys; document.addEventListener('keydown', keys);
     buildProgram(); buildSource(); renderEditor();
   }
@@ -140,8 +147,24 @@
     const scroll = ed.timelineBox.querySelector('.nle-scroll')?.scrollLeft || 0;
     const drawnTimeline = timeline(); ed.timelineBox.replaceChildren(...(drawnTimeline ? [drawnTimeline] : []));
     const scroller = ed.timelineBox.querySelector('.nle-scroll'); if (scroller) scroller.scrollLeft = scroll;
-    ed.inspector.replaceChildren(inspector());
+    renderSide();
     showSourceMarks(); sync();
+  }
+  // The side panel: its tabs, and the one open (where it was scrolled kept while the same tab is redrawn).
+  function renderSide() {
+    const v = reviewing.view, tab = reviewing.tab;
+    const tabs = [['media', 'Media'], ['check', `To check (${v.flags.length})`], ['shots', `Shots (${v.shots.length})`]];
+    if (v.lines.length && (v.covers.length || v.lines.some(l => l.kept))) tabs.push(['short', 'Short version']);
+    if ((v.fast_forwards.full || v.fast_forwards.short || []).length || (!v.show_overlay && v.captions.length)) tabs.push(['words', 'Words']);
+    ed.tabs.replaceChildren(...tabs.map(([id, label]) => {
+      const b = node('button', label); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(id === tab));
+      b.onclick = () => { reviewing.tab = id; ed.panelTab = null; renderSide(); };
+      return b;
+    }));
+    const kept = ed.panelTab === tab ? ed.panel.scrollTop : 0;
+    ed.panel.replaceChildren(tab === 'media' ? ed.bin : inspector(tab));
+    ed.panelTab = tab;
+    if (!reviewing.focus && reviewing.flagFocus == null) ed.panel.scrollTop = kept;
   }
   // Keys, as editing programs have them: space plays the edit, I and O mark the source's in and out, the arrows step
   // (a second, ten with shift), Delete takes the chosen clip out.
@@ -579,7 +602,7 @@
         }
       }, `pace:${version}`);
     }
-    if (v.flags.some(f => f.from !== null)) row('Check', track => { for (const f of v.flags) if (f.from !== null) block(track, f.from, f.to, `${clock(f.from)}–${clock(f.to)}: ${f.say}`).classList.add('flag'); });
+    if (v.flags.some(f => f.from !== null)) row('Check', track => { v.flags.forEach((f, n) => { if (f.from !== null) block(track, f.from, f.to, `${clock(f.from)}–${clock(f.to)}: ${f.say}. Press to see it in To check.`, {}, { flag: n }).classList.add('flag'); }); });
     const marked = node('div', ''); marked.className = 'social-marked'; marked.hidden = true; body.append(marked);
     const playhead = node('div', ''); playhead.className = 'nle-playhead'; body.append(playhead);
     const offset = () => body.querySelector('.social-track:not(.social-axis)').offsetLeft;
@@ -648,7 +671,8 @@
         const a = Math.min(done.from, done.to), b = Math.max(done.from, done.to);
         if (b - a < length / (300 * reviewing.zoom)) {                 // a press, not a drag: the playhead there, and a shot's cameras
           marked.hidden = true; reviewing.clip = null; seek(a);
-          if (done.piece?.dataset.shot !== undefined) { reviewing.all = true; reviewing.focus = shots[Number(done.piece.dataset.shot)].from; }
+          if (done.piece?.dataset.shot !== undefined) { reviewing.all = true; reviewing.focus = shots[Number(done.piece.dataset.shot)].from; reviewing.tab = 'shots'; }
+          if (done.piece?.dataset.flag !== undefined) { reviewing.flagFocus = Number(done.piece.dataset.flag); reviewing.tab = 'check'; }
           redraw(); return;
         }
         reviewing.select = { from: Math.round(a * 10) / 10, to: Math.round(b * 10) / 10 }; reviewing.clip = null; redraw(); return;
@@ -740,21 +764,36 @@
   }
 
   // -- below the timeline: what to check, the shots' cameras, the short version's lines, the words ---------------------
-  function inspector() {
+  function inspector(tab) {
     const { view: v, draft: d } = reviewing, box = node('div', ''); box.className = 'social-review';
-    if (v.flags.length) { const list = node('ul', ''); for (const f of v.flags) { const li = node('li', `${f.from !== null ? `${clock(f.from)}–${clock(f.to)}: ` : ''}${f.say}`); if (f.from !== null) { const go = node('button', 'Play it'); go.onclick = () => playFrom(f.from); li.append(node('span', ' '), go); } list.append(li); } box.append(node('h4', `To check first (${v.flags.length})`), list); }
-    else box.append(node('p', 'Nothing in particular to check: look over what you like.'));
+    if (tab === 'check') {
+      if (v.flags.length) {
+        const list = node('ul', ''); list.className = 'nle-checks';
+        v.flags.forEach((f, n) => {
+          const li = node('li', `${f.from !== null ? `${clock(f.from)}–${clock(f.to)}: ` : ''}${f.say}`);
+          if (f.from !== null) { const go = node('button', 'Play it'); go.onclick = () => playFrom(f.from); li.append(node('span', ' '), go); }
+          if (reviewing.flagFocus === n) { li.classList.add('focused'); setTimeout(() => li.scrollIntoView({ block: 'center' }), 30); }
+          list.append(li);
+        });
+        reviewing.flagFocus = null;
+        box.append(node('h4', `To check first (${v.flags.length})`), list);
+      } else box.append(node('p', 'Nothing in particular to check: look over what you like.'));
+      return box;
+    }
+    if (tab === 'shots') {
     box.append(node('h4', 'Cameras'));
     box.append(node('small', 'Each shot of V1 with every camera’s picture at its middle: press a picture to show that camera for the whole shot (pressing the one shown keeps it, and the model leaves it alone).'));
     const flagged = new Map(v.flags.filter(f => f.kind === 'camera').map(f => [f.from, f]));
     const shots = v.shots.filter(s => reviewing.all || flagged.has(s.from) || chosenFor(s));
     for (const shot of shots) {
       const card = shotCard(shot, flagged.get(shot.from)); box.append(card);
-      if (reviewing.focus === shot.from) { card.classList.add('focused'); setTimeout(() => card.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }
+      if (reviewing.focus === shot.from) { card.classList.add('focused'); setTimeout(() => card.scrollIntoView({ block: 'center' }), 30); }
     }
     reviewing.focus = null;
     if (!reviewing.all && shots.length < v.shots.length) { const more = node('button', `Show all ${v.shots.length} shots`); more.onclick = () => { reviewing.all = true; redraw(); }; box.append(more); }
-    if (v.lines.length && (v.covers.length || v.lines.some(l => l.kept))) {
+    return box;
+    }
+    if (tab === 'short' && v.lines.length && (v.covers.length || v.lines.some(l => l.kept))) {
       box.append(node('h4', 'The short version: what is said at normal speed'));
       if (v.covers.length) { const list = node('ul', ''); for (const c of v.covers) list.append(node('li', `${c.said_at !== null ? `✓ ${clock(c.said_at)}` : '✗ never found said'} · ${c.text}`)); box.append(list); }
       // Points of your own it must cover too: a step the recipe left out. Found where they are said at the next cut.
@@ -786,9 +825,10 @@
         lines.append(label);
       }
       box.append(lines);
+      return box;
     }
     const fast = v.fast_forwards.full || v.fast_forwards.short || [];
-    if (fast.length) {
+    if (tab === 'words' && fast.length) {
       box.append(node('h4', 'The words on the fast-forwards'));
       box.append(node('small', 'What the badge says while each quiet stretch is sped up; empty for none.'));
       for (const f of fast) {
@@ -798,7 +838,7 @@
         const line = node('p', `${clock(f.from)}–${clock(f.to)} at ${f.speed}× `); line.append(input); box.append(line);
       }
     }
-    if (!v.show_overlay && v.captions.length) {
+    if (tab === 'words' && !v.show_overlay && v.captions.length) {
       box.append(node('h4', 'Captions'));
       const list = d.captions || v.captions.map(c => ({ at: c.at, text: c.text }));
       list.forEach((c, n) => {

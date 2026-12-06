@@ -665,6 +665,14 @@
       if (!(c.id in v.phrases)) return;
       c.phrases = [...v.phrases[c.id].map(p => ({ phrase: p, source: 'own', shared: false })), ...c.phrases.filter(p => p.source !== 'own' && !v.phrases[c.id].some(o => o.toLowerCase() === p.phrase.toLowerCase()))];
     });
+    // The built-in words of what a camera shows that it does not answer to (voicecalls.skipped): ["*"] for all of them.
+    shots.cameras.forEach(c => {
+      if (!(c.id in (v.skip || {}))) return;
+      const skip = v.skip[c.id], all = skip.includes('*'), key = w => plainWords(w).map(one).join(' ');
+      const role = c.phrases.filter(p => p.source === 'shows' || p.source === 'skipped').map(p => ({ ...p, source: all || skip.some(w => key(w) === key(p.phrase)) ? 'skipped' : 'shows', shared: false }));
+      c.phrases = [...c.phrases.filter(p => p.source !== 'shows' && p.source !== 'skipped'), ...role.filter(p => p.source === 'shows'), ...role.filter(p => p.source === 'skipped')];
+      c.skip_all = all;
+    });
     if (shots.call_words) shots.call_words = { ...shots.call_words, own: ownCallWords() };
     const cue = R()?.voice;
     const named = [...shots.cameras, ...((targetsRead()?.cameras || []).flatMap(c => c.targets))];
@@ -727,7 +735,7 @@
   function shotMatch(text, shots) {
     const plain = plainWords(text), heard = plain.map(one), calls = [];
     for (const camera of shots.cameras) for (const p of camera.phrases) {
-      if (p.shared) continue;
+      if (p.shared || p.source === 'skipped') continue;
       const wanted = plainWords(p.phrase).filter(w => !['the', 'a', 'an'].includes(w)).map(one); if (!wanted.length) continue;
       for (let start = 0; start + wanted.length <= heard.length; start++) {
         if (wanted.some((w, i) => heard[start + i] !== w)) continue;
@@ -738,7 +746,7 @@
         calls.push({ id: camera.id, name: camera.name, phrase: p.phrase, score: lead ? 1 : 0.85, length: wanted.length, own: p.source === 'own' });
       }
     }
-    if (!calls.length) return { why: shots.cameras.some(c => c.phrases.some(p => plainWords(p.phrase).every(w => heard.includes(one(w))))) ? 'a camera named in passing, not called' : null };
+    if (!calls.length) return { why: shots.cameras.some(c => c.phrases.some(p => p.source !== 'skipped' && plainWords(p.phrase).every(w => heard.includes(one(w))))) ? 'a camera named in passing, not called' : null };
     if (/\?\s*$|^(?:should|shall|could|can|would|will|do|does|is|are|what|why|how|when|where|which|who)\b/i.test(text.trim())) return { why: 'a question, not a call' };
     calls.sort((a, b) => b.length - a.length || b.own - a.own); return calls[0];
   }
@@ -772,6 +780,11 @@
     if ('on' in body) v.on[mode()] = body.on;
     for (const [id, list] of Object.entries(body.phrases || {})) v.phrases[id] = [...new Set((list || []).map(p => String(p).split(/\s+/).join(' ').trim()).filter(Boolean))].slice(0, 8);
     if (typeof body.min_confidence === 'number') v.min = body.min_confidence;
+    for (const [id, list] of Object.entries(body.skip_words || {})) {
+      if (!Array.isArray(list) || list.length > 60) return refused('a camera skips at most 60 words, each 40 characters at most');
+      const kept = list.includes('*') ? ['*'] : [...new Set(list.map(w => String(w).toLowerCase().split(/\s+/).join(' ').trim()).filter(Boolean))];
+      (v.skip = v.skip || {})[id] = kept;
+    }
     if ('zoom_on' in body) (v.zoomOn = v.zoomOn || {})[mode()] = body.zoom_on;
     if (typeof body.spotter === 'boolean') v.spotter = body.spotter;
     if (typeof body.targets_on === 'boolean') (v.targetsOn = v.targetsOn || {})[mode()] = body.targets_on;

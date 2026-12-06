@@ -394,6 +394,7 @@ details.recipe-more[open] { display:block; width:100%; } details.recipe-more[ope
 .recipe-heard li.did { border-left-color:#6fcf97; } .recipe-heard li.did span { color:#bfe8cf; } .recipe-heard li.ignored span { color:#b7c6d4; }
 .voice-cameras ul { list-style:none; margin:4px 0; padding:0; display:grid; gap:8px; } .voice-cameras li { padding:6px 10px; border-radius:6px; background:#18232d; }
 .voice-phrase { display:inline-block; padding:1px 8px; margin:2px 0; border-radius:10px; background:#25394a; color:#d7e3ec; font-size:var(--text-sm); } .voice-phrase.shared { text-decoration:line-through; color:#8fa3b3; }
+button.voice-phrase.role { border:1px solid #3d5870; cursor:pointer; font:inherit; font-size:var(--text-sm); } button.voice-phrase.role.off { background:transparent; color:#7d8f9e; text-decoration:line-through; border-style:dashed; } button.voice-phrase.role:hover { border-color:#8fb6d6; }
 #voice-shots { margin:18px 0; padding:12px 16px; background:#1e2c39; border-radius:12px; } #voice-shots > p { color:#b7c6d4; } #voice-shots label { display:block; margin:6px 0; } #voice-shots small { display:block; }
 .recipe-heard q { color:#eef4f8; } .recipe-heard small { display:inline !important; } .recipe-heard h3, .recipe-heard h4 { margin:10px 0 4px; }
 @media (max-width: 700px) { .recipe-step { padding:8px 10px; } .recipe-now-line { font-size:var(--text-md); } }
@@ -587,3 +588,23 @@ body.nle-open { overflow:hidden; }
 .nle-screen[data-empty]::after { content:attr(data-empty); position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#8ea2b4; font-size:13px; }
 .nle .social-row { align-items:stretch; } .nle .social-track:not(.nle-clips):not(.social-axis) { height:20px; }
 .nle .social-row-name .nle-level button, .nle .social-row-name .nle-level input { height:20px; max-height:20px; box-sizing:border-box; min-height:0; padding:0 4px; font-size:11px; line-height:18px; border-radius:4px; }
+/* The editor as a workspace (2026-12-06): nothing scrolls the window; the side panel and the timeline scroll within. */
+.nle { display:grid; grid-template-rows:auto minmax(0, 1fr) auto; height:100vh; box-sizing:border-box; overflow:clip; gap:8px; padding:8px 12px; }
+.nle-main { display:grid; grid-template-columns:minmax(300px, 28%) minmax(0, 1fr) minmax(0, 1fr); gap:8px; min-height:0; }
+.nle-side { display:flex; flex-direction:column; gap:6px; min-height:0; background:#111a23; border:1px solid #2c3a48; border-radius:8px; padding:8px; }
+.nle-tabs { display:flex; flex-wrap:wrap; gap:4px; } .nle-tabs button { min-height:32px; padding:2px 10px; font-size:13px; }
+.nle-tabs button[aria-selected="true"] { background:#245574; border-color:#5fb4ee; color:#fff; }
+.nle-panel { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.nle-panel .nle-bin { border:0; padding:0; background:none; } .nle-panel .nle-items { max-height:none; }
+.nle-panel .social-review { margin:0; padding:0; border:0; } .nle-panel .social-lines { max-height:none; }
+.nle-panel .social-still img { width:144px; height:81px; } .nle-checks li.focused, .nle-panel .social-shot.focused { outline:2px solid #f2c14e; outline-offset:3px; border-radius:6px; }
+.nle-main .nle-monitor { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.nle-main .nle-screen { flex:1 1 auto; min-height:140px; aspect-ratio:auto; }
+.nle-main .nle-buttons button { min-height:34px; padding:2px 8px; font-size:13px; }
+.nle > .nle-timeline { max-height:42vh; overflow-y:auto; }
+/* Too small a window for that (a tablet upright, a short laptop window): stacked, as before, the window scrolling. */
+@media (max-width: 1000px), (max-height: 640px) {
+  .nle { display:flex; flex-direction:column; height:auto; min-height:100vh; overflow:auto; }
+  .nle-main { grid-template-columns:1fr; } .nle-side { max-height:70vh; } .nle-main .nle-screen { aspect-ratio:16/9; flex:none; }
+  .nle > .nle-timeline { max-height:none; }
+}

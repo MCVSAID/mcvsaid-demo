@@ -1,7 +1,8 @@
 'use strict';
 // Voice shot calls (voicecalls.py), on the Sound page: the host says a camera's shot aloud ("cut to the overhead",
 // "show the stove", "wide shot") and the director puts it on air, holding it as it does a camera chosen by hand. The
-// switches (listening, and shot calls for this kind of event), what each camera answers to with phrases of its own, how
+// switches (listening, and shot calls for this kind of event), what each camera answers to with phrases of its own and
+// which of its built-in words it leaves out, how
 // sure a call must be, what was heard and what it did, and a box to try a phrase. Each camera's card says what it
 // answers to through window.voiceCard. Heard by the same listening as Cooking's spoken cues (speech.py).
 // Uses app.js's api(), node(), editing(), part, role and csrf.
@@ -100,6 +101,8 @@ window.listenTo = (v, pick, disabled) => {
     return box;
   }
 
+  // A camera's built-in words (what it is given to show, scenechat.CALLED) can each be switched off for it, or all of
+  // them (voicecalls.skipped): the stovetop camera need not answer to "pot".
   function cameras(s) {
     const box = node('div', ''); box.className = 'voice-cameras';
     box.append(node('h4', 'What each camera answers to'));
@@ -107,18 +110,32 @@ window.listenTo = (v, pick, disabled) => {
     const list = document.createElement('ul');
     for (const camera of s.cameras) {
       const li = document.createElement('li');
-      const own = camera.phrases.filter(p => p.source === 'own').map(p => p.phrase), given = camera.phrases.filter(p => p.source !== 'own');
+      const own = camera.phrases.filter(p => p.source === 'own').map(p => p.phrase), names = camera.phrases.filter(p => p.source === 'name');
+      const role = camera.phrases.filter(p => p.source === 'shows' || p.source === 'skipped');
+      const off = camera.skip_all ? role.map(p => p.phrase) : role.filter(p => p.source === 'skipped').map(p => p.phrase);
+      const skip = list => send({ skip_words: { [camera.id]: list } }, `${camera.name} saved.`);
       const line = node('div', ''); line.append(node('strong', camera.name), node('span', ' · '));
-      given.forEach((p, n) => { const chip = node('span', p.phrase); chip.className = p.shared ? 'voice-phrase shared' : 'voice-phrase'; if (p.shared) chip.title = 'Another camera answers to this too: it is not acted on until one of them has a phrase of its own.'; line.append(chip, node('span', n < given.length - 1 ? ' ' : '')); });
+      names.forEach(p => { const chip = node('span', p.phrase); chip.className = p.shared ? 'voice-phrase shared' : 'voice-phrase'; if (p.shared) chip.title = 'Another camera answers to this too: it is not acted on until one of them has a phrase of its own.'; line.append(chip, node('span', ' ')); });
+      // Each built-in word a switch: pressed, it calls this camera; not pressed, it is struck off and does nothing.
+      for (const p of role) {
+        const answers = p.source === 'shows', chip = button(p.phrase, () => skip(answers ? [...off, p.phrase] : camera.skip_all ? role.map(r => r.phrase).filter(w => w !== p.phrase) : off.filter(w => w !== p.phrase)));
+        chip.className = `voice-phrase role${answers ? '' : ' off'}${p.shared ? ' shared' : ''}`; chip.setAttribute('aria-pressed', String(answers));
+        chip.title = !answers ? `${camera.name} does not answer to “${p.phrase}”: press to answer to it again.` : p.shared ? 'Another camera answers to this too: it is not acted on until one of them has a phrase of its own, or one of them is switched off here. Press to switch it off for this camera.' : `Press so that ${camera.name} no longer answers to “${p.phrase}”.`;
+        line.append(chip, node('span', ' '));
+      }
       const form = document.createElement('form'); form.className = 'recipe-load-row';
       const input = document.createElement('input'); input.type = 'text'; input.size = 30; input.maxLength = 300; input.value = own.join(', '); input.placeholder = 'its own phrases, with commas: overhead, the bench'; input.setAttribute('aria-label', `${camera.name}: phrases of its own`);
       const save = node('button', 'Save'); save.disabled = busy;
       form.append(input, save);
       form.onsubmit = event => { event.preventDefault(); send({ phrases: { [camera.id]: input.value.split(',').map(p => p.trim()).filter(Boolean) } }, `${camera.name} saved.`); };
-      li.append(line, form);
+      li.append(line);
+      if (role.length) li.append(checkbox('Only its name and its own phrases, none of the words of what it shows', camera.skip_all, on => skip(on ? ['*'] : [])));
+      // What calls it now, all told: name, slot, own phrases and the built-in words left on (a shared one acts for neither).
+      const live = camera.phrases.filter(p => p.source !== 'skipped' && !p.shared).map(p => p.phrase);
+      li.append(node('small', live.length ? `Called by ${quoted(live)}.` : 'Nothing calls it: give it a phrase of its own.'), form);
       list.append(li);
     }
-    box.append(list, node('small', 'From its name, its slot (“camera 2”) and what it is given to show on its card, and phrases of its own, which win over another camera’s. A phrase shown struck through is shared by two cameras and is not acted on.'));
+    box.append(list, node('small', 'From its name, its slot (“camera 2”) and what it is given to show on its card, and phrases of its own, which win over another camera’s. Press a word of what it shows to switch it off for that camera (a word heard mid-sentence, such as “pot”, then calls nothing); press it again to switch it back on. A phrase shown struck through is shared by two cameras and is not acted on. Renaming a saved gimbal target does not change these.'));
     return box;
   }
 
@@ -273,7 +290,7 @@ window.listenTo = (v, pick, disabled) => {
   window.voiceCard = (camera, shots) => {
     const mine = state?.shots?.cameras.find(c => c.id === camera.id);
     if (!mine || !state.shots.on) return;
-    const line = node('small', `Called aloud: ${quoted(mine.phrases.filter(p => !p.shared).slice(0, 6).map(p => p.phrase))}. `);
+    const line = node('small', `Called aloud: ${quoted(mine.phrases.filter(p => !p.shared && p.source !== 'skipped').slice(0, 6).map(p => p.phrase))}. `);
     const go = document.createElement('a'); go.href = '/sound#voice'; go.textContent = 'Phrases of its own (Sound)';
     go.onclick = event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); history.pushState(null, '', '/sound#voice'); window.concert.pick?.('/sound'); };
     line.append(go); line.className = 'card-setting'; shots.append(line);
