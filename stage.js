@@ -121,13 +121,22 @@ function draw() {
     const said = window.concert ? window.concert.programme(director) : { word: 'On air', suffix: '', blank: false };
     const nowText = `${said.word}: ${pair.length ? pair.map(named).join(' and ') + ' (split screen)' : director.on_air ? named(director.on_air) : director.scene || 'nothing known'}${said.suffix}`
       + (planned.length ? ` · next: ${planned.map(named).join(' and ')}` : '')
-      + (director.enabled ? held ? ' · automatic resumes shortly' : ' · choosing automatically' : ' · automatic is off')
+      + (director.enabled ? held ? ' · automatic resumes shortly' : window.concert?.shots(director) === 'ai' ? ' · the AI is choosing' : ' · choosing by the rules, without the AI' : ' · by hand: the AI is off')
       + (soloName ? ` · solo heard: ${soloName}` : '') + (director.problem ? ` · ${director.problem}` : '')
       + (state.people_recognition ? ' · Performer recognition: ON' : '');
     // A live region: written to only when its words change. The seconds to go ride in a part hidden from screen readers.
     if (now.dataset.said !== nowText) { now.dataset.said = nowText; now.textContent = nowText; now.append(node('span', '')); now.lastChild.setAttribute('aria-hidden', 'true'); }
     now.lastChild.textContent = held ? ` (${held} s)` : '';
-    buttons.auto.setAttribute('aria-pressed', String(!!director.enabled)); buttons.auto.textContent = director.enabled ? 'Automatic: on' : 'Automatic: off';
+    // The shot switch, as on the Show page: by hand, the rules, or the AI (nav.js shotSwitch), with the AI badge beside it.
+    if (window.concert?.shotSwitch) {
+      const ai = window.concert.aiState(director), drawn = `${window.concert.shots(director)}|${director.ai_why_not || ''}|${director.ai_tier}|${ai ? ai.kind + ai.text : ''}`;
+      if (buttons.auto.dataset.drawn !== drawn) {
+        buttons.auto.dataset.drawn = drawn;
+        const parts = [window.concert.shotSwitch(director, value => act('/api/director', { mode: value }).then(() => { window.concert.fedAt = 0; window.concert.poll(); }))];
+        if (ai) { const badge = node('span', ai.text, `pill ai-state ${ai.kind}`); badge.title = ai.title; parts.push(badge); }
+        buttons.auto.replaceChildren(...parts);
+      }
+    }
     // Tracking and the zoom for every camera (autoswitch.py): at the dashboard only, for operators and administrators.
     for (const [button, kind, word] of [[buttons.tracking, 'tracking', 'Tracking'], [buttons.autozoom, 'zoom', 'Auto zoom']]) {
       const all = state.auto?.[kind]; button.hidden = !all;
@@ -471,7 +480,6 @@ function wire(tile, id) {
 }
 
 if (!LAYOUT) {
-  buttons.auto.onclick = () => act('/api/director', { enabled: !state?.director.enabled });
   buttons.tracking.onclick = () => act('/api/auto', { kind: 'tracking', on: !state?.auto?.tracking.all });
   buttons.autozoom.onclick = () => act('/api/auto', { kind: 'zoom', on: !state?.auto?.zoom.all });
   buttons.whole.onclick = () => act('/api/auto', { kind: 'zoom', whole: true });

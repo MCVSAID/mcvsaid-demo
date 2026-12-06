@@ -217,6 +217,20 @@ body.has-sidebar > header h1 { margin-top:0; }
 .pill.ok { background:#1f4d36; color:#bfe8cf; } .pill.warn { background:#5a4716; color:#ffe2a6; } .pill.fail { background:#7a2a22; color:#ffd9d2; }
 .pill.air { background:#1d3a50; color:#fff; font-weight:600; } .pill.off { color:#8aa0b4; }
 .pill.people { background:#3d2f5c; color:#e6dcff; font-weight:600; }
+/* Whether the AI is choosing the shots (nav.js aiState), on every page: a link to the shot switch. It flashes while the AI
+   could be choosing during a show and is not; with reduced motion it is outlined instead. */
+a.pill.ai-state { text-decoration:none; } a.pill.ai-state::before { content:'◆ '; }
+.pill.ai { background:#1d5a3c; color:#d6f7e3; font-weight:700; box-shadow:0 0 0 1px #4fd18b inset; }
+.pill.nudge { background:#5a4716; color:#ffe2a6; font-weight:700; box-shadow:0 0 0 1px #ffd17a inset; animation:nudge 1.2s ease-in-out infinite; }
+@keyframes nudge { 50% { background:transparent; color:#ffd17a; } }
+@media (prefers-reduced-motion: reduce) { .pill.nudge { animation:none; outline:2px solid #ffd17a; outline-offset:1px; } }
+/* The shot switch (nav.js shotSwitch): By hand, Rules, AI, one lit. */
+.shot-switch { display:inline-flex; margin:6px 0; border:1px solid var(--edge); border-radius:8px; overflow:hidden; }
+.shot-switch button { margin:0; border:0; border-radius:0; border-right:1px solid var(--edge); min-width:92px; min-height:40px; }
+.shot-switch button:last-child { border-right:0; }
+.shot-switch button[aria-pressed=true] { background:#245574; color:#fff; font-weight:700; cursor:default; }
+.shot-switch button[data-shots=ai][aria-pressed=true] { background:#1d5a3c; box-shadow:0 0 0 2px #4fd18b inset; }
+.ai-nudge { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .pill.rec { background:#b3261e; color:#fff; font-weight:700; } .pill.rec::before { content:'● '; }
 #version { margin:2px 6px 6px; font-size:var(--text-xs); color:#7d93a8; }
 #who { margin:8px 6px 0; font-size:var(--text-sm); }

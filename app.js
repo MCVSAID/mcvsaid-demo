@@ -1329,7 +1329,7 @@ async function drawAll() {
       const said = concert.programme(director);
       const air = node('p', director.problem ? `Programme control is not working: ${director.problem}`
         : `${said.word}: ${director.pair ? `split screen, ${director.pair.map(named).join(' and ')}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : 'unknown'}${said.suffix}${director.since ? ` for ${clock(Math.max(0, nowSeconds - director.since))}` : ''}`
-          + (director.enabled ? (director.hold_until ? ` · your choice is held for ${Math.max(0, Math.round(director.hold_until - nowSeconds))} s more` : director.ai?.enabled ? ' · the model is watching and cuts when another camera rates clearly better' : director.next_cut_at ? ` · next cut in about ${Math.max(0, Math.round(director.next_cut_at - nowSeconds))} s` : director.usable.length < 2 ? ' · fewer than two usable cameras, so nothing to cut to' : '') : ''));
+          + (director.enabled ? (director.hold_until ? ` · your choice is held for ${Math.max(0, Math.round(director.hold_until - nowSeconds))} s more` : concert.shots(director) === 'ai' ? ' · the model is watching and cuts when another camera rates clearly better' : director.next_cut_at ? ` · next cut in about ${Math.max(0, Math.round(director.next_cut_at - nowSeconds))} s` : director.usable.length < 2 ? ' · fewer than two usable cameras, so nothing to cut to' : '') : ''));
       if (director.problem || said.blank) air.className = 'recording-warning';
       program.append(air);
       // The pictures: the programme, and each camera's own to press for a cut (showMonitor), above the line that says it.
@@ -1347,10 +1347,26 @@ async function drawAll() {
         }
         program.append(splitRow);
       }
-      const label = node('label', ''); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = director.enabled;
-      box.onchange = () => direct({ enabled: box.checked });
-      label.append(box, node('span', ' Choose shots automatically')); program.append(label);
-      program.append(node('small', `Only the model changes the shot: a camera stays on air for as long as it is rated best${director.max_stay_seconds ? `, up to ${director.max_stay_seconds} s` : ''}. It never shows a camera with no picture.`));
+      // The shot switch: by hand, the rules, or the AI (ai.shots), said the same way as the badge at the top of every page.
+      const shots = concert.shots(director), aiNow = concert.aiState(director);
+      const switchRow = node('div', ''); switchRow.className = 'shot-switch-row';
+      switchRow.append(node('strong', 'Shots chosen '), concert.shotSwitch(director, value => direct({ mode: value })));
+      if (aiNow) { const badge = node('span', aiNow.text); badge.className = `pill ai-state ${aiNow.kind}`; badge.title = aiNow.title; switchRow.append(' ', badge); }
+      program.append(switchRow);
+      const memory = director.model_keeper?.local && director.model_keeper.frees
+        ? director.model_keeper.state === 'stopped' ? ' The model is stopped and its graphics memory is free: switching to AI loads it again, which takes up to 90 s.'
+        : director.model_keeper.stops_in != null ? ` The model stops in about ${Math.max(1, Math.ceil(director.model_keeper.stops_in / 60))} min to free its graphics memory, unless the AI is switched on again.` : '' : '';
+      program.append(node('small', shots === 'ai' ? `Only the model changes the shot: a camera stays on air for as long as it is rated best${director.max_stay_seconds ? `, up to ${director.max_stay_seconds} s` : ''}. The rules keep a camera with no picture off air, and choose while the model is slow or loading.`
+        : shots === 'rules' ? `Cut automatically every ${director.min_shot_seconds}–${director.max_shot_seconds} s without the model: timed rotation, whoever is talking, and the safety rules. The model is not asked.${memory}`
+        : `The shot changes only when someone cuts: a picture above, Stage Shots, a remote key or a called-out shot. The model is not asked.${memory}`
+        + (director.ai_why_not && !aiOff ? ` The AI cannot choose yet: ${director.ai_why_not}.` : '')));
+      if (aiNow?.nudge) {
+        // The show is going out and the AI could be choosing it: asked once a show, until it is switched on or told not this show.
+        const nudge = node('p', `The AI could be choosing the shots now: ${director.nudge.join('; ')}.`); nudge.className = 'recording-warning ai-nudge';
+        const on = node('button', 'Switch to AI'); on.className = 'primary'; on.onclick = () => direct({ mode: 'ai' });
+        const quiet = node('button', 'Not this show'); quiet.title = 'Stop asking until the programme stops recording and streaming'; quiet.onclick = () => direct({ nudge: 'quiet' });
+        nudge.append(on, quiet); program.append(nudge);
+      }
       // Tracking and the zoom for every camera at once, switched live (autoswitch.py); each camera's own is on its card.
       if (auto) program.append(autoSwitches(auto, null, cameras));
       const fallback = node('label', 'Default shot, used when the model is not answering or the camera on air loses its picture ');
@@ -1375,7 +1391,7 @@ async function drawAll() {
         settings.append(box);
       }
       const aiFrom = settings.children.length;
-      const zoom = node('label', ''); const zoomBox = document.createElement('input'); zoomBox.type = 'checkbox'; zoomBox.checked = director.zoom; zoomBox.disabled = !director.ai?.enabled;
+      const zoom = node('label', ''); const zoomBox = document.createElement('input'); zoomBox.type = 'checkbox'; zoomBox.checked = director.zoom; zoomBox.disabled = aiOff || !!director.ai_why_not;      // set before the show: it works while the switch is at AI
       zoomBox.onchange = () => direct({ zoom: zoomBox.checked });
       zoom.append(zoomBox, node('span', ` Let the model zoom in on the performer${director.zoom && director.zoomed > 1 ? ` · on air at ${director.zoomed}×${director.on_air && director.lenses?.[director.on_air]?.lens?.startsWith('telephoto') ? ' through the telephoto' : ''}` : ''}`)); settings.append(zoom);
       // How far it may go: never fewer than this many rows of the camera's real picture, so the picture stays sharp.
@@ -1486,7 +1502,7 @@ async function drawAll() {
       const staySet = node('button', 'Set'); staySet.onclick = () => direct({ max_stay_seconds: Number(stay.value) });
       stayRow.append(stay, node('span', ' s '), staySet);
       settings.append(stayRow, node('small', director.max_stay_seconds ? ` Then it cuts to the best other camera with a picture, unless the shot on air is the only one the model rates worth showing.` : ' 0: it stays on a shot until the model rates another clearly better, however long that takes.'));
-      if (director.ai?.enabled && !director.cameras_told) { const untold = node('p', 'The model has not been told what any camera shows (Cameras page), so it rates them by your wishes alone and may find little worth cutting to.'); untold.className = 'recording-warning'; settings.append(untold); }
+      if (!aiOff && !director.ai_why_not && !director.cameras_told) { const untold = node('p', 'The model has not been told what any camera shows (Cameras page), so it rates them by your wishes alone and may find little worth cutting to.'); untold.className = 'recording-warning'; settings.append(untold); }
       const recording = director.recording;
       const record = node('button', recording ? 'Stop recording programme' : 'Record programme to file'); record.className = recording ? 'danger' : 'primary';
       record.onclick = async () => { if (!recording || await concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) direct({ record: !recording }); };
@@ -1516,7 +1532,7 @@ async function drawAll() {
       if (cut) program.append(node('small', `Last cut ${new Date(cut.at * 1000).toLocaleTimeString()}, ${cut.pair ? `split of ${cut.pair.map(named).join(' and ')}` : cut.camera_id ? named(cut.camera_id) : `scene “${cut.scene}”`}: ${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}.`));
       const held = (director.stays || [])[(director.stays || []).length - 1];
       if (held && (!cut || held.at > cut.at)) program.append(node('small', `Last look ${new Date(held.at * 1000).toLocaleTimeString()}: ${held.reason}.`));
-      if (director.ai?.enabled && director.looked) {
+      if (concert.shots(director) === 'ai' && director.looked) {
         // Look-ahead, camera by camera: whose pictures the model is seeing early, and for any that are not, since when and why.
         const phoneless = id => cameras.find(c => c.id === id)?.kind === 'network';       // a network camera is only ever seen through OBS
         const watch = (director.lookahead || []).filter(w => !phoneless(w.camera_id)), behind = watch.filter(w => !w.ahead), ahead = watch.length - behind.length;
@@ -1538,9 +1554,18 @@ async function drawAll() {
       // A vision model that advises on the next shot: any server that speaks the OpenAI chat format.
       const ai = director.ai;
       if (ai && !aiOff) {
-        const advise = node('label', ''); const use = document.createElement('input'); use.type = 'checkbox'; use.checked = ai.enabled; use.disabled = !ai.configured;
-        use.onchange = () => direct({ ai: { enabled: use.checked } });
-        advise.append(use, node('span', ai.configured ? ` Let the model ${ai.model} choose the shots (the rules still keep dead cameras off air, and take over if it is slow)` : ' Let a vision model choose the shots (give its server and model name below first)')); settings.append(advise);
+        // Whether it chooses is the shot switch on the Show page (By hand, Rules, AI): one place, said on every page.
+        const where = concert.shots(director) === 'ai' ? `The model ${ai.model} is choosing the shots: the shot switch on the Show page is at AI. The rules still keep dead cameras off air, and take over while it is slow.`
+          : ai.configured ? `The model ${ai.model} chooses the shots when the shot switch on the Show page is at AI. It is at ${concert.shots(director) === 'rules' ? 'Rules' : 'By hand'} now.` : 'Give the model server address and model name below; then the shot switch on the Show page can be put at AI.';
+        settings.append(node('p', where));
+        const keeper = director.model_keeper;
+        if (keeper?.local) {
+          // The model on this computer: stopped while the AI is off, to free its graphics memory (modelkeep.py).
+          const free = node('label', ''); const freeBox = document.createElement('input'); freeBox.type = 'checkbox'; freeBox.checked = keeper.frees;
+          freeBox.onchange = () => direct({ free_memory: freeBox.checked });
+          free.append(freeBox, node('span', ` Free the graphics memory while the AI is off: the model stops 5 min after the switch leaves AI, and loads again (up to 90 s) when it is put back or something else asks it${keeper.state === 'stopped' ? ' · stopped now' : keeper.state === 'starting' ? ' · loading now' : keeper.state === 'ready' ? ' · loaded now' : ''}`));
+          settings.append(free);
+        }
         const field = (text, value, width, type = 'text') => { const input = document.createElement('input'); input.type = type; input.value = value; input.size = width; input.spellcheck = false; input.autocomplete = 'off'; const row = node('label', text + ' '); row.append(input); settings.append(row); return input; };
         const url = field('Model server address (chat completions)', ai.url, 52), model = field('Model name', ai.model, 28), key = field(`API key (${ai.key_set ? 'one is saved; leave empty to keep it' : 'if the server needs one'})`, '', 28, 'password');
         key.autocomplete = 'new-password';

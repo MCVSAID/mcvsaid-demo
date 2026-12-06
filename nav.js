@@ -419,6 +419,46 @@ window.concert = {
     return { word: out ? 'On air' : 'Programme', blank, suffix: blank ? ' (no picture)' : '', kind: blank ? 'warn' : out ? 'air' : 'off' };
   },
 
+  /** How the shots are chosen, as the shot switch says it: 'hand', 'rules' or 'ai' (ai.shots; worked out for an older manager). */
+  shots(director) { return director.shots || (director.enabled ? (director.ai?.enabled ? 'ai' : 'rules') : 'hand'); },
+
+  /** Whether the AI is choosing the shots, in a few words for the badge at the top of every page: {text, kind, title,
+   * nudge}, or null at No AI. 'nudge' while the AI could be choosing during a show and is not (director.nudge): the badge
+   * flashes until the switch is put at AI or "Not this show" is pressed. */
+  aiState(director) {
+    if (!director || !director.ai_tier || director.ai_tier === 'none') return null;
+    const shots = this.shots(director), keeper = director.model_keeper, last = director.ai?.last, now = Date.now() / 1000;
+    if (shots === 'ai') {
+      if (keeper?.state === 'starting') return { text: 'AI starting…', kind: 'warn', title: 'Loading the model into the graphics memory (up to 90 s). The rules choose the shots meanwhile.' };
+      if (last && !last.ok && now - last.at < 30) return { text: 'AI not answering', kind: 'fail', title: `The model’s last answer failed: ${last.detail}. The rules choose the shots meanwhile.` };
+      return { text: 'AI choosing', kind: 'ai', title: `The model${director.ai?.model ? ` ${director.ai.model}` : ''} rates every camera and cuts${last?.ok ? `; its last answer took ${last.ms} ms` : ''}.` };
+    }
+    const word = shots === 'rules' ? 'AI off · rules' : 'AI off · by hand';
+    const about = shots === 'rules' ? 'Shots are chosen automatically without the model: timed rotation, whoever is talking, and the safety rules.' : 'Nothing is chosen automatically: the shot changes only when someone cuts.';
+    const memory = keeper?.state === 'stopped' ? ' The model is stopped, so its graphics memory is free: switching to AI loads it again (up to 90 s).'
+      : keeper?.stops_in != null ? ` The model stays loaded about ${Math.max(1, Math.ceil(keeper.stops_in / 60))} min more, then stops to free its graphics memory.` : '';
+    const cannot = director.ai_why_not ? ` The AI cannot choose yet: ${director.ai_why_not}.` : '';
+    if ((director.nudge || []).length && !director.nudge_quiet) return { text: `${word} · turn on?`, kind: 'nudge', nudge: true, title: `The AI could be choosing the shots now: ${director.nudge.join('; ')}. Put the shot switch at AI on the Show page, or press “Not this show” there.` };
+    return { text: word, kind: 'off', title: about + memory + cannot };
+  },
+
+  /** The shot switch: By hand, Rules, AI. `choose(value)` is called with the one pressed. On the Show page and Stage Shots. */
+  shotSwitch(director, choose) {
+    const box = document.createElement('div'); box.className = 'shot-switch'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'How the shots are chosen');
+    const shots = this.shots(director);
+    const choices = [['hand', 'By hand', 'Nothing automatic: the shot changes only when someone cuts'], ['rules', 'Rules', 'Automatic without the model: timed rotation, whoever is talking, the safety rules'],
+                     ['ai', 'AI', 'The model rates every camera and cuts, follows your wishes and zooms in on the performer']];
+    for (const [value, word, about] of choices) {
+      if (value === 'ai' && (!director.ai_tier || director.ai_tier === 'none')) continue;      // No AI: there is no model to choose
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = word; button.dataset.shots = value;
+      const on = shots === value; button.setAttribute('aria-pressed', String(on)); button.title = about;
+      if (value === 'ai' && !on && director.ai_why_not) { button.disabled = true; button.title = `Not available: ${director.ai_why_not}`; }
+      if (!on) button.onclick = () => choose(value);
+      box.append(button);
+    }
+    return box;
+  },
+
   /** The show in one line along the top of the page, and a count or a dot beside the pages
    * where something wants a look. */
   show() {
@@ -438,6 +478,13 @@ window.concert = {
       data.people_recognition && item('Performer recognition: ON', 'people', 'Consenting performers are being recognised for the show. Nobody else is identified.'),
       director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting ? 'warn' : 'rec', 'OBS is streaming out'),
     ].filter(Boolean);
+    // Whether the AI is choosing the shots, on every page: a link to the shot switch on the Show page.
+    const ai = this.aiState(director);
+    if (ai) {
+      const badge = document.createElement('a'); badge.className = `pill ai-state ${ai.kind}`; badge.textContent = ai.text; badge.title = ai.title;
+      badge.href = `${this.at('/')}#program`; badge.setAttribute('aria-label', `${ai.text}. ${ai.title}`);
+      pills.splice(state ? 1 : 0, 0, badge);
+    }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
     live.replaceChildren(...[kind, ...pills].filter(Boolean));

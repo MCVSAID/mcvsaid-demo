@@ -93,6 +93,14 @@
     if (d.recording) d.recording.seconds = Math.round(t - S.recStart);
     if (d.streaming) d.streaming.seconds = Math.round(t - S.streamStart);
     d.next_cut_at = d.enabled ? S.nextCut : null;
+    // The shot switch (ai.shots): by hand, the rules, or the AI, which the demo's drawn model "chooses" as the rules do.
+    const aiOn = S.aiChoosing ?? (d.shots ? d.shots === 'ai' : !!d.ai?.enabled);
+    d.shots = !d.enabled ? 'hand' : aiOn && !d.ai_why_not ? 'ai' : 'rules';
+    if (d.ai) d.ai.enabled = aiOn && !d.ai_why_not;
+    // While the programme goes out and the AI could be choosing but is not, the badge on every page flashes (Director.nudge).
+    const goingOut = [d.recording && 'OBS is recording', d.streaming && 'OBS is streaming'].filter(Boolean);
+    if (!goingOut.length) d.nudge_quiet = false;
+    d.nudge = goingOut.length && d.shots !== 'ai' && d.ai_tier && d.ai_tier !== 'none' && !d.ai_why_not && d.usable.length > 1 ? goingOut : [];
     if (S.answers['/api/recipe']) { recipeStart(); d.recipe = cooking() ? progress() : null; }
     monitor();
   }
@@ -2613,6 +2621,13 @@
     const d = director(), t = now();
     if ('take' in body) { cutTo(body.take, true); d.hold_until = d.enabled ? t + 10 : null; }
     if ('enabled' in body) { d.enabled = !!body.enabled; S.nextCut = t + 6; }
+    if ('mode' in body) {
+      // The shot switch: by hand, the rules, or the AI (routes/director.py choose_shots).
+      if (!['hand', 'rules', 'ai'].includes(body.mode)) return answer({ detail: 'mode must be "hand", "rules" or "ai"' }, 400);
+      if (body.mode === 'ai' && d.ai_why_not) return answer({ detail: `The AI cannot choose the shots yet: ${d.ai_why_not}` }, 409);
+      d.enabled = body.mode !== 'hand'; if (body.mode !== 'hand') S.aiChoosing = body.mode === 'ai'; S.nextCut = t + 6;
+    }
+    if (body.nudge === 'quiet') d.nudge_quiet = true;       // "Not this show"
     if (body.camera_focus && typeof body.camera_focus === 'object') focusPost(body.camera_focus);
     if (typeof body.audio_cues_from_desk === 'boolean') { S.deskCuesOff = !body.audio_cues_from_desk; directorSound(); }
     if (Array.isArray(body.favoured_splits)) d.favoured_splits = body.favoured_splits.filter(p => Array.isArray(p) && p.length === 2).map(p => [...p].sort());
@@ -2623,7 +2638,7 @@
     if ('stream' in body) {
       if (body.stream) { S.streamStart = t; d.streaming = { seconds: 0, reconnecting: false }; } else d.streaming = null;
     }
-    for (const [k, v] of Object.entries(body)) if (!['take', 'enabled', 'record', 'stream'].includes(k) && k in d && typeof v !== 'object') d[k] = v;
+    for (const [k, v] of Object.entries(body)) if (!['take', 'enabled', 'mode', 'nudge', 'record', 'stream'].includes(k) && k in d && typeof v !== 'object') d[k] = v;
     tick(); save(); return answer(d);
   }
   function kindPost(body) {
@@ -2638,7 +2653,7 @@
     const room = S.rooms[body.mode] || (recorded.room?.set?.layout ? recorded.room : { ...(S.plainRoom || recorded.room), ...geometry(recorded.room), set: recorded.room?.set });
     S.answers['/api/stage'] = { ...recorded, layout: S.answers['/api/stage'].layout, widths: S.answers['/api/stage'].widths, room };
     const fresh = copy(kind['/api/cameras']);
-    for (const k of ['on_air', 'pair', 'scene', 'since', 'enabled', 'recording', 'streaming', 'hold_until', 'cuts']) fresh.director[k] = live[k];
+    for (const k of ['on_air', 'pair', 'scene', 'since', 'enabled', 'shots', 'nudge_quiet', 'recording', 'streaming', 'hold_until', 'cuts']) fresh.director[k] = live[k];
     fresh.cameras.forEach(c => { const was = liveCams.find(x => x.id === c.id); if (was) c.telemetry = was.telemetry; });
     fresh.cameras.forEach(c => { const kept = S.targets?.[body.mode]?.[c.id]; if (c.gimbal?.targets && kept) c.gimbal.targets = copy(kept); });
     fresh.power = cams().power;
