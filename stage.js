@@ -11,16 +11,18 @@
 // small mark on each button's edge shows where its camera stands and which way it points: from the room map (room.js)
 // where the camera is on it, unless a mark is set by hand on Stage layout.
 const LAYOUT = document.querySelector('#shots').dataset.page === 'layout', arranging = LAYOUT;
-let csrf = '', state = null, splitting = false, picked = null, dragging = null, selected = null, shown = '', justMoved = false;
+let csrf = '', state = null, splitting = false, picked = [], dragging = null, selected = null, shown = '', justMoved = false;
 const places = {}, sizes = {}, talls = {}, marks = {}, tiles = new Map();
 const stage = document.querySelector('#stage'), result = document.querySelector('#result'), hint = document.querySelector('#hint'), now = document.querySelector('#now');
 const zones = { single: document.querySelector('#performers'), wide: document.querySelector('#wides'), crowd: document.querySelector('#crowds') };
-const buttons = { auto: document.querySelector('#auto'), split: document.querySelector('#split'),
+const MOST_SPLIT = 9;           // the most cameras one split screen shows (scenes.py MOST_SPLIT): three rows of three
+const buttons = { auto: document.querySelector('#auto'), split: document.querySelector('#split'), splitgo: document.querySelector('#splitgo'),
   tracking: document.querySelector('#tracking'), autozoom: document.querySelector('#autozoom'), whole: document.querySelector('#wholepicture') };
 // Each camera's colour, by its slot: its wedge here and on the room map, and its outline when placing from the wide shot.
 const COLOURS = ['#4cc9f0', '#f4a261', '#90be6d', '#f78fb3', '#b5a1ff', '#ffd166', '#2ec4b6', '#ff7b72'];
 const cameraColour = camera => COLOURS[(camera.slot - 1 + COLOURS.length) % COLOURS.length];
 const FRONT = 0.625;            // the middle of a button's lower edge, a quarter round its edge for each side from the top left
+const listed = names => names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 function node(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
 async function api(path, body) { const { response: r, data: d, unreachable } = await window.concert.fetchJson(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: body === undefined ? undefined : JSON.stringify(body) }); if (r.status === 401 && csrf) location.reload(); if (!r.ok) { const failure = Error(d.detail || `HTTP ${r.status}`); failure.unreachable = unreachable; throw failure; } return d; }
 async function act(path, body) { try { const answer = await api(path, body); result.textContent = ''; return answer; } catch (error) { concert.fail(error); return null; } finally { refresh(); } }
@@ -119,8 +121,8 @@ function draw() {
     const seconds = Date.now() / 1000, held = director.hold_until && director.hold_until > seconds ? Math.ceil(director.hold_until - seconds) : 0;
     const soloName = solo && ((director.instruments || []).find(i => i[0] === solo.instrument)?.[1] || solo.instrument);
     const said = window.concert ? window.concert.programme(director) : { word: 'On air', suffix: '', blank: false };
-    const nowText = `${said.word}: ${pair.length ? pair.map(named).join(' and ') + ' (split screen)' : director.on_air ? named(director.on_air) : director.scene || 'nothing known'}${said.suffix}`
-      + (planned.length ? ` · next: ${planned.map(named).join(' and ')}` : '')
+    const nowText = `${said.word}: ${pair.length ? listed(pair.map(named)) + ' (split screen)' : director.on_air ? named(director.on_air) : director.scene || 'nothing known'}${said.suffix}`
+      + (planned.length ? ` · next: ${listed(planned.map(named))}` : '')
       + (director.enabled ? held ? ' · automatic resumes shortly' : window.concert?.shots(director) === 'ai' ? ' · the AI is choosing' : ' · choosing by the rules, without the AI' : ' · by hand: the AI is off')
       + (soloName ? ` · solo heard: ${soloName}` : '') + (director.problem ? ` · ${director.problem}` : '')
       + (state.people_recognition ? ' · Performer recognition: ON' : '');
@@ -144,12 +146,14 @@ function draw() {
     }
     buttons.whole.hidden = !state.auto;
     buttons.split.setAttribute('aria-pressed', String(splitting));
-    buttons.split.disabled = !Object.keys(director.splits || {}).length;
+    buttons.split.disabled = cameras.length < 2;
+    buttons.splitgo.hidden = !(splitting && picked.length >= 2); buttons.splitgo.textContent = `Show split of ${picked.length}`;
     unset();
   }
   stage.classList.toggle('arranging', arranging);
   hint.textContent = arranging ? 'Drag a button to where its camera’s subject stands; drag a corner to resize it; drag the small camera mark round its edge to where the camera really is. Press one to set it exactly. Saved as you let go.'
-    : splitting ? (picked ? 'Now press the second camera for the split screen.' : 'Press the two cameras to show side by side; the first goes on the left.')
+    : splitting ? (!picked.length ? 'Press the cameras to show together, in order: the first goes on the left (of four or more, the top left).'
+      : picked.length === 1 ? 'Now press the next camera.' : `${picked.length} picked, laid out in that order. Press Show split, or more cameras (up to ${MOST_SPLIT}); press one again to take it out.`)
     : 'Press a camera to put it on air.';
   zones.crowd.querySelector('.label').textContent = capital(words().audience || 'audience'); zones.crowd.setAttribute('aria-label', capital(words().audience || 'audience'));
   offer();
@@ -173,9 +177,10 @@ function draw() {
     tile.dataset.kind = kind;
     const live = usable.has(camera.id), kept = live ? null : director.kept_out?.[camera.id], on = camera.id === director.onAir || camera.id === director.on_air || pair.includes(camera.id), next = !on && planned.includes(camera.id);
     tile.children[0].textContent = shows(camera); tile.children[1].textContent = camera.name;
-    tile.children[2].textContent = on ? 'ON AIR' : next ? 'NEXT' : picked === camera.id ? 'PICKED · LEFT' : !camera.online ? 'OFFLINE' : kept ? kept.label.toUpperCase() : !live ? 'NO PICTURE'
+    // While picking a split, a camera's place in it comes first: one on air may be picked too.
+    tile.children[2].textContent = picked.includes(camera.id) ? `PICKED · ${picked.indexOf(camera.id) + 1}` : on ? 'ON AIR' : next ? 'NEXT' : !camera.online ? 'OFFLINE' : kept ? kept.label.toUpperCase() : !live ? 'NO PICTURE'
       : solo && (director.camera_focus?.[camera.id] || []).includes(solo.instrument) ? 'SOLO' : '';
-    tile.classList.toggle('on-air', on); tile.classList.toggle('next', next); tile.classList.toggle('dead', !live && !on); tile.classList.toggle('picked', picked === camera.id);
+    tile.classList.toggle('on-air', on); tile.classList.toggle('next', next); tile.classList.toggle('dead', !live && !on); tile.classList.toggle('picked', picked.includes(camera.id));
     tile.classList.toggle('selected', arranging && selected === camera.id);
     tile.setAttribute('aria-label', `${shows(camera)}, ${camera.name}${on ? ', on air' : next ? ', next' : kept ? `, ${kept.label.toLowerCase()}` : !live ? ', no picture' : ''}; ${markWords(camera)}`);
     if (kind !== 'single') tile.style.order = String(along.get(camera.id));
@@ -470,19 +475,24 @@ function wire(tile, id) {
       return;
     }
     if (!splitting) { act('/api/director', { take: id }); return; }
-    if (!picked) { picked = id; draw(); return; }
-    if (picked === id) { picked = null; draw(); return; }
-    // The split scene holding these two, left one first if there is one that way round.
-    const splits = Object.entries(state.director.splits || {}), first = picked; picked = null; splitting = false;
-    const scene = (splits.find(([, members]) => members[0] === first && members[1] === id) || splits.find(([, members]) => members.includes(first) && members.includes(id)) || [])[0];
-    if (scene) act('/api/director', { take: scene }); else { result.textContent = 'OBS has no split-screen scene for those two cameras.'; draw(); }
+    // Picked in the order they are laid out; a second press takes one out. The most a split shows goes on air at once.
+    picked = picked.includes(id) ? picked.filter(p => p !== id) : [...picked, id];
+    if (picked.length >= MOST_SPLIT) showSplit(); else draw();
   });
+}
+
+// The cameras picked, on air together: the split scene of them in that order, made in OBS if it has none (two the
+// other way round are shown as OBS has them).
+function showSplit() {
+  const members = picked; picked = []; splitting = false;
+  if (members.length >= 2) act('/api/director', { split: members }); else draw();
 }
 
 if (!LAYOUT) {
   buttons.tracking.onclick = () => act('/api/auto', { kind: 'tracking', on: !state?.auto?.tracking.all });
   buttons.autozoom.onclick = () => act('/api/auto', { kind: 'zoom', on: !state?.auto?.zoom.all });
   buttons.whole.onclick = () => act('/api/auto', { kind: 'zoom', whole: true });
-  buttons.split.onclick = () => { splitting = !splitting; picked = null; draw(); };
+  buttons.split.onclick = () => { splitting = !splitting; picked = []; draw(); };
+  buttons.splitgo.onclick = showSplit;
 }
 window.addEventListener('resize', () => { if (state) draw(); });

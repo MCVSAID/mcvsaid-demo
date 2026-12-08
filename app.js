@@ -804,6 +804,10 @@ let readyOpen = false;
 let relayAdvancedOpen = false;     // the camera relay's Troubleshooting fold, kept open across refreshes
 // Making in OBS what the cameras need: a listening source for each, its scene and its split screens.
 let scenesSaid = '';
+let splitPick = [];                       // the cameras pressed for a split of your own (Show page), in their order on screen
+const MOST_SPLIT = 9;                     // the most cameras one split screen shows (scenes.py MOST_SPLIT)
+// Names as a list: "A and B", "A, B and C".
+const listed = names => names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 async function refreshScenes(button) {
   button.disabled = true; scenesSaid = 'Looking at OBS…'; refresh();
   try {
@@ -1228,7 +1232,7 @@ function showMonitor(cameras, director, said, named, direct) {
     m.box.append(big, m.strip);
     m.soon = true;
   }
-  const what = director.pair ? `split screen, ${director.pair.map(named).join(' and ')}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : '';
+  const what = director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : '';
   m.tag.textContent = what ? `${said.word}: ${what}${said.suffix}` : ''; m.tag.hidden = !what || !!director.problem; m.tag.className = said.kind;
   m.programme.alt = what ? `What OBS is showing: ${what}` : 'What OBS is showing';
   const members = director.pair || (director.on_air ? [director.on_air] : []);
@@ -1331,7 +1335,7 @@ async function drawAll() {
       program.append(node('h2', 'Programme'));
       const said = concert.programme(director);
       const air = node('p', director.problem ? `Programme control is not working: ${director.problem}`
-        : `${said.word}: ${director.pair ? `split screen, ${director.pair.map(named).join(' and ')}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : 'unknown'}${said.suffix}${director.since ? ` for ${clock(Math.max(0, nowSeconds - director.since))}` : ''}`
+        : `${said.word}: ${director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : 'unknown'}${said.suffix}${director.since ? ` for ${clock(Math.max(0, nowSeconds - director.since))}` : ''}`
           + (director.enabled ? (director.hold_until ? ` · your choice is held for ${Math.max(0, Math.round(director.hold_until - nowSeconds))} s more` : concert.shots(director) === 'ai' ? ' · the model is watching and cuts when another camera rates clearly better' : director.next_cut_at ? ` · next cut in about ${Math.max(0, Math.round(director.next_cut_at - nowSeconds))} s` : director.usable.length < 2 ? ' · fewer than two usable cameras, so nothing to cut to' : '') : ''));
       if (director.problem || said.blank) air.className = 'recording-warning';
       program.append(air);
@@ -1345,10 +1349,34 @@ async function drawAll() {
           const live = director.scene === scene;
           const button = node('button', members.map(named).join(' + ')); button.disabled = !usable && !live;
           button.setAttribute('aria-pressed', String(live)); if (live) { button.className = 'on-air-now'; button.setAttribute('aria-disabled', 'true'); }
-          button.title = live ? 'On air now' : usable ? `Show ${members.map(named).join(' and ')} side by side` : 'One of these cameras is not usable right now';
+          button.title = live ? 'On air now' : usable ? `Show ${listed(members.map(named))} side by side` : 'One of these cameras is not usable right now';
           button.onclick = live ? null : () => direct({ take: scene }); splitRow.append(button);
         }
         program.append(splitRow);
+      }
+      // A split of your own, of two to nine cameras: pressed in their order on screen (left to right, then down), and
+      // made in OBS the first time it is shown (scenes.py make_split).
+      const pickable = cameras.filter(c => director.usable.includes(c.id));
+      splitPick = splitPick.filter(id => pickable.some(c => c.id === id));
+      if (pickable.length >= 2) {
+        const buildRow = node('p', 'Build a split: '); buildRow.className = 'split-build';
+        for (const camera of pickable) {
+          const at = splitPick.indexOf(camera.id), button = node('button', at >= 0 ? `${at + 1}. ${camera.name}` : camera.name);
+          button.setAttribute('aria-pressed', String(at >= 0));
+          button.disabled = at < 0 && splitPick.length >= MOST_SPLIT;
+          button.title = at >= 0 ? 'Picked: press again to take it out' : 'Add to the split, after those already picked';
+          button.onclick = () => { splitPick = at >= 0 ? splitPick.filter(id => id !== camera.id) : [...splitPick, camera.id]; refresh(); };
+          buildRow.append(button);
+        }
+        if (splitPick.length) {
+          const show = node('button', `Show split of ${splitPick.length}`); show.disabled = splitPick.length < 2;
+          show.title = splitPick.length < 2 ? 'Pick at least two cameras' : `Put ${listed(splitPick.map(named))} on air together, in that order`;
+          show.onclick = () => { const members = splitPick; splitPick = []; direct({ split: members }); };
+          const clear = node('button', 'Clear'); clear.onclick = () => { splitPick = []; refresh(); };
+          buildRow.append(' ', show, ' ', clear);
+        }
+        buildRow.append(node('small', splitPick.length ? ' Laid out in the order picked: 2 side by side, 3 in columns, 4 as two over two, then rows of three.' : ` Press up to ${MOST_SPLIT} cameras in order, then Show.`));
+        program.append(buildRow);
       }
       // The shot switch: by hand, the rules, or the AI (ai.shots), said the same way as the badge at the top of every page.
       const shots = concert.shots(director), aiNow = concert.aiState(director);
@@ -1380,7 +1408,7 @@ async function drawAll() {
       if (director.default_shot && !(director.scenes || []).includes(director.default_shot)) { const gone = node('p', `The default shot “${director.default_shot}” is not a scene in OBS any more, so there is no fallback.`); gone.className = 'recording-warning'; settings.append(gone); }
       // Favoured split screens: taken by the director whenever both cameras are worth showing (director.py favoured_pair).
       const pairs = [], seenPairs = new Set();
-      for (const members of Object.values(director.splits || {})) { const key = [...members].sort().join('|'); if (!seenPairs.has(key)) { seenPairs.add(key); pairs.push([...members]); } }
+      for (const members of Object.values(director.splits || {})) { if (members.length !== 2) continue; const key = [...members].sort().join('|'); if (!seenPairs.has(key)) { seenPairs.add(key); pairs.push([...members]); } }
       const favoured = new Set((director.favoured_splits || []).map(pair => [...pair].sort().join('|')));
       if (pairs.length) {
         const box = document.createElement('fieldset'); box.className = 'favoured-splits';
@@ -1532,7 +1560,7 @@ async function drawAll() {
       // Each camera's own file of a recording, and the edit of them, are with the recordings.
       if (last) { const more = node('small', ' '); const link = document.createElement('a'); link.href = '/recordings'; link.textContent = `Programme recordings${last.camera_files ? ', with each camera’s own file and the edit (EDL)' : ''} →`; more.append(link); program.append(more); }
       const cut = director.cuts[director.cuts.length - 1];
-      if (cut) program.append(node('small', `Last cut ${new Date(cut.at * 1000).toLocaleTimeString()}, ${cut.pair ? `split of ${cut.pair.map(named).join(' and ')}` : cut.camera_id ? named(cut.camera_id) : `scene “${cut.scene}”`}: ${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}.`));
+      if (cut) program.append(node('small', `Last cut ${new Date(cut.at * 1000).toLocaleTimeString()}, ${cut.pair ? `split of ${listed(cut.pair.map(named))}` : cut.camera_id ? named(cut.camera_id) : `scene “${cut.scene}”`}: ${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}.`));
       const held = (director.stays || [])[(director.stays || []).length - 1];
       if (held && (!cut || held.at > cut.at)) program.append(node('small', `Last look ${new Date(held.at * 1000).toLocaleTimeString()}: ${held.reason}.`));
       if (concert.shots(director) === 'ai' && director.looked) {
@@ -2413,7 +2441,7 @@ async function drawAll() {
         const latencies = [['Busy Wi-Fi: 2000 ms', 2000], ['Wi-Fi: 1000 ms', 1000], ['Quiet Wi-Fi: 500 ms', 500], ['Stable: 200 ms', 200], ['Balanced: 120 ms', 120], ['Low Latency: 80 ms', 80]]
           .filter(([, ms]) => ms <= 200 || (t.capabilities?.srt_latencies || []).includes(ms));
         for (const [label, ms] of latencies) {
-          const option = node('option', label); option.value = ms; option.selected = ms === (t.capture?.srtLatencyMs ?? 80); latency.append(option);
+          const option = node('option', label); option.value = ms; option.selected = ms === (t.capture?.srtLatencyMs ?? t.srt_latency_ms ?? 80); latency.append(option);
         }
         latency.disabled = !camera.online || busy.has(camera.id) || capturing || (t.armed !== false && !t.capabilities?.idle_settings);
         latency.onchange = () => send(camera, 'settings.update', { latency_ms: Number(latency.value) }, 'Change latency');

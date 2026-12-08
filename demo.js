@@ -51,6 +51,15 @@
     if (!byHand) chatCut(d.pair ? d.pair.map(named).join(' + ') : named(target));
     explainCut(d.pair ? d.pair.map(named).join(' + ') : named(target), byHand);
   }
+  // A split of two to nine cameras (director.py take_split): the scene of them in that order, made when there is none.
+  function takeSplit(members) {
+    const d = director(), splits = Object.entries(d.splits || {});
+    let scene = (splits.find(([, m]) => m.length === members.length && m.every((x, i) => x === members[i]))
+      || (members.length === 2 ? splits.find(([, m]) => m.length === 2 && members.every(x => m.includes(x))) : null) || [])[0];
+    if (!scene) { scene = `Split ${members.map(named).join(' + ')}`; d.splits = { ...(d.splits || {}), [scene]: [...members] }; }
+    cutTo(scene, true); d.hold_until = d.enabled ? now() + 10 : null;
+    return scene;
+  }
   // Explain the director (explain.py): in the demo, each cut becomes a caption, as the manager makes them.
   function explainState() {
     const recorded = S.answers['/api/explain'] || { on: false, seconds: 7, spotlight_seconds: 45, position: 'top-left', recent: [] };
@@ -128,7 +137,8 @@
     return found.find(([word]) => has(text, word)) || null;
   }
   function chatActive() { const c = chat(); c.wishes = c.wishes.filter(w => w.until > now() || (said('director', `Wish expired: “${w.text}”`, { system: true }), false)); return c.wishes.sort((a, b) => b.at - a.at); }
-  // The split command (chatsplit.py): "split Keys and Drum Cam" puts the two on air side by side, and is no wish.
+  // The split command (chatsplit.py): "split Keys and Drum Cam" puts the two on air side by side ("split keys, drums and
+  // bass" those three, up to nine), and is no wish.
   function chatCamera(words) {
     const topic = chatTopic(words.trim()); if (!topic) return [];
     if (topic[1].startsWith('camera:')) return [topic[1].slice(7)];
@@ -139,28 +149,35 @@
     const tail = text.match(/^(?:show\s+|put\s+|give me\s+)?(.+?)[\s,]+(?:side[ -]by[ -]side|(?:in|as|on)\s+(?:a\s+)?split(?:[ -]?screen)?|split(?:[ -]?screen)?)[\s.!]*$/i);
     if (!lead && !tail) return null;
     const rest = (lead || tail)[1], names = cams().cameras.map(c => c.name);
+    const joins = [...rest.matchAll(/\s*,\s*(?:and|with|plus)\s+|\s+(?:and|with|beside|next to|plus|alongside|vs|versus)\s+|\s*[,+&/|]\s*/gi)];
     let problem = null, unknown = null;
-    for (const join of rest.matchAll(/\s+(?:and|with|beside|next to|plus|alongside|vs|versus)\s+|\s*[,+&/|]\s*/gi)) {
-      const sides = [rest.slice(0, join.index), rest.slice(join.index + join[0].length)], found = sides.map(chatCamera);
-      if (found.every(hit => hit.length === 1)) {
-        if (found[0][0] !== found[1][0]) {
-          const pair = [found[0][0], found[1][0]], splits = Object.entries(director().splits || {});
-          const scene = (splits.find(([, m]) => m[0] === pair[0] && m[1] === pair[1]) || splits.find(([, m]) => m.includes(pair[0]) && m.includes(pair[1])) || [])[0];
-          if (!scene) return `OBS has no split-screen scene for ${named(pair[0])} and ${named(pair[1])}: press Refresh OBS scenes on the Show page to make it.`;
-          cutTo(scene, true); const d = director(); d.hold_until = d.enabled ? now() + 10 : null;
-          return `Split screen: ${named(d.pair[0])} on the left, ${named(d.pair[1])} on the right.`;
-        }
-        problem = problem || `A split needs two different cameras: both of those are ${named(found[0][0])}.`;
+    // Every way of dividing the words is tried, the most cameras first: a camera may be named "Bass and Drums".
+    const read = (start, taken) => {
+      const ends = [...joins.filter(j => j.index > start).map(j => [j.index, j.index + j[0].length]), [rest.length, null]];
+      for (const [end, after] of ends) {
+        const side = rest.slice(start, end).trim(), hit = chatCamera(rest.slice(start, end));
+        if (hit.length > 1) problem = problem || `“${side}” is said for more than one camera (${hit.map(named).join(', ')}): name one of them.`;
+        if (side && !hit.length) unknown = unknown || side;
+        if (hit.length !== 1) continue;
+        if (taken.includes(hit[0])) { problem = problem || (taken.length === 1 ? `A split needs two different cameras: both of those are ${named(hit[0])}.` : `A split needs different cameras: ${named(hit[0])} is named twice.`); continue; }
+        if (after === null) { if (taken.length) return [hit[0]]; continue; }
+        if (taken.length + 1 >= 9) { problem = problem || 'A split shows 9 cameras at most.'; continue; }
+        const more = read(after, [...taken, hit[0]]);
+        if (more) return [hit[0], ...more];
       }
-      sides.forEach((side, n) => {
-        if (found[n].length > 1) problem = problem || `“${side.trim()}” is said for more than one camera (${found[n].map(named).join(', ')}): name one of them.`;
-        if (side.trim() && !found[n].length) unknown = unknown || side.trim();
-      });
+      return null;
+    };
+    const found = joins.length ? read(0, []) : null;
+    if (found) {
+      const d = director(); takeSplit(found);
+      const shown = d.pair || found;
+      return shown.length === 2 ? `Split screen: ${named(shown[0])} on the left, ${named(shown[1])} on the right.`
+        : `Split screen of ${shown.length}, ${shown.length === 3 ? 'left to right' : 'left to right, then down'}: ${shown.slice(0, -1).map(named).join(', ')} and ${named(shown[shown.length - 1])}.`;
     }
     if (!lead || /\b(?:less|fewer|more|often|longer|shorter|never|don'?t|do not|stop|no more|too (?:much|many|long|often))\b/i.test(text)) return null;
     if (problem) return problem;
     if (names.length < 2) return 'A split needs two cameras.';
-    return unknown ? `No camera answers to “${unknown}”. The cameras: ${names.join(', ')}.` : `Name the two cameras, the left one first: “split ${names[0]} and ${names[1]}”.`;
+    return unknown ? `No camera answers to “${unknown}”. The cameras: ${names.join(', ')}.` : `Name two or more cameras, the left one first: “split ${names[0]} and ${names[1]}”.`;
   }
   function chatSay(text) {
     if (chat().ai_tier === 'none') return answer({ detail: 'Wishes need AI assistance (Standard or Plus): at No AI there is no model to tell.' }, 409);
@@ -2712,7 +2729,7 @@
     }
     else if (what === 'settings.update' && 'latency_ms' in (body.parameters || {})) {
       // The SRT latency the phone asks for: kept, as the phone keeps it; in the demo nothing is sent over Wi-Fi.
-      capture.srtLatencyMs = Number(body.parameters.latency_ms);
+      capture.srtLatencyMs = t.srt_latency_ms = Number(body.parameters.latency_ms);
     }
     else if (what.startsWith('gimbal.')) {
       // As the simulated phone does: it says it is turning while an arrow is held, and keeps which way its axes go.
@@ -2749,6 +2766,12 @@
   function directorPost(body) {
     const d = director(), t = now();
     if ('take' in body) { cutTo(body.take, true); d.hold_until = d.enabled ? t + 10 : null; }
+    if ('split' in body) {
+      const given = body.split;
+      if (!Array.isArray(given) || given.length < 2 || given.length > 9 || new Set(given).size !== given.length) return answer({ detail: 'split must be 2 to 9 different camera ids, in their order on screen' }, 400);
+      if (!given.every(id => named(id))) return answer({ detail: 'OBS has no source or scene for one of those cameras: press Refresh OBS scenes on the Show page' }, 409);
+      takeSplit(given);
+    }
     if ('enabled' in body) { d.enabled = !!body.enabled; S.nextCut = t + 6; }
     if ('mode' in body) {
       // The shot switch: by hand, the rules, or the AI (routes/director.py choose_shots).
