@@ -10,6 +10,7 @@
   // The review open (one recording at a time): {recording, view: GET /api/social-cuts/review, draft: the review being
   // changed, all: every shot shown, not only those to check first}.
   let reviewing = null;
+  let lessonsOpen = false;        // the list of corrections kept, opened by the operator (kept open as the page repaints)
   const asked = {};               // recording -> [{from, to, use|avoid}] the operator is putting together, not yet sent
   const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
   const seconds = text => String(text).trim().split(':').reduce((sum, p) => sum * 60 + Number(p), 0);
@@ -98,10 +99,11 @@
     const { recording, draft } = reviewing;
     busy = true; said = ''; ed && (ed.said.textContent = 'Keeping…');
     try {
-      await api('/api/social-cuts/review', { method: 'POST', body: JSON.stringify({ recording, review: draft }) });
+      const back = await api('/api/social-cuts/review', { method: 'POST', body: JSON.stringify({ recording, review: draft }) });
       reviewing.kept = JSON.stringify(draft);
+      const learned = back?.learned?.added ? ` ${back.learned.added} correction${back.learned.added === 1 ? '' : 's'} of the cut’s shots kept for later cuts to learn from.` : '';
       if (again) { await api('/api/social-cuts', { method: 'POST', body: JSON.stringify({ recording }) }); closeEditor(); }
-      else if (ed) ed.said.textContent = 'Kept: the next cut of this recording uses it.';
+      else if (ed) ed.said.textContent = `Kept: the next cut of this recording uses it.${learned}`;
     } catch (error) { if (ed) ed.said.textContent = error.message; else said = error.message; }
     busy = false; drawn = ''; await refresh(true);
   }
@@ -890,6 +892,8 @@
         add(count('glance'), 'a glance left out', '# glances left out'); add(count('word'), 'a cut moved out of a word', '# cuts moved out of words');
         card.append(node('p', `The second pass over the live cuts: ${parts.join(', ')}.`));
       }
+      const taught = cut.corrections?.used || [];
+      if (taught.length) card.append(node('p', `The model was shown ${taught.length} of your earlier corrections as examples: ${taught.map(u => `${u.recording === recording.recording ? 'this show' : u.recording} ${clock(u.from)} (${u.chosen.use ? u.chosen.use : `no ${u.chosen.avoid}`}, ${u.times}×)`).join('; ')}.`));
       if (swaps.length) card.append(node('p', `The model took another camera ${swaps.length} time${swaps.length === 1 ? '' : 's'}: ${swaps.map(s => `${s.now} for ${s.was} ${clock(s.from)}–${clock(s.to)}`).join('; ')}.`));
       // Ready for the operator's review: what to look at first, counted.
       const open = reviewing?.recording === recording.recording;
@@ -911,6 +915,34 @@
     card.append(go, rulesFor(recording));
     return card;
   }
+  // What the reviews have taught: each shot the operator overrode in a review, kept with what was said around it, shown
+  // to the model as an example at moments like it in later cuts (socialcorrections.py). Removing one keeps it out.
+  function lessons() {
+    const kept = state.corrections || [], box = node('details', '');
+    box.open = lessonsOpen;
+    box.ontoggle = () => { lessonsOpen = box.open; };
+    box.append(node('summary', `What your reviews have taught (${kept.length} correction${kept.length === 1 ? '' : 's'})`));
+    box.append(node('p', kept.length ? 'Each shot you changed in a review, kept with what was said around it, which camera the cut had and why, and which you chose. Later cuts show the model the ones most like the moment it is asked about.'
+      : 'None yet. When you choose a camera for a stretch in the editor and keep the review, each shot it changes is kept here, and later cuts show it to the model as an example.'));
+    if (!state.settings.learn && kept.length) { const line = node('p', 'They are not shown to the model now: “Show the model your earlier corrections” is off (How social cuts are made).'); line.className = 'recording-warning'; box.append(line); }
+    const list = node('ul', ''); list.className = 'social-lessons';
+    for (const c of kept) {
+      const chosen = c.chosen.use ? `you chose ${c.chosen.use}` : `you did not want ${c.chosen.avoid}`;
+      const roles = name => (c.roles?.[name] || []).map(r => r.replace(/^custom:/, '').replace('_', ' ')).join(', ');
+      const had = c.cut.shown.map(n => roles(n) ? `${n} (${roles(n)})` : n).join(' + ');
+      const used = Object.keys(c.used || {}).length;
+      const li = node('li', '');
+      li.append(node('strong', `${c.title ? `${c.title} · ` : ''}${clock(c.from)}–${clock(c.to)}`), node('span', ` ${c.recording}${c.step ? ` · step ${c.step.number}: ${c.step.text}` : ''}`));
+      li.append(node('p', c.said ? `“${c.said}”` : '(nothing said)'));
+      li.append(node('small', `The cut had ${had} (${c.cut.why || 'the editor'}); ${chosen}${c.chosen.use && roles(c.chosen.use) ? ` (${roles(c.chosen.use)})` : ''}.${c.note ? ` Note: ${c.note}` : ''}${c.source === 'taught' ? ' Given by hand.' : ''} ${used ? `Used in ${used} cut${used === 1 ? '' : 's'}.` : 'Not used in a cut yet.'} `));
+      const remove = node('button', 'Remove'); remove.disabled = busy;
+      remove.onclick = async () => { if (await concert.sure(`Remove this correction (${clock(c.from)}–${clock(c.to)} of ${c.recording})? Later cuts will not show it to the model, and keeping the review again does not bring it back.`, { ok: 'Remove' })) send('/api/social-cuts/corrections/remove', { id: c.id }); };
+      li.append(remove);
+      list.append(li);
+    }
+    if (kept.length) box.append(list);
+    return box;
+  }
   function paint() {
     if (!state || editing(panel)) return;
     const key = JSON.stringify([state, busy, said, asked, reviewing && [reviewing.recording, reviewing.draft, reviewing.all, reviewing.select]]);
@@ -926,6 +958,7 @@
     if (said) { const line = node('p', said); line.className = 'recording-warning'; out.push(line); }
     if (!state.recordings.length) out.push(node('p', 'No programme recording with a cut log is in the recordings folder yet.'));
     for (const recording of state.recordings) out.push(item(recording));
+    out.push(lessons());
     const settings = node('details', ''); settings.append(node('summary', 'How social cuts are made'));
     settings.append(tick('full', 'The full version: every word at normal speed', 'Only the quiet between talking is fast-forwarded.'),
       tick('short', 'The short version: only what must be said, at normal speed', 'In Cooking each ingredient and step of the recipe, where the cook says it, with the greeting, warnings and the ending; the rest fast-forwarded, filler talk too. As long as that takes.'),
@@ -933,7 +966,8 @@
       tick('srt', 'Subtitles beside the video (.srt)', 'What was said, for the viewer to turn on. It writes down what was said; untick to keep no words but the captions.'),
       tick('burn_subtitles', 'Subtitles in the picture too'), tick('use_model', 'Ask the director’s model for the words and cameras', 'Off: rules alone.'),
       tick('second_pass', 'Look again for cues the live director missed', 'With the whole show heard: a camera called or a station named (“let’s look at the oven”) shown as it is said, a step given its camera, glances left out. Each change is listed in the review.'),
-      tick('judge_cameras', 'Let the model take a better camera for a long shot'));
+      tick('judge_cameras', 'Let the model take a better camera for a long shot'),
+      tick('learn', 'Show the model your earlier corrections', 'Where the second pass and the long-shot check ask the model, the corrections from your reviews most like that moment are shown it as examples. Each cut lists those it used.'));
     out.push(settings);
     panel.replaceChildren(...out);
   }

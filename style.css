@@ -157,6 +157,7 @@ button.social-block { cursor:pointer; } button.social-block:hover, button.social
 .social-block.flag { background:#d9534f; opacity:0.8; } .social-step { position:absolute; top:1px; transform:translateX(-50%); font-size:11px; background:#f2c14e; color:#111; border-radius:8px; padding:0 4px; line-height:16px; }
 .social-key { font-size:12px; margin:6px 0 0 64px; } .social-swatch::before { content:''; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--swatch); margin-left:8px; }
 .social-shot.focused { outline:2px solid #f2c14e; outline-offset:4px; border-radius:6px; }
+.social-lessons { list-style:none; padding:0; } .social-lessons li { margin:0 0 12px; padding:8px 0; border-top:1px solid rgba(127,127,127,.25); } .social-lessons li p { margin:4px 0; font-style:italic; }
 .social-timeline { position:relative; } .social-timeline-body { position:relative; user-select:none; touch-action:none; cursor:crosshair; }
 .social-marked { position:absolute; top:0; bottom:0; background:rgba(242,193,78,0.25); border-left:2px solid #f2c14e; border-right:2px solid #f2c14e; pointer-events:none; }
 .social-block.paced.normal { background:#3c5a74; box-shadow:inset 0 0 0 2px #fff; } .social-block.paced.fast { box-shadow:inset 0 0 0 2px #fff; }

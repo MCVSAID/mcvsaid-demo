@@ -124,6 +124,14 @@
     for (const [v, t] of [['auto', 'The director moves on when it sees the next step (you and spoken cues can too)'], ['manual', 'Only you, the host’s page and the host’s calls move through the steps']]) { const o = node('option', t); o.value = v; o.selected = p.follow === v; follow.append(o); }
     follow.onchange = () => overlay({ follow: follow.value }); follow.disabled = busy;
     box.append(follow);
+    // The parts of a long step ("Switch the oven off. Scatter… Then spread…"), followed by the director within the step
+    // called, whatever moves the steps: on unless switched off.
+    const parts = node('label', ''); parts.className = 'check';
+    const partsBox = document.createElement('input'); partsBox.type = 'checkbox'; partsBox.checked = p.parts_follow !== false; partsBox.disabled = busy;
+    partsBox.onchange = () => overlay({ parts: partsBox.checked });
+    parts.append(partsBox, node('span', ' Follow the parts of a long step by itself (its caption and cameras, never the step)'));
+    box.append(parts);
+    if (p.part) box.append(node('small', `Part ${p.part.number} of ${p.part.of}: ${p.part.caption}.`));
     const owed = Object.keys(p.needs || {});
     if (p.step) box.append(node('small', p.step.stations.length ? (owed.length ? `Still to show for this step: ${owed.map(station).join(', ')}.` : `This step’s ${p.step.stations.map(station).join(' and ')} ${p.step.stations.length > 1 ? 'have' : 'has'} been shown.`) : 'This step has no station of its own: whatever the model rates best.'));
     if (p.missed?.length) { const warn = node('p', `Not shown long enough: ${p.missed.map(n => p.steps[n - 1]?.label || `step ${n}`).join(', ')}. The cut log says what each step got.`); warn.className = 'recording-warning'; box.append(warn); }
@@ -416,7 +424,7 @@
   async function tryPhrase(phrase) {
     await send('/api/recipe/voice', { say: phrase }, '');
     const heard = state?.said;
-    if (heard) { said = `Tried “${phrase}”: ${heard.did ? heard.did : `nothing (${heard.why})`}`; paint(); }
+    if (heard) { said = `Tried “${phrase}”: ${heard.did ? heard.did : heard.part ? `the part followed: ${heard.part}` : `nothing (${heard.why})`}`; paint(); }
   }
 
   function prepBox(recipe) {
@@ -546,7 +554,7 @@
       const list = document.createElement('ul');
       for (const entry of v.heard) {
         const li = document.createElement('li'); li.className = entry.did ? 'did' : 'ignored';
-        li.append(node('q', entry.text), node('small', ` ${entry.typed ? 'typed' : `${Math.round(entry.sure * 100)}% sure`}, ${clock(entry.ago)} ago`), node('br', ''), node('span', entry.did ? `→ ${entry.did}` : `→ nothing: ${entry.why}`));
+        li.append(node('q', entry.text), node('small', ` ${entry.typed ? 'typed' : `${Math.round(entry.sure * 100)}% sure`}, ${clock(entry.ago)} ago`), node('br', ''), node('span', entry.did ? `→ ${entry.did}` : entry.part ? `→ the part followed: ${entry.part}` : `→ nothing: ${entry.why}`));
         list.append(li);
       }
       heard.append(list);

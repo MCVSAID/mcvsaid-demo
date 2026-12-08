@@ -246,18 +246,45 @@
     if (keep) remember(`${target.label} begun (${by})`);
     if (c.current != null) { c.ran[c.current] = (c.ran[c.current] || 0) + (now() - c.since); if (here == null || index > here) c.status[c.current] = c.status[c.current] || 'done'; else delete c.status[c.current]; }
     delete c.status[target.id]; c.current = target.id; c.since = now(); c.began[target.id] = c.began[target.id] || now();
+    c.part = 0; c.partSince = now();                                                  // a step begins at its first part
     return target;
+  }
+  // The parts of a step (recipe.parts_of), as the manager recorded them for each step, followed within the step called:
+  // here one part on every PART_S, standing in for the model seeing it, or at once when its own verb is said ("Try a
+  // phrase"); only forward, never past the step, and not at all with the director's following of parts switched off.
+  const PART_S = 50, PART_MIN_S = 15;
+  const WEAK_STEMS = ['add', 'put', 'let', 'set', 'mak', 'us', 'start', 'turn', 'check', 'continu', 'finish', 'plac', 'get', 'top', 'leav', 'rest', 'return', 'cook', 'prepar', 'tak', 'keep'];
+  const partsFollowed = () => R()?.progress?.parts_follow !== false;
+  function partsOf(id) { const p = (R()?.progress?.steps || []).find(s => s.id === id)?.parts; return partsFollowed() && Array.isArray(p) && p.length > 1 ? p : null; }
+  function partNow() {
+    const c = S.cook, parts = c?.current != null ? partsOf(c.current) : null; if (!parts) return null;
+    if (c.part == null) {
+      // As recorded: the part the manager was at, for as long as it had been at it.
+      const kept = R().progress?.current_id === c.current ? R().progress?.part : null;
+      c.part = Math.max(0, Math.min(parts.length - 1, (kept?.number || 1) - 1)); c.partSince = Math.max(c.since, now() - (kept?.seconds ?? 0));
+    }
+    while (c.part + 1 < parts.length && now() - c.partSince >= PART_S) { c.partSince += PART_S; c.part += 1; }
+    return { number: c.part + 1, of: parts.length, caption: parts[c.part], captions: parts, seconds: Math.round(now() - c.partSince) };
+  }
+  function verbStem(caption) { const first = String(caption || '').split(' ')[0].toLowerCase(); let stem = first.endsWith('ing') ? first.slice(0, -3) : first; if (/([^aeiou])\1$/.test(stem)) stem = stem.slice(0, -1); return stem; }
+  function partHeard(words) {
+    const c = S.cook, part = partNow(); if (!part || part.number >= part.of || now() - c.partSince < PART_MIN_S) return null;
+    const stem = verbStem(part.captions[part.number]);
+    if (stem.length < 3 || WEAK_STEMS.includes(stem) || stem === verbStem(part.caption) || !words.some(w => w.startsWith(stem))) return null;
+    c.part += 1; c.partSince = now();
+    return partNow();
   }
   function progress() {
     const r = R(), c = S.cook, steps = run(); if (!r?.recipe) return null;
     const t = now(), index = c.current == null ? -1 : at(c.current), next = upcoming();
     const shown = id => { const ran = (c.ran[id] || 0) + (id === c.current ? t - c.since : 0); return ran; };
     const listed = steps.map((s, n) => ({ id: s.id, label: s.label, section: s.section, number: s.number, caption: s.caption, text: s.text, stations: s.stations, short: s.short || null, details: s.details || null, details_on_screen: s.details_on_screen ?? null,
-      status: s.id === c.current && !c.status[s.id] ? 'current' : c.status[s.id] || 'to come', began: c.began[s.id] ?? null, seconds: c.began[s.id] != null ? Math.round(shown(s.id)) : null,
+      status: s.id === c.current && !c.status[s.id] ? 'current' : c.status[s.id] || 'to come', parts: partsOf(s.id), began: c.began[s.id] ?? null, seconds: c.began[s.id] != null ? Math.round(shown(s.id)) : null,
       shots: c.began[s.id] != null && (c.status[s.id] === 'done' || shown(s.id) >= 15) ? s.stations : [], next: n === next }));
     const step = index >= 0 ? steps[index] : null;
     return { title: r.recipe.title, url: r.recipe.url, count: steps.length, current: index >= 0 ? index + 1 : null, current_id: c.current, step, next: next != null ? steps[next] : null,
       seconds: step ? Math.round(t - c.since) : null, needs: step && t - c.since < 15 ? Object.fromEntries(step.stations.map(k => [k, 1])) : {}, follow: r.progress?.follow || 'manual',
+      parts_follow: partsFollowed(), part: partNow(),
       covered: {}, missed: [], caption: null, history: [], steps: listed, prep: { count: steps.filter(s => s.section === 'prep').length, shown: r.overlay.prep !== false },
       finished: listed.length > 0 && listed.every(s => ['done', 'skipped'].includes(s.status)), undo: c.undos.length ? c.undos[c.undos.length - 1].what : null };
   }
@@ -526,6 +553,8 @@
     if (body.card === 'show') showCard(); else if (body.card === 'hide') hideCard();
     if (typeof body.prep === 'boolean') o.prep = body.prep;
     if (body.follow && r.progress) r.progress.follow = body.follow;
+    if (body.parts !== undefined && typeof body.parts !== 'boolean') return refused('parts must be true or false');
+    if (typeof body.parts === 'boolean' && r.progress) r.progress.parts_follow = body.parts;
     if (body.obs) { o.scenes = 7; o.problem = null; note('In the demo there is no OBS: the overlay is shown on the programme monitor.'); }
     save(); return answer(recipeRead());
   }
@@ -648,6 +677,9 @@
       S.lastCue[key] = t; break;
     }
     if (!entry.did) entry.why = [...new Set(reasons)].join('; ') || 'no cue in it';
+    // The next part's own verb said: the part moves on, never the step (speech.py).
+    const moved = partHeard(normal(body.say).split(' '));
+    if (moved) { const s = run()[at(S.cook.current)]; entry.part = `${s.label}, part ${moved.number} of ${moved.of}: ${moved.caption}`; }
     v.heard.unshift(entry); v.heard = v.heard.slice(0, 10);
     save(); return answer({ ...recipeRead(), said: entry });
   }
@@ -937,6 +969,13 @@
       save(); return answer(S.socialReview);
     }
     if (!state) return answer({ detail: 'Not in the demo' }, 404);
+    // A correction the reviews taught (socialcorrections.py), removed: the list no longer has it.
+    if (path === '/api/social-cuts/corrections/remove') {
+      const kept = state.corrections || [];
+      if (!body || typeof body.id !== 'string') return answer({ detail: 'give the id of the correction' }, 400);
+      if (!kept.some(c => c.id === body.id)) return answer({ detail: 'no correction with that id is kept' }, 404);
+      state.corrections = kept.filter(c => c.id !== body.id); save(); return answer({ removed: body.id });
+    }
     if (path === '/api/social-cuts/previews') return answer({ detail: 'In the demo there are no recordings to make previews of: the monitors show still pictures.' }, 409);
     if (path === '/api/social-cuts/stop') {
       if (state.job?.state === 'making') Object.assign(state.job, { state: 'stopped', problem: 'stopped from the dashboard', at: now() });
@@ -1280,7 +1319,7 @@
     // From the stage beacon alone, with Programme sound chosen already: left as it is and not asked about; with the mix, its timing next.
     if (next.kind === 'sound' && run.kind === 'beacon' && next.cameras.some(c => c.id === S.programmeSound?.camera)) {
       run.queue.shift(); run.result.sound = { kept: true, others: S.programmeSound.others };
-      if (S.programmeSound.others === 'mixed') run.queue.push({ kind: 'mix', leader: next.cameras.find(c => c.id === S.programmeSound.camera).name });
+      if (S.programmeSound.others === 'mixed') queueMix(run, next.cameras.find(c => c.id === S.programmeSound.camera).name);
       walkAsk(run); return;
     }
     const ask = next.kind === 'camera' ? { kind: 'camera', camera: next.name, said: next.again ? `${next.again}. Still in front of it? Try again, or go on.`
@@ -1341,6 +1380,11 @@
     // With the programme mix, whether the check's last step would ask it for the mix's own timing: as lip sync, not with its own part never measured.
     return lit ? { name: lit.name, cannot, timing: S.beaconNetwork ?? S.answers['/api/beacon']?.network ?? true, ...(mixLeader() ? { mix: { cannot } } : {}) } : null;
   }
+  // The mix's timing, after the programme's sound: before the colours when they are still to come (from the beacon alone).
+  function queueMix(run, leader) {
+    const at = run.queue.findIndex(q => q.kind === 'colour');
+    run.queue.splice(at < 0 ? run.queue.length : at, 0, { kind: 'mix', leader });
+  }
   function walkStart(all, alone) {
     // A stage beacon phone is no camera of the show (Manager.cameras_in_use): never a stop, a lip sync or a colour match.
     const list = (cams()?.cameras || []).filter(c => c.id && !c.telemetry?.beacon?.on), phones = list.filter(c => c.kind !== 'network'), network = list.filter(c => c.kind === 'network');
@@ -1349,8 +1393,12 @@
     // A network camera with a phone mounted beside it (its card's Following) is timed by that phone's flashes and reads
     // that phone's chart, at the one stop, which comes last.
     const besideOf = c => network.filter(n => n.netfollow?.beside?.camera === c.id), apart = network.filter(n => !phones.some(c => n.netfollow?.beside?.camera === c.id));
-    // A camera the stage beacon set, and is sure of, is as good as measured (preshow.lip_sync).
-    const unmeasured = c => all || (S.calibration?.cameras?.[c.name]?.set_ms == null && !S.beaconRests?.[c.name]?.sure), timing = c => besideOf(c).length > 0 && (all || !S.netTimed);
+    // A camera the stage beacon set, and is sure of, is as good as measured (preshow.lip_sync). From the stage beacon
+    // alone, with Programme sound chosen, a phone whose own microphone is not heard (in the programme mix, or staying
+    // out) is not due: its lip sync does not matter now (calibrate.py's `unheard`).
+    const sound = S.programmeSound, chosen = sound && phones.some(c => c.id === sound.camera);
+    const unheard = c => alone && chosen && (sound.others === 'mixed' || (sound.others === 'muted' && c.id !== sound.camera));
+    const unmeasured = c => all || (!unheard(c) && S.calibration?.cameras?.[c.name]?.set_ms == null && !S.beaconRests?.[c.name]?.sure), timing = c => besideOf(c).length > 0 && (all || !S.netTimed);
     const due = phones.filter(c => unmeasured(c) || timing(c)).sort((a, b) => besideOf(a).length - besideOf(b).length);
     const lit = standing(), beaconName = lit && !lit.cannot ? lit.name : null;
     const run = { id: Math.random().toString(16).slice(2, 14), kind: alone ? 'beacon' : 'walk', state: 'running', step: 0, show: null, ask: null, said: 'Starting', started: now(), ended: null,
@@ -1360,8 +1408,9 @@
       // it settles every camera but the fourth, which does not see it and is walked to.
       queue: [...(!all && beaconName && due.some(unmeasured) ? [{ kind: 'beacon', name: beaconName }] : []), ...due.map((c, i) => ({ kind: 'camera', id: c.id, name: c.name, n: i + 1, of: due.length, sound: unmeasured(c), chart: false, partners: besideOf(c), with: besideOf(c).map(n => n.name).join(' and '), timing: timing(c), late: [15, 60, 25, 40, 30, 20][phones.indexOf(c) % 6], fails: phones.indexOf(c) === 3 })),
         ...(apart.length && (all || !S.netTimed) ? [{ kind: 'network', names: apart.map(c => c.name).join(' and '), cameras: apart }] : []),
-        ...(list.length > 1 ? [{ kind: 'colour' }] : []),
-        { kind: 'sound', cameras: phones.map(c => ({ id: c.id, name: c.name })) }] };
+        // From the stage beacon alone the colours, the one step that needs somebody there, come last (calibrate.py's walk).
+        ...(alone ? [{ kind: 'sound', cameras: phones.map(c => ({ id: c.id, name: c.name })) }, ...(list.length > 1 ? [{ kind: 'colour' }] : [])]
+          : [...(list.length > 1 ? [{ kind: 'colour' }] : []), { kind: 'sound', cameras: phones.map(c => ({ id: c.id, name: c.name })) }])] };
     if (alone && !run.queue.some(q => q.kind === 'beacon')) {
       // Nothing for the beacon to set (only a network camera beside a phone to time): left for the check on a phone, unwalked.
       for (const q of run.queue) {
@@ -1491,7 +1540,7 @@
       const camera = choice && asked.cameras.find(c => c.id === choice.camera);
       if (camera && ['muted', 'aligned', 'mixed'].includes(choice.others)) {
         S.programmeSound = { camera: camera.id, others: choice.others }; run.result.sound = { camera: camera.name, others: choice.others };
-        if (choice.others === 'mixed') run.queue.push({ kind: 'mix', leader: camera.name });
+        if (choice.others === 'mixed') queueMix(run, camera.name);
       } else run.result.sound = { kept: true, others: S.programmeSound?.others || 'aligned' };
       walkAsk(run);
     } else if (asked.kind === 'colour') {
@@ -2660,6 +2709,10 @@
     else if (what === 'settings.update' && 'rotation' in (body.parameters || {})) {
       // The picture turned round; in the demo the pictures are drawn, so they stay as they are.
       t.rotation = body.parameters.rotation; note('In the demo the pictures are drawn, so they are not turned round.');
+    }
+    else if (what === 'settings.update' && 'latency_ms' in (body.parameters || {})) {
+      // The SRT latency the phone asks for: kept, as the phone keeps it; in the demo nothing is sent over Wi-Fi.
+      capture.srtLatencyMs = Number(body.parameters.latency_ms);
     }
     else if (what.startsWith('gimbal.')) {
       // As the simulated phone does: it says it is turning while an arrow is held, and keeps which way its axes go.

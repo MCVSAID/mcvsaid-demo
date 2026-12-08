@@ -2409,13 +2409,16 @@ async function drawAll() {
         // Picture & stream: how it captures and sends.
         const latency = document.createElement('select');
         latency.setAttribute('aria-label', 'Requested SRT latency');
-        for (const [label, ms] of [['Stable: 200 ms', 200], ['Balanced: 120 ms', 120], ['Low Latency: 80 ms', 80]]) {
+        // 500 to 2000 ms are for Wi-Fi (time to send a lost packet again), offered to a phone that says it takes them.
+        const latencies = [['Busy Wi-Fi: 2000 ms', 2000], ['Wi-Fi: 1000 ms', 1000], ['Quiet Wi-Fi: 500 ms', 500], ['Stable: 200 ms', 200], ['Balanced: 120 ms', 120], ['Low Latency: 80 ms', 80]]
+          .filter(([, ms]) => ms <= 200 || (t.capabilities?.srt_latencies || []).includes(ms));
+        for (const [label, ms] of latencies) {
           const option = node('option', label); option.value = ms; option.selected = ms === (t.capture?.srtLatencyMs ?? 80); latency.append(option);
         }
         latency.disabled = !camera.online || busy.has(camera.id) || capturing || (t.armed !== false && !t.capabilities?.idle_settings);
         latency.onchange = () => send(camera, 'settings.update', { latency_ms: Number(latency.value) }, 'Change latency');
         const latencyRow = node('label', 'Latency '); latencyRow.append(latency);
-        picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency, then match the OBS listener.'));
+        picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency. On Wi-Fi choose 500 ms or more: OBS sync holds every camera to one delay, so a longer latency does not put this one out of step.'));
         // Stream picture size. Larger pictures cost heat on the phone and Wi-Fi for everyone.
         if (t.capabilities?.video_heights) {
           const sizes = { 1080: ['1080p · 7 Mbps', 7], 1440: ['1440p · 12 Mbps', 12], 2160: ['4K · 25 Mbps', 25] };
