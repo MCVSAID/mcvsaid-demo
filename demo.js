@@ -3131,6 +3131,7 @@
     [/^\/api\/cameras\/[^/]+$/, 'In the demo the simulated cameras stay: on a real manager this frees the camera’s slot.'],
     [/^\/api\/network-cameras$/, 'In the demo the simulated cameras stay as they are: on a real manager this adds the network camera, and “Refresh OBS scenes” then makes its NDI source and scenes in OBS.'],
     [/^\/api\/colour\/(capture|calibrate|obs|settings|camera|camera\/picture|match)$/, 'In the demo the colour stays as the demonstration manager matched it: its pictures are drawn stills, with no camera to take, fit, match or set again, and the network camera’s own picture stays as Calibrate colour left it.'],
+    [/^\/api\/desk\/capture$/, 'In the demo no interface is plugged into this computer: on a real manager the mixer’s USB is captured here and sent to the desk as the audio node’s stream, every channel kept while OBS records.'],
     [/^\/api\/creator\/preview$/, 'In the demo there is no live picture to look for people in: on a real manager the camera’s picture is looked at now.'],
     [/^\/api\/face-blur\/(experimental|remove)$/, 'In the demo face blur stays as it is shown: on a real manager this changes OBS’s scenes.'],
     [/^\/api\/kitchen\/key$/, 'In the demo there is no host’s tablet to set up again: on a real manager this makes a new link, and tablets set up before need it.'],

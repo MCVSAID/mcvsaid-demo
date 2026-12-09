@@ -71,7 +71,10 @@
   const connectionSummary = node('summary', 'Connection: the audio node');
   const form = document.createElement('form'); form.className = 'recipe-load-row';
   const status = node('div', '');
-  connection.append(connectionSummary, form, status);
+  // Or an interface plugged into this computer, captured by a service of its own as the node would (deskcapture.py).
+  const captureForm = document.createElement('form'); captureForm.className = 'recipe-load-row';
+  const captureStatus = node('div', '');
+  connection.append(connectionSummary, form, status, captureForm, captureStatus);
   const message = node('p', ''); message.setAttribute('aria-live', 'polite');
   panel.append(head, health, problems, tools, identLine, pairLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
 
@@ -436,7 +439,7 @@
       : 'The desk does not lead the programme’s sound: these faders and mutes set its mix for when it does (Programme sound, led by the mixing desk).';
     tapLine.textContent = `Where these channels are tapped on the desk — ${state.tap_says}.`;
     paintIdent(); paintPairs();
-    paintSetup(); paintConnection();
+    paintSetup(); paintConnection(); paintCapture();
     message.textContent = said; message.className = said ? 'recording-warning' : '';
   }
 
@@ -618,7 +621,7 @@
     const s = state.settings;
     for (const input of [on, host, port, channels, save]) input.disabled = busy || !admin();
     if (!editing && !form.contains(document.activeElement)) { on.checked = s.on; host.value = s.host; port.value = s.port; channels.value = s.channels; }
-    connectionSummary.replaceChildren(document.createTextNode('Connection '), node('span', `· ${s.on ? `port ${s.port}${s.host ? ` from ${s.host}` : ''}, ${s.channels} channels` : 'not listening'}`));
+    connectionSummary.replaceChildren(document.createTextNode('Connection '), node('span', `· ${s.on ? (state.capture?.settings?.on && s.host === '127.0.0.1' ? `captured on this computer from ${state.capture.settings.device}` : `port ${s.port}${s.host ? ` from ${s.host}` : ''}`) + `, ${s.channels} channels` : 'not listening'}`));
     const lines = [];
     if (state.totals) {
       const t = state.totals, gap = (state.gaps || []).at(-1), restart = (state.restarts || []).at(-1);
@@ -632,6 +635,62 @@
         + `${state.cpu_percent != null ? ` · receiving takes ${state.cpu_percent}% of a core${state.meter_cpu_percent != null ? `, the meters ${state.meter_cpu_percent}%` : ''}` : ''}.`));
     }
     status.replaceChildren(...lines);
+  }
+
+  // ---- Or captured on this computer: an interface plugged in here, as the node would send it (the administrator's) ----
+  const captureOn = document.createElement('input'); captureOn.type = 'checkbox'; captureOn.id = 'desk-capture-on';
+  const captureLabel = document.createElement('label'); captureLabel.htmlFor = captureOn.id; captureLabel.textContent = ' Or capture it on this computer from ';
+  const captureDevice = document.createElement('select'); captureDevice.setAttribute('aria-label', 'The input to capture: a mixer’s USB or an audio interface plugged into this computer');
+  const captureChannels = document.createElement('input'); captureChannels.type = 'number'; captureChannels.min = 0; captureChannels.max = 64;
+  captureChannels.setAttribute('aria-label', 'How many of its channels (0: all it has)');
+  const captureSave = document.createElement('button'); captureSave.textContent = 'Save'; captureSave.type = 'submit';
+  let captureEditing = false;
+  captureForm.append(captureOn, captureLabel, captureDevice, node('span', ' · channels '), captureChannels, captureSave,
+    node('small', ' With no audio node: the mixer’s USB plugged into this computer, captured at its own 48 kHz and sent to the desk as the node’s stream, every channel kept while OBS records, for the multitrack export. 0 channels takes all it has. Switched on, the desk listens to this computer only.'));
+  captureDevice.onchange = () => { captureEditing = true; };
+  captureChannels.oninput = () => { captureEditing = true; };
+  async function captureSend(body) {
+    busy = true; said = 'Saving…'; paint();
+    try { state = await api('/api/desk/capture', { method: 'POST', body: JSON.stringify(body) }); said = 'Saved.'; captureEditing = false; }
+    catch (error) { said = error.message; }
+    finally { busy = false; paint(); }
+  }
+  captureOn.onchange = () => captureSend({ on: captureOn.checked, device: captureDevice.value, channels: Math.round(Number(captureChannels.value)) || 0 });
+  captureForm.onsubmit = event => {
+    event.preventDefault();
+    captureSend({ on: captureOn.checked, device: captureDevice.value, channels: Math.round(Number(captureChannels.value)) || 0 });
+  };
+  function paintCapture() {
+    const c = state.capture || { settings: { on: false, device: '', channels: 0 }, devices: [], running: false };
+    const s = c.settings, devices = c.devices || [];
+    for (const input of [captureOn, captureDevice, captureChannels, captureSave]) input.disabled = busy || !admin();
+    if (!captureEditing && !captureForm.contains(document.activeElement)) {
+      const names = devices.map(d => d.name);
+      if (s.device && !names.includes(s.device)) names.unshift(s.device);
+      const options = names.map(name => {
+        const d = devices.find(x => x.name === name);
+        const option = document.createElement('option'); option.value = name;
+        option.textContent = d ? `${name} (${d.channels} in${d.rate && d.rate !== 48000 ? `, ${d.rate / 1000} kHz` : ''})` : `${name} (not connected)`;
+        return option;
+      });
+      if (s.on && !s.device && names.length) { const pick = document.createElement('option'); pick.value = ''; pick.textContent = 'choose the input'; options.unshift(pick); }
+      if (!options.length) { const none = document.createElement('option'); none.value = ''; none.textContent = c.running ? 'no input found' : 'listed once switched on'; options.push(none); }
+      captureDevice.replaceChildren(...options);
+      captureDevice.value = s.device || (s.on ? '' : names[0] || '');
+      captureOn.checked = s.on; captureChannels.value = s.channels;
+    }
+    const lines = [];
+    if (s.on || c.running) {
+      const words = { capturing: `capturing ${c.channels} channel${c.channels === 1 ? '' : 's'} of “${c.device}”`, waiting: 'waiting for the input', off: 'no input chosen', unavailable: 'it cannot capture here', stopped: 'its service is not running' };
+      let line = `This computer: ${words[c.state] || c.state || '—'}`;
+      if (c.state === 'capturing') line += ` · ${c.xruns} overrun${c.xruns === 1 ? '' : 's'}${c.restarts ? ` · opened again ${c.restarts} time${c.restarts === 1 ? '' : 's'}` : ''}${c.cpu_percent != null ? ` · ${c.cpu_percent}% of a core` : ''}`;
+      const r = c.recording;
+      if (r) line += r.refused ? ' · the backup is not being recorded (too little space)' : ` · keeping every channel for ${r.show}${r.stopping ? ' (finishing)' : ''}, segment ${(r.segment ?? 0) + 1}${r.late_s ? `, from ${r.late_s} s after the margin` : ''}`;
+      else if (c.state === 'capturing') line += ` · kept while OBS records (${c.free_gb ?? '—'} GB free)`;
+      lines.push(node('p', line + '.'));
+      for (const problem of [c.problem, c.why_not, c.service_problem].filter(Boolean)) lines.push(node('p', problem));
+    }
+    captureStatus.replaceChildren(...lines);
   }
 
   // ---- the levels, pushed while the tab shows and the node is heard ----
