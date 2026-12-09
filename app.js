@@ -2464,22 +2464,33 @@ async function drawAll() {
           const sizeRow = node('label', 'Stream size '); sizeRow.append(size);
           picture.append(sizeRow, node('small', 'Stream picture size at 30 fps. Stop the stream and recording to change it.'));
         }
-        // The picture turned round, for a phone mounted upside down (with a gimbal or without). Portrait is set on the phone.
+        // The picture turned round, for a phone mounted upside down (with a gimbal or without). Portrait is set on the phone,
+        // or by an X3 that rolled it there; a portrait picture is offered the way back to landscape, since a landscape
+        // phone left at portrait streams its picture sideways.
+        // The phone takes it when its camera starts: a running camera is stopped, turned and started again, once asked.
+        const turnPicture = async (rotation, label, undo = () => {}) => {
+          if (!capturing) { send(camera, 'settings.update', { rotation }, label); return; }
+          const streaming = t.streaming || t.capture?.streamRequested, recording = t.recording;
+          if (!await concert.sure(`${camera.name}: this stops its ${[streaming && 'stream', recording && 'recording'].filter(Boolean).join(' and ')} for a few seconds, turns the picture ${rotation === 180 ? 'round 180°' : 'the right way up'}, then starts ${recording && streaming ? 'them' : 'it'} again.${recording ? ' The current recording file is closed and a new one begins.' : ''}`, { ok: label })) { undo(); return; }
+          sequence(camera, [streaming && ['Stop stream', 'stream.stop'], recording && ['Stop recording', 'recording.stop'], [label, 'settings.update', { rotation }],
+            recording && ['Start recording', 'recording.start'], streaming && ['Start stream', 'stream.start']].filter(Boolean), label);
+        };
+        const turnNote = capturing ? 'Changing it stops this camera for a few seconds and starts it again: the phone turns its picture as its camera starts.'
+          : 'Applies the next time the camera starts.';
         if (t.capabilities?.picture_turn && (t.rotation ?? 0) % 180 === 0) {
           const turnRow = node('label', ''), turnBox = document.createElement('input'); turnBox.type = 'checkbox';
           turnBox.checked = t.rotation === 180; turnBox.disabled = !camera.online || busy.has(camera.id);
-          // The phone takes it when its camera starts: a running camera is stopped, turned and started again, once asked.
-          turnBox.onchange = async () => {
-            const rotation = turnBox.checked ? 180 : 0, label = rotation ? 'Turn picture 180°' : 'Picture the right way up';
-            if (!capturing) { send(camera, 'settings.update', { rotation }, label); return; }
-            const streaming = t.streaming || t.capture?.streamRequested, recording = t.recording;
-            if (!await concert.sure(`${camera.name}: this stops its ${[streaming && 'stream', recording && 'recording'].filter(Boolean).join(' and ')} for a few seconds, turns the picture ${rotation ? 'round 180°' : 'the right way up'}, then starts ${recording && streaming ? 'them' : 'it'} again.${recording ? ' The current recording file is closed and a new one begins.' : ''}`, { ok: label })) { turnBox.checked = !turnBox.checked; return; }
-            sequence(camera, [streaming && ['Stop stream', 'stream.stop'], recording && ['Stop recording', 'recording.stop'], [label, 'settings.update', { rotation }],
-              recording && ['Start recording', 'recording.start'], streaming && ['Start stream', 'stream.start']].filter(Boolean), label);
+          turnBox.onchange = () => {
+            const rotation = turnBox.checked ? 180 : 0;
+            turnPicture(rotation, rotation ? 'Turn picture 180°' : 'Picture the right way up', () => { turnBox.checked = !turnBox.checked; });
           };
           turnRow.append(turnBox, node('span', ' Turn picture 180° (phone mounted upside down)'));
-          picture.append(turnRow, node('small', capturing ? 'Changing it stops this camera for a few seconds and starts it again: the phone turns its picture as its camera starts.'
-            : 'Applies the next time the camera starts.'));
+          picture.append(turnRow, node('small', turnNote));
+        } else if (t.capabilities?.picture_turn) {
+          const back = node('button', 'Back to landscape'); back.disabled = !camera.online || busy.has(camera.id);
+          back.onclick = () => turnPicture(0, 'Picture back to landscape');
+          picture.append(node('p', `Portrait picture (rotation ${t.rotation}°), set on the phone or by its gimbal. A phone that is in landscape streams it sideways. `), back,
+            node('small', ` ${turnNote}`));
         }
         // Which rear lens the phone uses, and zoom on its sensor. Phones with one lens show only the zoom.
         if (t.capabilities?.lens_choice) {
