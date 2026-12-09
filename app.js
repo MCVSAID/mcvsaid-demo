@@ -1813,12 +1813,29 @@ async function drawAll() {
         for (const [slot, camera] of Object.entries(relay.cameras || {})) {
           const said = camera.state === 'connected' ? `passing ${camera.mbps.toFixed(1)} Mb/s to OBS` : camera.state === 'listening' ? 'waiting for the camera to stream' : `${camera.state}${camera.problem ? `: ${camera.problem}` : ''}`;
           const held = camera.delay_ms ? `; holding it ${(camera.delay_ms / 1000).toFixed(1)} s before OBS (${((camera.held_bytes || 0) / 1048576).toFixed(0)} MB)` : '';
-          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
+          const p = camera.pacing, paced = p ? `; paced (${p.state}${p.used_ms ? `, its pictures came up to ${p.used_ms.most} ms after their time of a ${p.hold_ms} ms hold` : ''}${p.late_spells ? `, ${p.late_spells} time${p.late_spells === 1 ? '' : 's'} too late` : ''})` : '';
+          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${paced}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
           if (camera.spool_problem || (camera.state !== 'connected' && camera.problem)) line.className = 'recording-warning';
           list.append(line);
         }
         if (list.children.length) relaySystem.append(list);
         relaySystem.append(node('small', ' Each camera’s look-ahead is moved from OBS into the relay while that camera is off air. OBS keeps half a second of it, to adjust.'));
+        // Pacing (docs/PACED_RELAY.md): each camera held from when its pictures were taken, so a late picture over Wi-Fi
+        // no longer leaves it behind. Not yet tried on the real phones, so off until switched on here.
+        const pacing = relay.pacing || { on: false, hold_ms: 1000 };
+        const paceLabel = node('label', ''), paceBox = document.createElement('input'), paceHold = document.createElement('input');
+        paceBox.type = 'checkbox'; paceBox.checked = !!pacing.on; paceBox.disabled = !relay.can_pace && !pacing.on;
+        paceHold.type = 'number'; paceHold.min = 0; paceHold.max = 5000; paceHold.step = 100; paceHold.value = pacing.hold_ms; paceHold.style.width = '6em';
+        const pace = async (body, said) => {
+          paceBox.disabled = paceHold.disabled = true;
+          try { await api('/api/relay', { method: 'POST', body: JSON.stringify(body) }); result.textContent = said; }
+          catch (error) { concert.fail(error); }
+          refresh();
+        };
+        paceBox.onchange = () => pace({ pacing: paceBox.checked }, paceBox.checked ? 'Pacing on.' : 'Pacing off.');
+        paceHold.onchange = () => pace({ pacing_hold_ms: Math.round(Number(paceHold.value)) }, `Pacing’s hold set to ${Math.round(Number(paceHold.value))} ms.`);
+        paceLabel.append(paceBox, node('span', ' Pace each camera by when its pictures were taken, and hold each at least '), paceHold, node('span', ' ms (not yet tried on the real phones)'));
+        relaySystem.append(paceLabel, node('small', ' A picture that comes over the Wi-Fi later than the hold is dropped until the next keyframe: the camera holds its last picture for a moment and carries on in its place, instead of staying behind. Each camera holds its picture for about a second as pacing starts or stops, so change it while nothing is on air.' + (relay.can_pace ? '' : ' The relay running now is too old to pace: it is updated when it is next restarted.')));
       } else {
         // An installation from before the relay was the default: recommended, not switched on behind the operator's back.
         const advice = node('article', ''); advice.className = 'recording-warning';
