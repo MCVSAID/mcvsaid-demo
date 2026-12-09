@@ -2540,8 +2540,18 @@ async function drawAll() {
         const aligned = sync?.cameras?.[camera.id];
         if (aligned && camera.online) {
           const text = aligned.latency_ms != null ? `OBS sync: ${aligned.status}${aligned.error_ms ? ` (${Math.abs(aligned.error_ms)} ms ${aligned.error_ms < 0 ? 'early' : 'late'})` : ''} · picture ${(aligned.latency_ms / 1000).toFixed(2)} s behind · held back ${(aligned.delay_ms / 1000).toFixed(2)} s` : `OBS sync: ${aligned.status}`;
-          const bad = aligned.status === 'out of sync' || aligned.status.startsWith('fell behind') || aligned.status.startsWith('no picture');
+          const bad = aligned.status === 'out of sync' || aligned.status.startsWith('fell behind') || aligned.status.startsWith('no picture') || aligned.status.startsWith('held too long');
           const tag = node('p', text); tag.className = bad ? 'app-version recording-warning' : 'app-version'; (bad ? alerts : upkeep).append(tag);
+          // Held too long by the camera relay, and waiting to be off air to be put right: a person may have it done now.
+          if (aligned.status === 'held too long by the relay: corrected once off air') {
+            const fix = node('button', 'Put right now');
+            fix.title = 'Lowers what the camera relay holds this camera by and opens its OBS source afresh: its picture stops for about 1.5 s, on air too.';
+            fix.onclick = async () => {
+              if (!await concert.sure(`Put ${camera.name} right now? Its picture stops for about a second and a half, on air too. Otherwise it is put right once it is off air.`)) return;
+              try { await api('/api/sync/relay-fix', { method: 'POST', body: JSON.stringify({ camera: camera.id }) }); fix.disabled = true; fix.textContent = 'Putting right…'; } catch (e) { concert.fail(e); }
+            };
+            alerts.append(fix);
+          }
         }
         const app = camera.app;
         if (app) {
