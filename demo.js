@@ -1655,9 +1655,10 @@
         : item(id, label, 'ready', `${said}.${e.matched_after != null ? ` Its match left it at ${e.matched_after}.` : ''}`);
     });
   }
-  // How OBS stands (obsapp.ObsApp.state), as the demonstration manager recorded it: open and answering, here always.
+  // How OBS stands (obsapp.ObsApp.state), as the demonstration manager recorded it: open, answering and drawing, here
+  // always (never 'frozen': the stand-in OBS's count of frames drawn goes on rising).
   function obsRead() {
-    return { state: 'answering', said: 'OBS is open and answering the manager', why: null, since: null, version: null, starting: false, can_start: false, cannot_start: null, last: null,
+    return { state: 'answering', said: 'OBS is open and answering the manager', why: null, since: null, version: null, starting: false, can_start: false, cannot_start: null, last: null, frozen: null,
       ...(cams()?.obs || {}), looked: now() };
   }
   function preshowRead() {

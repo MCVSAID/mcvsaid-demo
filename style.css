@@ -241,6 +241,7 @@ body.has-sidebar > header h1 { margin-top:0; }
 #pages .foot { padding:10px 10px 14px; border-top:1px solid var(--edge); }
 .pill { font-size:var(--text-xs); padding:4px 9px; border-radius:999px; background:#1e2c39; color:#cfe0ee; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 .pill.ok { background:#1f4d36; color:#bfe8cf; } .pill.warn { background:#5a4716; color:#ffe2a6; } .pill.fail { background:#7a2a22; color:#ffd9d2; }
+#live-top .obs-frozen { flex:1 0 100%; padding:8px 12px; border-radius:8px; background:#b3261e; color:#fff; font-weight:700; box-shadow:0 0 0 1px #ffd9d2 inset; }
 .pill.air { background:#1d3a50; color:#fff; font-weight:600; } .pill.off { color:#8aa0b4; }
 .pill.people { background:#3d2f5c; color:#e6dcff; font-weight:600; }
 /* Whether the AI is choosing the shots (nav.js aiState), on every page: a link to the shot switch. It flashes while the AI

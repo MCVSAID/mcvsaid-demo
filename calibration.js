@@ -62,8 +62,9 @@
     phone(state); now(state); cameras(state);
   }
 
-  // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, or open and not letting it in.
-  const obsAway = () => obs && (obs.state === 'closed' || obs.state === 'refusing') ? obs : null;
+  // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, or open and not letting it in. Or
+  // answering and frozen (no longer drawing pictures), when what would be measured through it stands still.
+  const obsAway = () => obs && (obs.state === 'closed' || obs.state === 'refusing' || obs.state === 'frozen') ? obs : null;
   // Start OBS: asks the manager to open it on its computer and waits for its remote control. An OBS that is open is
   // never started again or restarted, and nothing is put on air or recorded by it.
   const START_OBS = 'Start OBS';

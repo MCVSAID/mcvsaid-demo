@@ -472,13 +472,25 @@ window.concert = {
     const item = (text, kind, title) => { const span = document.createElement('span'); span.className = `pill ${kind}`; span.textContent = text; if (title) span.title = title; return span; };
     const onAir = director.problem ? null : director.pair ? director.pair.map(named).join(' + ') : director.on_air ? named(director.on_air) : director.scene || null;
     const state = ready ? { ok: ['Ready', 'ok'], warn: ['Check', 'warn'], fail: ['Not ready', 'fail'] }[ready.state] : null;
+    // OBS answering the manager but no longer drawing (obsapp.py, "obs" in /api/cameras): said in full across the top
+    // of every page, above the rest, since everything else OBS says (on air, recording, live) still reads as if all
+    // were well. Its words do not change while it lasts (how long is in its title), so they are read out once.
+    // Quitting OBS is the operator's: nothing here does it.
+    const frozen = data.obs?.state === 'frozen' ? data.obs : null;
+    const still = frozen ? ' OBS has stopped drawing pictures, so this is only what it says: what it records or streams now is not the show.' : '';
+    const frozenLine = frozen && document.createElement('strong');
+    if (frozenLine) {
+      const since = frozen.frozen?.seconds || 0;
+      frozenLine.className = 'obs-frozen'; frozenLine.textContent = `✖ ${frozen.said}.`;
+      frozenLine.title = `No new picture from OBS for ${since < 90 ? `${since} s` : `${Math.round(since / 60)} min`}. The manager does not quit or restart OBS: that is yours to do.`;
+    }
     const pills = [
       state && item(state[0], state[1], ready.state === 'ok' ? 'Ready for a show' : [...(ready.stopping || []), ...(ready.worth_checking || [])].join('\n')),
       onAir ? (said => item(`${said.word}: ${onAir}${said.suffix}`, said.kind, said.blank ? 'This camera is not sending a picture: the programme shows nothing until another camera is put on' : said.word === 'Programme' ? 'What OBS shows; it is neither streaming nor recording' : 'What OBS is streaming or recording'))(this.programme(director)) : item('Nothing on air', 'off'),
-      director.recording && item(`REC ${clock(director.recording.seconds)}`, 'rec', 'The programme is being recorded'),
+      director.recording && item(`REC ${clock(director.recording.seconds)}`, frozen ? 'warn' : 'rec', frozen ? `OBS says it is recording.${still}` : 'The programme is being recorded'),
       // Whoever is logged in, on every page: performers are being recognised (docs/PRIVACY_PERFORMER_LIBRARY.md).
       data.people_recognition && item('Performer recognition: ON', 'people', 'Consenting performers are being recognised for the show. Nobody else is identified.'),
-      director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting ? 'warn' : 'rec', 'OBS is streaming out'),
+      director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting || frozen ? 'warn' : 'rec', frozen ? `OBS says it is streaming.${still}` : 'OBS is streaming out'),
     ].filter(Boolean);
     // Whether the AI is choosing the shots, on every page: a link to the shot switch on the Show page.
     const ai = this.aiState(director);
@@ -489,7 +501,7 @@ window.concert = {
     }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[kind, ...pills].filter(Boolean));
+    live.replaceChildren(...[frozenLine, kind, ...pills].filter(Boolean));
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
     // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).

@@ -1816,8 +1816,10 @@ async function drawAll() {
           const p = camera.pacing, paced = p ? `; paced (${p.state}${p.used_ms ? `, its pictures came up to ${p.used_ms.most} ms after their time of a ${p.hold_ms} ms hold` : ''}${p.late_spells ? `, ${p.late_spells} time${p.late_spells === 1 ? '' : 's'} too late` : ''})` : '';
           // How late the relay itself sent what it held (relay.SendTiming): only said when it matters.
           const s = camera.sent_late, slow = s && (s.over || (s.most_ms || 0) > 20) ? `; the relay sent it up to ${Math.round(s.most_ms || 0)} ms late in the last minute${s.over ? `, ${s.over} piece${s.over === 1 ? '' : 's'} more than ${s.over_ms} ms late since it started` : ''}` : '';
-          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${paced}${slow}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
-          if (camera.spool_problem || (camera.state !== 'connected' && camera.problem)) line.className = 'recording-warning';
+          // Pieces of its stream that never arrived (streamloss.py): breaks in its packets' counters, said when there are any.
+          const l = camera.lost, missing = l && l.breaks ? `; ${l.minute} piece${l.minute === 1 ? '' : 's'} of its stream missing in the last minute (${l.sound_minute} in its sound), ${l.breaks} since the relay started` : '';
+          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${paced}${slow}${missing}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
+          if (camera.spool_problem || (camera.state !== 'connected' && camera.problem) || (l && l.minute >= 5)) line.className = 'recording-warning';
           list.append(line);
         }
         if (list.children.length) relaySystem.append(list);

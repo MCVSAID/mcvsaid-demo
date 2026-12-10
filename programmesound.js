@@ -103,7 +103,10 @@
           : !e.placed ? 'not placed yet: it has to hear what the leading camera hears, for a few seconds'
           : `${e.in_mix ? 'in the mix' : e.late ? 'out: its sound is arriving too late' : 'coming in'} · ${Math.abs(e.behind_ms)} ms ${e.behind_ms >= 0 ? 'behind' : 'ahead'}`
             + `${e.drift_ppm ? `, drifting ${Math.abs(e.drift_ppm)} parts in a million` : ''}${e.unsteady_ms != null ? `, steady to ${e.unsteady_ms} ms` : ''}${e.flipped ? ' · turned the right way up' : ''}`;
-        const item = node('li', `${c.name}: ${what}${quiet && e ? ' · read from the camera itself (it sends no sound in its stream over SRT)' : ''} · level `);
+        // Sound of its own that went missing on the way here, filled with silence of the same length so the mix keeps its
+        // pace (camerasound.Recorder's fill): said, since each one is a hole in that microphone.
+        const f = (m.filled || {})[c.name], lost = f && f.gaps ? ` · ${f.gaps} stretch${f.gaps === 1 ? '' : 'es'} of its sound lost on the way here (${f.ms} ms in all), filled with silence` : '';
+        const item = node('li', `${c.name}: ${what}${quiet && e ? ' · read from the camera itself (it sends no sound in its stream over SRT)' : ''}${lost} · level `);
         const level = document.createElement('input'); level.type = 'number'; level.min = -30; level.max = 24; level.step = 1; level.disabled = busy;
         level.value = db === null ? '' : db || 0; level.placeholder = 'out'; level.setAttribute('aria-label', `${c.name}: level in the mix, decibels (empty: left out)`);
         level.onchange = () => send({ mix_db: { camera: c.id, db: level.value === '' ? null : Math.max(-30, Math.min(24, Number(level.value) || 0)) } });

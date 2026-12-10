@@ -39,14 +39,18 @@
   }
 
   // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, where Start OBS opens it on the
-  // manager's computer, or open and not letting the manager in, which is put right at that computer.
+  // manager's computer, or open and not letting the manager in, which is put right at that computer. Or answering and
+  // frozen (no longer drawing pictures): quit and opened again at that computer, never from here.
   let opening = false;
   function obsLine(obs) {
-    const away = obs && (obs.state === 'closed' || obs.state === 'refusing');
+    const frozen = obs?.state === 'frozen';
+    const away = obs && (obs.state === 'closed' || obs.state === 'refusing' || frozen);
     $('#obs-away').hidden = !away;
     if (!away) return;
+    $('#obs-away b').textContent = frozen ? 'OBS is frozen' : 'OBS is not answering';
     const busy = opening || obs.starting;
-    $('#obs-said').textContent = busy ? 'OBS is being started on the manager’s computer: waiting for its remote control to answer.'
+    $('#obs-said').textContent = frozen ? `${obs.said.replace(/^OBS is frozen: /, '').replace(/^./, first => first.toUpperCase())}, at the manager’s computer. Nothing can be measured until it draws again.`
+      : busy ? 'OBS is being started on the manager’s computer: waiting for its remote control to answer.'
       : obs.state === 'closed' ? `OBS is closed on the manager’s computer: nothing can be measured until it is open. ${obs.can_start ? 'Start it from here.' : `${obs.cannot_start || 'It cannot be started from here'}.`}`
       : `${obs.said.replace(/\.$/, '')}. Nothing can be measured until the manager is let in: put that right in OBS, at the manager’s computer.`;
     $('#obs-start').hidden = !(obs.can_start || busy); $('#obs-start').disabled = busy;
