@@ -2028,7 +2028,7 @@ async function drawAll() {
       // the second made a change that had been taken look as if it had not.
       const where = !sync.target_ms ? '' : holdAsked && Math.abs(sync.target_ms - holdAsked) >= 60 ? `(set to ${holdAsked} ms; the cameras are at ${sync.target_ms} ms and follow within about ten seconds) ` : `(the cameras are at ${sync.target_ms} ms) `;
       if (holdAsked && sync.target_ms && Math.abs(sync.target_ms - holdAsked) < 60) holdAsked = 0;
-      const holdRow = node('label', 'Look-ahead: keep the programme at least '); holdRow.append(hold, node('span', ` ms behind real life ${where}`), holdSet, holdSaid, node('small', `0 to ${most}. 0 means no more than the slowest camera needs. More gives the shot chooser longer to look, and to change its mind, before a moment is on air; the recording and stream run that much later, and a shot chosen by hand lands that much ahead of what the audience sees. OBS holds the extra in system memory: at 5000 ms about 1.5 GB for a 4K camera and 0.65 GB for a 1440p one.`)); syncPanel.append(holdRow);
+      const holdRow = node('label', 'Look-ahead: keep the programme at least '); holdRow.append(hold, node('span', ` ms behind real life ${where}`), holdSet, holdSaid, node('small', `0 to ${most}. 0 means no more than the slowest camera needs. More gives the shot chooser longer to look, and to change its mind, before a moment is on air; the recording and stream run that much later, and a shot chosen by hand lands that much ahead of what the audience sees. ${most > 6000 ? 'The camera relay holds it, compressed: about 3 MB a second for a 4K camera. A network camera over NDI is held in OBS as pictures instead, about 0.4 GB more for each second of a 4K one.' : 'With the camera relay off OBS holds it in system memory: at 5000 ms about 1.5 GB for a 4K camera and 0.65 GB for a 1440p one. Up to 8000 ms with the relay on.'}`)); syncPanel.append(holdRow);
       const called = identifier => cameras.find(c => c.id === identifier)?.name || identifier;
       // A camera that fell well behind after a stall: say so, and count down to the restart of its OBS source.
       for (const [identifier, state] of Object.entries(sync.cameras || {})) if (state.fell_behind_ms) {
@@ -2466,6 +2466,18 @@ async function drawAll() {
         latency.onchange = () => send(camera, 'settings.update', { latency_ms: Number(latency.value) }, 'Change latency');
         const latencyRow = node('label', 'Latency '); latencyRow.append(latency);
         picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency. On Wi-Fi choose 500 ms or more: OBS sync holds every camera to one delay, so a longer latency does not put this one out of step.'));
+        // The phone's send queue: what it keeps waiting while the Wi-Fi cannot take it. Full, it drops the oldest, which
+        // OBS heard as sound lagging and restarted (2026-12-09, 19:38: a 1.4 s stall, 32 items).
+        const queue = document.createElement('select');
+        queue.setAttribute('aria-label', 'Send queue');
+        const queued = t.capture?.srtQueueDepth;
+        for (const [label, items] of [['32 items, about 0.4 s', 32], ['64 items, about 0.8 s', 64], ['96 items, about 1.2 s', 96], ['128 items, about 1.7 s', 128]]) {
+          const option = node('option', label); option.value = items; option.selected = items === (queued ?? 32); queue.append(option);
+        }
+        queue.disabled = latency.disabled;
+        queue.onchange = () => send(camera, 'settings.update', { queue_depth: Number(queue.value) }, 'Change send queue');
+        const queueRow = node('label', 'Send queue '); queueRow.append(queue);
+        picture.append(queueRow, node('small', 'How much the phone keeps waiting while the Wi-Fi stalls (at 4K with sound), before it drops the oldest. With the relay pacing the cameras, 128 lets a stall of up to about 1.5 s arrive late rather than go missing; afterwards the phone sends what it kept in a burst. Stop the stream to change it.' + (queued == null ? ' This phone does not say its queue until camera app 0.9.80: 32 unless changed.' : '')));
         // Stream picture size. Larger pictures cost heat on the phone and Wi-Fi for everyone.
         if (t.capabilities?.video_heights) {
           const sizes = { 1080: ['1080p · 7 Mbps', 7], 1440: ['1440p · 12 Mbps', 12], 2160: ['4K · 25 Mbps', 25] };

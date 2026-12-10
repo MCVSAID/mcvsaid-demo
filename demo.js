@@ -2237,7 +2237,7 @@
     framesSaid(camera);               // what its Timing line said of its frame times, kept before anything here changes it
     if ('delay_ms' in body) {
       const delay = Number(body.delay_ms);
-      if (!(delay >= 0 && delay <= 6000)) return answer({ detail: 'A delay is from 0 to 6000 ms' }, 400);
+      if (!(delay >= 0 && delay <= 8000)) return answer({ detail: 'A delay is from 0 to 8000 ms' }, 400);
       camera.delay_ms = done.delay_ms = Math.round(delay);
       // Set while the phones are being lined up, it follows them from then on (sync.py hold_network).
       const follows = camera.delay_follows = done.follows = !!(cams().sync?.enabled && cams().sync?.target_ms);
