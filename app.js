@@ -1814,7 +1814,9 @@ async function drawAll() {
           const said = camera.state === 'connected' ? `passing ${camera.mbps.toFixed(1)} Mb/s to OBS` : camera.state === 'listening' ? 'waiting for the camera to stream' : `${camera.state}${camera.problem ? `: ${camera.problem}` : ''}`;
           const held = camera.delay_ms ? `; holding it ${(camera.delay_ms / 1000).toFixed(1)} s before OBS (${((camera.held_bytes || 0) / 1048576).toFixed(0)} MB)` : '';
           const p = camera.pacing, paced = p ? `; paced (${p.state}${p.used_ms ? `, its pictures came up to ${p.used_ms.most} ms after their time of a ${p.hold_ms} ms hold` : ''}${p.late_spells ? `, ${p.late_spells} time${p.late_spells === 1 ? '' : 's'} too late` : ''})` : '';
-          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${paced}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
+          // How late the relay itself sent what it held (relay.SendTiming): only said when it matters.
+          const s = camera.sent_late, slow = s && (s.over || (s.most_ms || 0) > 20) ? `; the relay sent it up to ${Math.round(s.most_ms || 0)} ms late in the last minute${s.over ? `, ${s.over} piece${s.over === 1 ? '' : 's'} more than ${s.over_ms} ms late since it started` : ''}` : '';
+          const line = node('li', `${camera.name} (UDP ${camera.port}): ${said}${held}${paced}${slow}${camera.spool_problem ? `; NOT KEPT: ${camera.spool_problem}` : ''}.`);
           if (camera.spool_problem || (camera.state !== 'connected' && camera.problem)) line.className = 'recording-warning';
           list.append(line);
         }
