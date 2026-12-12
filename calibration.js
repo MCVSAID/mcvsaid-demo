@@ -21,6 +21,8 @@
     if (m.state === 'set') return `${what}: timing set to ${m.trim_ms} ms from the stage beacon (it was heard ${late(m.off_ms)} against the leading camera’s picture)`;
     if (m.state === 'checked') return `${what}: timing left at ${m.trim_ms} ms, checked from the stage beacon (heard ${late(m.off_ms)}, within what that reading can tell)`;
     if (m.state === 'left') return `${what}: the stage beacon heard it ${late(m.off_ms)} and set nothing (it is still ${m.trim_ms} ms): ${m.why}`;
+    // Read, and further after its picture than any timing can take out (mixlate.py): a problem, said as one.
+    if (m.beyond) return `${what}: ${m.problem}`;
     return `${what} not timed from the stage beacon: ${m.why}`;
   }
   async function api(path, body) {
@@ -238,7 +240,8 @@
     const what = { sync: 'Sound', timing: 'Network camera timing', walk: 'Camera by camera', beacon: 'From the stage beacon' }[run.kind] || 'Colour';
     const when = new Date(run.started * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const head = node('p'); head.append(node('b', `${what}, `), node('span', `started ${when} by ${run.by_name}: `),
-      node('span', run.state === 'running' ? run.said : run.state === 'done' ? 'done.' : `${run.state}. ${run.problem || ''}`, run.state === 'failed' ? 'bad' : ''));
+      // Done, and not well: a run that found something it could not put right says so here, not "done." alone.
+      node('span', run.state === 'running' ? run.said : run.state === 'done' ? (run.problem ? `done, with a problem. ${run.problem}` : 'done.') : `${run.state}. ${run.problem || ''}`, run.state === 'failed' || (run.state === 'done' && run.problem) ? 'bad' : ''));
     body.append(head);
     // From the stage beacon: this page drives it, and answers what it asks; another page may take it over while it waits.
     if (run.state === 'running' && run.kind === 'beacon') {
@@ -462,6 +465,7 @@
         const rests = !mixed.rests_on ? '' : ` ${mixed.unsure_ms ? `To within about ${mixed.unsure_ms} ms, resting` : 'Resting'} on ${mixed.rests_on.join('; ')}.`;
         const words = mixed.state === 'set' ? `The programme mix: ${heard}. Its timing is set to ${mixed.trim_ms} ms, from ${mixed.from_ms}.${rests}`
           : mixed.state === 'checked' ? `The programme mix: ${heard}, which is within what this reading can tell. Its timing is left at ${mixed.trim_ms} ms, and counts as checked.${rests}`
+          : mixed.beyond ? `The programme mix: ${heard}. ${mixed.problem}`
           : mixed.off_ms != null ? `The programme mix: ${heard}. Nothing was changed (its timing is still ${mixed.trim_ms} ms): ${mixed.why}.${rests}`
           : `The programme mix’s timing was not measured: ${mixed.why}${mixed.clear_db != null ? ` (its hiss ${mixed.clear_db} dB clear)` : ''}.${mixed.kept ? ' OBS’s recording of it is kept on this computer, with what it was read for, to be looked into (the one before it replaced).' : ''}`;
         // The mixing desk on air: it was held where it was played from while OBS recorded (Manager.mix_recorded), and

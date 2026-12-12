@@ -73,6 +73,40 @@
     container.append(list);
   }
 
+  // The model this computer runs for the director (ai.py MODELS, the setting ai_model): the chosen one, and the other
+  // with what is known of it. One that is not here yet is downloaded first; choosing restarts a running model.
+  function models(container) {
+    const offered = state.models || [];
+    if (offered.length < 2 || !state.steps.some(s => s.id === 'model')) return;
+    const chosen = offered.find(m => m.chosen) || offered[0];
+    const box = fold('models', `The model on this computer: ${chosen.name}`);
+    const list = el('div', null, 'ai-levels');
+    for (const model of offered) {
+      const card = el('article', null, `ai-level${model.chosen ? ' chosen' : ''}`);
+      card.append(el('h3', model.name + (model.chosen ? ' (chosen)' : '')), el('p', model.about));
+      const job = model.job;
+      if (model.chosen) { /* its download and its service are the steps above */ }
+      else if (job?.state === 'running') {
+        const bar = el('progress'); if (job.progress != null) { bar.max = 1; bar.value = job.progress; }
+        card.append(bar, el('small', ` ${job.detail || 'downloading…'}`));
+      } else if (model.here) {
+        card.append(el('small', '✓ Its files are on this computer. '));
+        const use = el('button', `Use ${model.name}`);
+        use.onclick = async () => {
+          if (!await concert.sure(`Have this computer run ${model.name} for the director? If the model is running it restarts with ${model.name}: up to 90 s without the model, in which the rules choose the shots.`, { ok: `Use ${model.name}` })) return;
+          send({ model: model.id });
+        };
+        card.append(use);
+      } else {
+        if (job?.state === 'failed') card.append(el('small', `Did not work: ${shorten(job.detail)} `, 'warn'));
+        const fetch = el('button', `Download (about ${model.gigabytes} GB)`); fetch.onclick = () => send({ run: `model:${model.id}` });
+        card.append(el('small', 'Not on this computer yet. '), fetch);
+      }
+      list.append(card);
+    }
+    box.append(list); container.append(box);
+  }
+
   function panel(container, where) {
     container.replaceChildren(el('h2', 'AI assistance'));
     if (failed) container.append(el('p', failed, 'warn'));
@@ -112,10 +146,10 @@
         };
         line.append(' ', go);
       }
-      steps(more); levels(more, current); container.append(more);
+      steps(more); models(more); levels(more, current); container.append(more);
     } else {
       container.append(el('p', state.ready ? `${state.name} is set up and in use.` : `${state.name}: ${done} of ${total} steps done.`));
-      steps(container); const other = fold('system-levels', 'Other levels'); levels(other, current); container.append(other);
+      steps(container); models(container); const other = fold('system-levels', 'Other levels'); levels(other, current); container.append(other);
     }
   }
 
@@ -134,7 +168,7 @@
   async function load() {
     const visible = ['#ai-setup', '#ai-system'].some(id => { const c = document.querySelector(id); return c && !c.hidden; });
     if (!visible || typeof csrf === 'undefined' || !csrf || (window.concert?.session?.role || 'admin') !== 'admin') return;
-    const running = state?.steps?.some(s => s.job?.state === 'running');
+    const running = state?.steps?.some(s => s.job?.state === 'running') || state?.models?.some(m => m.job?.state === 'running');
     if (state && Date.now() - loadedAt < (running ? 2000 : 15000)) { draw(); return; }
     try { state = await api('/api/ai'); failed = null; } catch (error) { failed = error.message; }
     loadedAt = Date.now(); draw();

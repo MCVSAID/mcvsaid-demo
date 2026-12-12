@@ -1755,10 +1755,21 @@
     // OBS itself, first (preshow.obs_app, obsapp.py): the demonstration's OBS is always open and answering.
     const obs = obsRead();
     const groups = [{ id: 'obs', title: 'OBS', items: [item('obs', 'OBS on this computer', 'ready', `Open, and answering the manager${obs.version ? ` (OBS ${obs.version})` : ''}.`)], empty: null },
+      // What else this computer is doing (preshow.computer, otherload.py): the demonstration's computer runs the show and
+      // little else, and nobody else is logged in on it.
+      { id: 'computer', title: 'This computer', items: [item('other-programs', 'Programs that are not the show’s', 'ready',
+        'Using 0.5 of this computer’s 18 processor cores. The show’s own programs (OBS, the manager, the camera relay, the model) are using 3.4, the system 0.6.')], empty: null },
       { id: 'lip-sync', title: 'Lip sync, camera by camera', items: lips, empty: null }, { id: 'programme', title: 'Programme sound', items: programme, empty: null },
       ...(net.length ? [{ id: 'network', title: 'Network cameras', items: net, empty: null }] : []),
       ...(colour.length || chartItems(item, clock).length ? [{ id: 'colour', title: 'Colour match', items: [...colour, ...chartItems(item, clock)], empty: null }] : []),
       { id: 'relay', title: 'Camera relay', items: [item('relay', 'Camera relay: same release as the manager', 'ready', `Both are on ${version}.`)], empty: null },
+      // Each phone's battery (preshow.power, rundown.py): the demonstration's phones sit on chargers that keep up, and
+      // say what those offer (charger.py).
+      ...(phones.some(c => c.online && c.telemetry?.battery_percent != null) ? [{ id: 'power', title: 'Power: each phone’s battery', empty: null, items: phones.filter(c => c.online && c.telemetry?.battery_percent != null).map(c =>
+        c.telemetry.battery_charging === false ? item(`power:${c.id}`, `${c.name}: power`, 'todo', `On battery at ${c.telemetry.battery_percent}%: not on power.`, 'Plug it into its charger', '/cameras')
+          : item(`power:${c.id}`, `${c.name}: power`, 'ready', c.telemetry.streaming ? `On its charger at ${c.telemetry.battery_percent}%, and keeping its level while it streams.`
+            : c.telemetry.charger_max_w != null ? `On its charger at ${c.telemetry.battery_percent}%; its charger offers ${c.telemetry.charger_max_w} W${c.telemetry.video_height >= 2160 ? ' (streaming 4K takes about 7 W)' : ''}. Whether it keeps up with streaming shows once it has streamed for a few minutes.`
+            : `On its charger at ${c.telemetry.battery_percent}%. Whether the charger keeps up with streaming shows once it has streamed for a few minutes.`)) }] : []),
       { id: 'connections', title: 'Connections in the last hour', items: links, empty: null }];
     const counts = { ready: 0, todo: 0, unknown: 0, idle: 0 };
     groups.forEach(g => g.items.forEach(i => counts[i.state]++));
@@ -2140,7 +2151,11 @@
     const chosen = S.programmeSound || null, list = (cams()?.cameras || []).filter(c => c.id);
     const auto = chosen?.others === 'auto', open = list.find(c => c.id === chosen?.camera)?.name, mixed = chosen?.others === 'mixed';
     // The programme mix (mixer.py), as the manager reports it: every other camera placed, followed and in the mix.
-    const mix = mixed ? { going: true, in_programme: true, source: 'Programme mix', offset_ms: 1240, trim_ms: S.mixTrim?.trim_ms ?? MIX_USUAL, measured: mixKept(), db: S.mixDb || {},
+    // Whether the mix has gone late against its picture while it ran (mixlate.py): in the demo it never has, so the page
+    // shows what would be done if it did, which can be chosen, and nothing to put right.
+    const late = { state: 'in_time', late_ms: null, sure: null, by: null, since: null, said: null, do: null, estimate_ms: 0, obs_ms: 0, pace_ms: 0, restarts: [],
+      pace: { ms: 391.4, level: true, spread_ms: 31.2, seconds: 20, for_s: 600 }, restart: S.mixLateRestart || 'idle', by_itself: false, limit_ms: 150 };
+    const mix = mixed ? { going: true, in_programme: true, source: 'Programme mix', offset_ms: 1240, trim_ms: S.mixTrim?.trim_ms ?? MIX_USUAL, measured: mixKept(), db: S.mixDb || {}, late,
       cameras: Object.fromEntries(list.filter(c => c.id !== chosen.camera).map((c, i) => [c.name, { placed: true, in_mix: (S.mixDb || {})[c.id] !== null, late: false, readings: 90,
         behind_ms: [4.31, -11.87, 7.02, 2.4, -3.3][i % 5], drift_ppm: [22.1, -8.4, 3.9, 14.2, -17.6][i % 5], unsteady_ms: [0.0036, 0.0051, 0.0044, 0.0029, 0.0062][i % 5], read_ago: 2, flipped: false }])) } : null;
     // A network camera's own input volume (tenveo.py), as the manager reads it from the camera.
@@ -2152,7 +2167,11 @@
     const mixLevelled = desk?.on_air?.on_air ? { gain_db: 0, state: 'left alone: the mixing desk is on air, its mix set by hand on the Mixing desk tab' } : { level_db: -24, room_db: -47.5, gain_db: 15, state: 'levelled' };
     const levelled = { on: !!S.soundLevel, target_db: -9, problem: null, sources: S.soundLevel ? Object.fromEntries(list.filter(c => !chosen || mixed === false && (chosen.others !== 'muted' || c.id === chosen.camera)).slice(0, mixed ? 0 : 6)
       .map((c, i) => [c.name, auto ? { state: 'left alone: the automixer is working the faders' } : { level_db: -28 - i * 2, room_db: -46 - i * 3, gain_db: 16 + i * 2, state: i === 2 ? 'as far up as the room’s own sound allows' : 'levelled' }]).concat(mixed ? [['Programme mix', mixLevelled]] : [])) : {} };
-    return { lip_sync_ms: S.lipSync || 0, level: levelled, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
+    // OBS's audio monitoring (monitoring.py), as the manager keeps it: off on the sources it has muted in OBS, which are
+    // every camera's while the mix carries the programme, and every one but the chosen camera's when that one is heard alone.
+    const quiet = mixed ? list : chosen && chosen.others === 'muted' ? list.filter(c => c.id !== chosen.camera) : [];
+    const monitoring = { on: true, narrowed: Object.fromEntries(quiet.map(c => [c.name, 'Monitor and Output'])), problem: null, refused: {}, unheard: null };
+    return { lip_sync_ms: S.lipSync || 0, level: levelled, monitoring, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
       desk, desk_others: chosen?.desk || null,
       automix: auto ? { open, heard: open, clarity_db: Object.fromEntries(list.slice(0, 3).map((c, i) => [c.name, [14.5, 4.2, 1.8][i]])), changes: 3 } : null, mix, measured: chosen ? { at: Date.now() / 1000 - 40, readings: {}, moved: list[2] ? { [list[2].name]: -6 } : {} } : null,
       calibration: S.calibration || null, flash_page: '/sync-flash',
@@ -2781,6 +2800,7 @@
       d.enabled = body.mode !== 'hand'; if (body.mode !== 'hand') S.aiChoosing = body.mode === 'ai'; S.nextCut = t + 6;
     }
     if (body.nudge === 'quiet') d.nudge_quiet = true;       // "Not this show"
+    if (typeof body.ease_for_obs === 'boolean' && d.pace) d.pace.easing = body.ease_for_obs;     // rest the model while OBS draws late (modelpace.py)
     if (body.camera_focus && typeof body.camera_focus === 'object') focusPost(body.camera_focus);
     if (typeof body.audio_cues_from_desk === 'boolean') { S.deskCuesOff = !body.audio_cues_from_desk; directorSound(); }
     if (Array.isArray(body.favoured_splits)) d.favoured_splits = body.favoured_splits.filter(p => Array.isArray(p) && p.length === 2).map(p => [...p].sort());
@@ -3190,6 +3210,18 @@
     }
     if (path === '/api/power/plug' || path === '/api/power/login') { note('This is a demo: the plugs’ settings stay as they are, and no login is kept.'); return answer(cams().power); }
     if (path === '/api/keep-awake') { note('This is a demo: keeping the Mac awake is only shown, and the schedule stays as it is.'); return answer(cams().keep_awake || {}); }
+    if (path === '/api/ai' && (typeof body.model === 'string' || String(body.run || '').startsWith('model:'))) {
+      // The model this computer runs for the director (ai.py MODELS, AI assistance on the Director page): chosen as on a
+      // manager, which downloads one that is not there yet and restarts a running model as the one chosen. None runs here.
+      const report = S.answers['/api/ai'] || {}, models = report.models || [];
+      const wanted = models.find(m => m.id === (typeof body.model === 'string' ? body.model : String(body.run).slice(6)));
+      if (!wanted) return answer({ detail: `the model must be one of ${models.map(m => m.id).join(', ')}` }, 400);
+      if (typeof body.model === 'string') {
+        for (const model of models) model.chosen = model === wanted;
+        note(`In the demo no model runs: on a real manager a running model restarts as ${wanted.name}, and the director asks it by that name.`);
+      } else { wanted.here = true; note(`In the demo nothing is downloaded: on a real manager ${wanted.name} (about ${wanted.gigabytes} GB) comes from its publisher’s page.`); }
+      save(); return answer(report);
+    }
     if (path === '/api/director') return directorPost(body);
     if (path === '/api/remote') return remotePost(body);
     if (path === '/api/remote/press') return remotePress(body);
@@ -3261,6 +3293,11 @@
       if (body.input_volume) { S.inputVolume = { ...(S.inputVolume || {}), [body.input_volume.camera]: body.input_volume.value }; save(); return answer(programmeSound()); }
       if (body.level) { if (typeof body.level.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400); S.soundLevel = body.level.on; save(); return answer(programmeSound()); }
       if (body.mix_db) { S.mixDb = { ...(S.mixDb || {}), [body.mix_db.camera]: body.mix_db.db }; netSound(); save(); return answer(programmeSound()); }
+      if ('mix_late_restart' in body) {
+        // What is done when the programme mix is found late (mixlate.py): kept in the tab, as the manager keeps it in its settings.
+        if (!['idle', 'always', 'never'].includes(body.mix_late_restart)) return answer({ detail: 'mix_late_restart is idle (by itself before the show only), always or never' }, 400);
+        S.mixLateRestart = body.mix_late_restart; save(); return answer(programmeSound());
+      }
       if (body.desk_mix) {
         // The desk's mix by hand (deskmix.change), and bypass: kept in the tab, as the manager keeps them in its settings.
         const wrong = deskMixChange(body.desk_mix);
@@ -3277,6 +3314,12 @@
       S.soundChangedAt = now();
       netSound();                           // a camera that sends no sound in its stream says on its card where its sound is heard now
       save(); return answer(programmeSound());
+    }
+    if (path === '/api/programme-mix/restart') {
+      // "Start the mix afresh" (Manager.mix_restart_by_hand), as the manager answers: refused with no mix running. In
+      // the demo nothing is heard, so nothing changes but that it was pressed.
+      if (S.programmeSound?.others !== 'mixed') return answer({ detail: 'The programme mix is not running: Programme sound is not the mix, or its leading camera is not streaming' }, 409);
+      return answer(programmeSound());
     }
     if (path === '/api/sync/measure') {
       // One camera's lip sync from the room's sound, no flashes (lipsync.py), as the manager answers: in the demo the

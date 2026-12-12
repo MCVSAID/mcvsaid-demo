@@ -118,7 +118,7 @@
       const set = Object.values(colour?.cameras || {}).filter(c => c.camera).map(c => `   ${c.name}${own(c).replace('\n   ', ': ')}`);
       const beacon = b => b.why ? `Stage beacon: did not measure (${b.why})` : `Stage beacon (${b.beacon}): ${b.settled.length ? `settled ${b.settled.join(', ')}` : 'settled no camera'}${Object.keys(b.left).length ? `; left to walk to: ${Object.keys(b.left).join(', ')}` : ''}`;
       const left = Object.entries(run.result?.left || {}).map(([what, why]) => `Left for the check on a phone: ${what}, ${why}`);
-      return `${run.kind === 'beacon' ? 'From the stage beacon' : 'Camera by camera'}, done.\n` + [...left, ...(run.result?.beacon && !run.result.beacon.skipped ? [beacon(run.result.beacon)] : []), ...Object.values(run.result?.cameras || {}).map(c => `${c.name}: ${c.set_ms != null ? `lip sync ${c.set_ms} ms` : c.skipped ? 'skipped' : `not measured, ${c.why}`}`),
+      return `${run.kind === 'beacon' ? 'From the stage beacon' : 'Camera by camera'}, done${run.problem ? `, with a problem: ${run.problem}` : '.'}\n` + [...left, ...(run.result?.beacon && !run.result.beacon.skipped ? [beacon(run.result.beacon)] : []), ...Object.values(run.result?.cameras || {}).map(c => `${c.name}: ${c.set_ms != null ? `lip sync ${c.set_ms} ms` : c.skipped ? 'skipped' : `not measured, ${c.why}`}`),
         ...(colour && !colour.skipped ? [colour.why ? `Colour: not matched, ${colour.why}` : !colour.reference ? 'Colour: no camera’s chart was read' : `Colour: matched to ${colour.reference}${colour.in_obs ? ', in OBS' : colour.held ? ' (measured only: not put on the pictures; look at it on the Colour page)' : ''}`, ...set] : [])].join('\n');
     }
     if (run.kind === 'sync') {

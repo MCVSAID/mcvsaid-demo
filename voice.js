@@ -224,7 +224,8 @@ window.listenTo = (v, pick, disabled) => {
     const list = node('ul', '');
     for (const camera of t.cameras) {
       for (const target of camera.targets) {
-        const item = node('li', `${camera.name}: ${target.name} · heard as ${quoted(target.phrases.map(p => p.phrase))}`);
+        const own = target.phrases.filter(p => !p.station), station = target.phrases.filter(p => p.station);
+        const item = node('li', `${camera.name}: ${target.name} · heard as ${quoted(own.map(p => p.phrase))}${station.length ? ` · and, called like a camera, by the words of the station it is at: ${quoted(station.map(p => p.phrase))}` : ''}`);
         if (target.phrases.some(p => p.shared)) { item.append(node('span', ' · a phrase another target has too: neither acts on it')); item.className = 'recording-warning'; }
         list.append(item);
       }

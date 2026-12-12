@@ -860,6 +860,21 @@ function startObsButton(obs) {
   };
   return button;
 }
+// "Start the mix afresh" (POST /api/programme-mix/restart): what puts right a programme mix OBS plays late (mixlate.py).
+// About ten seconds with the cameras' own microphones, so it asks first while OBS records or streams.
+let mixRestartSaid = '';
+function mixRestartButton(live) {
+  const button = node('button', 'Start the mix afresh');
+  button.title = 'Stops the programme mix and starts a new one, which OBS takes up with a new timing: the cameras’ own microphones are heard for about ten seconds meanwhile. Time the mix again afterwards (Before the show).';
+  button.onclick = async () => {
+    if (live && !await concert.sure('Start the mix afresh now?\nOBS is recording or streaming: the cameras’ own microphones are on air for about ten seconds while the mix begins anew.', { ok: 'Start the mix afresh' })) return;
+    button.disabled = true; mixRestartSaid = 'Starting the mix afresh…'; refresh();
+    try { await api('/api/programme-mix/restart', { method: 'POST', body: '{}' }); mixRestartSaid = `${new Date().toLocaleTimeString()} The mix was started afresh: the cameras’ own microphones stand in for a few seconds. Time it again before trusting its lip sync (Before the show).`; }
+    catch (error) { mixRestartSaid = `The mix was not started afresh: ${error.message}`; }
+    refresh();
+  };
+  return button;
+}
 function scenesButton() {
   const button = node('button', 'Refresh OBS scenes');
   button.title = 'Makes in OBS what the cameras need and it does not have: a listening source for each camera, its full-screen scene and its split screens. Nothing is changed or removed.';
@@ -1441,6 +1456,13 @@ async function drawAll() {
       for (const [value, text] of [['person', 'the whole person (zooms least)'], ['waist', 'head to waist'], ['chest', 'head and chest'], ['face', 'the face (zooms most)'], ['chest_only', 'the chest'], ['hips', 'the waist and hips'], ['hands', 'the hands'], ['face_hands', 'the face and hands together']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.zoom_focus || 'person') === value; focusPick.append(option); }
       focusPick.onchange = () => direct({ zoom_focus: focusPick.value });
       focus.append(focusPick); settings.append(focus);
+      // The model and OBS share one graphics chip (modelpace.py): rest the model while OBS draws frames late because of it.
+      if (director.pace && director.pace.watching && director.ai_tier !== 'none') {
+        const pace = director.pace, paceRow = node('label', ''), paceBox = document.createElement('input'); paceBox.type = 'checkbox'; paceBox.checked = pace.easing;
+        paceBox.onchange = () => direct({ ease_for_obs: paceBox.checked });
+        const resting = pace.eased ? ` · resting ${pace.rest_per_second_of_work} s for each second it works${pace.at_most ? ' (the most allowed)' : ''}` : '';
+        paceRow.append(paceBox, node('span', ` Rest the model while OBS draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); settings.append(paceRow);
+      }
       // Following the performer's eyes: the camera they look into goes on air. Scored on this computer from the phones' pictures.
       if (director.gaze) {
         const gaze = director.gaze, gazeRow = node('label', ''), gazeBox = document.createElement('input'); gazeBox.type = 'checkbox'; gazeBox.checked = gaze.enabled;
@@ -1575,6 +1597,16 @@ async function drawAll() {
           if (w.warn) note.className = 'recording-warning';
           program.append(note);
         }
+        // The model's pace against OBS's late frames (modelpace.py): what is seen of the two on one graphics chip, and what is done.
+        const pace = director.pace;
+        if (pace && pace.eased) {
+          const eased = node('p', `${pace.said || 'OBS drew frames late while the model worked'}. The model now rests ${pace.rest_per_second_of_work} s for each second it works, so the AI looks less often${pace.at_most ? '; that is the longest rest allowed (director_ai_ease_most_rest)' : ''}.`);
+          eased.className = 'recording-warning'; program.append(eased);
+        } else if (pace && pace.pressing && pace.said) {
+          const pressing = node('p', `${pace.said}. The model is not rested for it (director_ai_ease_for_obs is off).`);
+          pressing.className = 'recording-warning'; program.append(pressing);
+        } else if (pace && pace.no_help && pace.said) program.append(node('small', `${pace.said}: resting the model would not help, so it is not rested.`));
+        else if (pace && pace.rest_seconds > 0) program.append(node('small', `The model rests ${pace.rest_seconds} s after each question (director_ai_rest_seconds).`));
       }
       // OBS's own outgoing stream, to whatever service is set up in OBS.
       const live = director.streaming;
@@ -2004,6 +2036,24 @@ async function drawAll() {
       const label = node('label', ''); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = sync.enabled;
       box.onchange = async () => { try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify({ enabled: box.checked }) }); } catch (error) { concert.fail(error); } refresh(); };
       label.append(box, node('span', ' Keep camera feeds aligned in OBS automatically')); syncPanel.append(label);
+      // A camera out of step with the others (rotation.py): left out of the shots until it is lined up again, and, only
+      // when asked for, swapped for another while a person chooses the shots.
+      const stepSet = async change => { try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify(change) }); } catch (error) { concert.fail(error); } refresh(); };
+      const stepRow = node('label', ''), stepBox = document.createElement('input'); stepBox.type = 'checkbox'; stepBox.checked = sync.rotation !== false; stepBox.disabled = !sync.enabled;
+      stepBox.onchange = () => stepSet({ rotation: stepBox.checked });
+      stepRow.append(stepBox, node('span', ' Keep a camera that is out of step with the others off the programme until it is lined up again'));
+      const handRow = node('label', ''), handBox = document.createElement('input'); handBox.type = 'checkbox'; handBox.checked = !!sync.rotation_by_hand; handBox.disabled = !sync.enabled || sync.rotation === false;
+      handBox.onchange = () => stepSet({ rotation_by_hand: handBox.checked });
+      handRow.append(handBox, node('span', ' Also while I choose the shots: swap a camera that has been out of step on air for a minute for one that is in step'));
+      const outMs = Math.round(sync.out_of_step_ms || 150);
+      syncPanel.append(stepRow, node('small', `Out of step means its picture is shown ${outMs} ms or more before or after the others, by the timing in its picture. While the director chooses the shots it does not cut to such a camera, takes it off air if it is on, and chooses it again once it reads in step. One camera always stays: the nearest in step. A camera you put on air yourself is left for as long as your choice is held.`),
+        handRow, node('small', 'Off unless you switch it on. Ten seconds before the swap it is said across the top of every page, with Keep it on air to call it off; choosing another shot calls it off too. The camera is lined up off air and put back once it is in step, if the stand-in is still the shot. With this off, a camera out of step is only labelled while you choose the shots.'));
+      const astray = Object.entries(sync.out_of_step || {});
+      if (astray.length) {
+        const kept = director?.rotation?.kept_in || {};
+        const said = node('p', `Out of step now: ${astray.map(([identifier, entry]) => `${cameras.find(c => c.id === identifier)?.name || identifier} (${Math.abs(entry.ms)} ms ${entry.ms > 0 ? 'behind' : 'ahead'}${entry.sure ? '' : ', read once'}${kept[identifier] ? `; kept in the shots: ${kept[identifier]}` : ''})`).join(', ')}.`);
+        said.className = 'recording-warning'; syncPanel.append(said);
+      }
       const scenesRow = node('p'); scenesRow.append(scenesButton(), ' ', namesButton(), node('small', scenesSaid ? ` ${scenesSaid}` : ' Makes a source, a scene and split screens in OBS for any camera that has none, and gives them the cameras\' names.')); syncPanel.append(scenesRow);
       const states = Object.values(sync.cameras || {}), reading = states.filter(s => s.latency_ms != null);
       let summary = sync.problem ? `OBS sync cannot run: ${sync.problem}.`
@@ -2060,6 +2110,10 @@ async function drawAll() {
       // A camera OBS has no source for is put right from here.
       if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) readyPanel.append(scenesButton());
       if (scenesSaid) readyPanel.append(node('p', scenesSaid));
+      // The programme's sound late against its picture (mixlate.py, the System check's Programme sound): put right from here.
+      const mixLate = (answer.system?.checks || []).find(check => check.id === 'programme_mix' && check.status !== 'ok' && check.detail.includes('start the mix afresh'));
+      if (mixLate) readyPanel.append(mixRestartButton(Boolean(director?.recording || director?.streaming)));
+      if (mixRestartSaid && (mixLate || mixRestartSaid.startsWith('The mix was not'))) readyPanel.append(node('p', mixRestartSaid));
     }, { loose: true });
     // Actions for every camera at once.
     const fleet = document.querySelector('#fleet');
@@ -2395,7 +2449,19 @@ async function drawAll() {
           const trend = !camera.online || pace == null ? '' : Math.abs(pace) < 0.1 ? ' → steady' : pace > 0 ? ` ↗ rising ${pace.toFixed(1)}°/min` : ` ↘ falling ${Math.abs(pace).toFixed(1)}°/min`;
           fact(`${warmth.temperature_c.toFixed(1)} °C${trend}`, warmth.level === 'ok' || warmth.level === 'unknown' ? '' : 'warn').title = 'Temperature, and where it is heading';
         }
-        if (t.battery_percent != null) fact(`Battery ${t.battery_percent}%${t.battery_charging === false ? ', not charging' : ''}`, t.battery_charging === false ? 'warn' : '');
+        // On power and still losing charge (camera.battery: its level over time, rundown.py): how fast, and how long it has.
+        const losing = camera.online && camera.battery?.state === 'falling' ? camera.battery : null;
+        if (t.battery_percent != null) {
+          const left = losing && (losing.minutes_left < 60 ? `${Math.max(1, Math.round(losing.minutes_left))} min` : `${Math.floor(losing.minutes_left / 60)} h ${Math.round(losing.minutes_left % 60)} min`);
+          // Before it streams: what the phone says of its charger (camera app 0.9.81, charger.py). The Power line has the words.
+          const plugged = camera.online ? camera.battery?.charger : null;
+          const weak = plugged?.state === 'weak' && t.battery_charging !== false && !losing;
+          const chip = fact(`Battery ${t.battery_percent}%${t.battery_charging === false ? ', not charging' : losing ? ` ↘ losing ${Math.max(1, Math.round(losing.percent_per_hour))}% an hour on its charger` : weak ? ', weak charger' : ''}`, t.battery_charging === false || weak || (losing && losing.minutes_left <= 360) ? 'warn' : '');
+          if (losing) chip.title = `Plugged in, but its charger gives less than it uses: flat in about ${left} at this rate`;
+          else if (weak) chip.title = plugged.why === 'low_power' ? `Its charger offers ${plugged.max_w} W: less than streaming 4K takes (about ${plugged.needs_w} W)` : 'Plugged in, but its battery is not taking charge: see Power in its readiness';
+          else if (plugged && t.battery_charging !== false && (plugged.max_w != null || plugged.current_ma != null))
+            chip.title = [plugged.max_w != null && `Its charger offers ${plugged.max_w} W`, plugged.current_ma != null && `${Math.round(plugged.current_ma)} mA into the battery`].filter(Boolean).join('; ');
+        }
         if (Number.isFinite(storage.free_bytes)) fact(`${bytes(storage.free_bytes)} free${Number.isFinite(storage.estimated_seconds_to_full) ? ` · ${duration(storage.estimated_seconds_to_full)} of recording` : ''}`);
         if (!facts.childElementCount) fact('No readings from it yet.');
         card.append(facts);
@@ -2423,7 +2489,7 @@ async function drawAll() {
         if (heat) { for (const warned of heat.querySelectorAll('.recording-warning')) if (!(heatSaid && warned.classList.contains('outlook'))) alerts.append(warned.cloneNode(true)); more.append(heat); }
         // At a glance: what it sends, its battery, its network and its room; what it has not said is left out.
         const glance = [t.resolution, t.encoder_fps != null && `${Math.round(t.encoder_fps)} fps`, t.video_bitrate_mbps != null && `${t.video_bitrate_mbps} Mbps`,
-          t.battery_percent != null && `battery ${t.battery_percent}%${t.battery_charging === false ? ' (not charging)' : ''}`,
+          t.battery_percent != null && `battery ${t.battery_percent}%${t.battery_charging === false ? ' (not charging)' : losing ? ` (losing ${Math.max(1, Math.round(losing.percent_per_hour))}% an hour on its charger)` : ''}`,
           t.network === 'ethernet' ? 'wired Ethernet' : t.wifi_rssi_dbm != null && `Wi-Fi ${t.wifi_rssi_dbm} dBm`,
           Number.isFinite(storage.free_bytes) && `${bytes(storage.free_bytes)} free${Number.isFinite(storage.estimated_seconds_to_full) ? `, about ${duration(storage.estimated_seconds_to_full)} of recording` : ''}`].filter(Boolean);
         more.append(node('p', glance.length ? glance.join(' · ') : 'No readings from it yet.'));
@@ -2573,14 +2639,21 @@ async function drawAll() {
         const aligned = sync?.cameras?.[camera.id];
         if (aligned && camera.online) {
           const text = aligned.latency_ms != null ? `OBS sync: ${aligned.status}${aligned.error_ms ? ` (${Math.abs(aligned.error_ms)} ms ${aligned.error_ms < 0 ? 'early' : 'late'})` : ''} · picture ${(aligned.latency_ms / 1000).toFixed(2)} s behind · held back ${(aligned.delay_ms / 1000).toFixed(2)} s` : `OBS sync: ${aligned.status}`;
-          const bad = aligned.status === 'out of sync' || aligned.status.startsWith('fell behind') || aligned.status.startsWith('no picture') || aligned.status.startsWith('held too long');
+          const bad = aligned.status.startsWith('out of sync') || aligned.status.startsWith('fell behind') || aligned.status.startsWith('no picture') || aligned.status.startsWith('held too long');
           const tag = node('p', text); tag.className = bad ? 'app-version recording-warning' : 'app-version'; (bad ? alerts : upkeep).append(tag);
-          // Held too long by the camera relay, and waiting to be off air to be put right: a person may have it done now.
-          if (aligned.status === 'held too long by the relay: corrected once off air') {
+          // Out of step with the others (rotation.py): what that means for the shots, in the card's own words.
+          const astray = director?.rotation?.out?.[camera.id];
+          if (astray) {
+            const keptIn = director.rotation.kept_in?.[camera.id], doubt = !astray.sure;
+            const step = node('p', `Out of step: ${astray.why}. ${keptIn ? `Still in the shots (${keptIn}).` : doubt ? 'Not cut to until it is read again.' : 'Left out of the shots until it reads in step again.'}`);
+            step.className = 'app-version recording-warning'; alerts.append(step);
+          }
+          // Held too long by the camera relay, and waiting (to be off air, or to see whether it stays so): a person may have it done now.
+          if (aligned.fix_offered || aligned.status === 'held too long by the relay: corrected once off air') {
             const fix = node('button', 'Put right now');
             fix.title = 'Lowers what the camera relay holds this camera by and opens its OBS source afresh: its picture stops for about 1.5 s, on air too.';
             fix.onclick = async () => {
-              if (!await concert.sure(`Put ${camera.name} right now? Its picture stops for about a second and a half, on air too. Otherwise it is put right once it is off air.`)) return;
+              if (!await concert.sure(`Put ${camera.name} right now? Its picture stops for about a second and a half, on air too. Otherwise it is put right off air, once it has stayed late for a minute.`)) return;
               try { await api('/api/sync/relay-fix', { method: 'POST', body: JSON.stringify({ camera: camera.id }) }); fix.disabled = true; fix.textContent = 'Putting right…'; } catch (e) { concert.fail(e); }
             };
             alerts.append(fix);

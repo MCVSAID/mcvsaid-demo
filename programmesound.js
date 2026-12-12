@@ -75,6 +75,15 @@
           : heard.map(([name, s]) => `${name}: ${s.gain_db == null ? '' : `${s.gain_db > 0 ? '+' : ''}${s.gain_db} dB, `}${s.level_db == null ? '' : `heard at ${s.level_db} dB, `}${s.room_db == null ? '' : `the room at ${s.room_db} dB, `}${s.state}`).join(' · ')));
       }
     }
+    // OBS's audio monitoring (monitoring.py): switched off by the manager on the sources that are muted in OBS, where
+    // only silence was being monitored, and put back when they are heard again. Nothing to say while it has nothing off.
+    if (state.monitoring) {
+      const m = state.monitoring, off = Object.keys(m.narrowed || {}), refused = Object.entries(m.refused || {});
+      if (!m.on) parts.push(node('small', 'OBS’s audio monitoring is left as it is set in OBS: the manager’s keeping of it is switched off (obs_monitoring_keeper in config.json).'));
+      else if (off.length) parts.push(node('small', `OBS’s audio monitoring is switched off on ${off.join(', ')} while muted in OBS: a muted source’s monitoring plays only silence, and every monitored source costs OBS time in each frame it draws. Each is put back when it is heard again.`));
+      if (m.on && m.unheard) { const line = node('p', `${m.unheard}.`); line.className = 'recording-warning'; parts.push(line); }
+      if (m.on && (m.problem || refused.length)) parts.push(node('small', m.problem ? `OBS’s audio monitoring is waiting for OBS: ${m.problem}.` : `OBS’s audio monitoring: ${refused.map(([name, why]) => `${name}: ${why}`).join(' · ')}.`));
+    }
     if (state.camera && state.others === 'auto') {
       // The automixer: which microphone is open, and how clearly each hears someone now.
       const a = state.automix;
@@ -115,6 +124,31 @@
       }
       if (deskAlone) parts.push(line, node('small', `With the desk leading alone, the mix carries ${lead?.name || 'the leading camera'}’s microphone only when the desk goes off air (bypassed, or failed over); its timing below is that sound’s.`));
       else parts.push(line, list, node('small', 'Each phone’s sound runs on its own clock, a few parts in a million from the next, so microphones lined up once slide apart and sound hollow. Here each is followed against the leading camera’s and played a very little faster or slower to stay with it, then all are mixed into one source for OBS. It needs the camera relay on. A level left empty leaves that microphone out. What the room does is still there: a microphone far from the others is its own echo however well it keeps time.'));
+      // Whether the mix has gone late against its picture while it ran (mixlate.py): said, with one press to put it right,
+      // and whether the manager does that by itself.
+      const l = m.late;
+      if (l) {
+        const clockOf = at => new Date(at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+        if (l.state === 'late' || l.state === 'may_be_late') {
+          const warn = node('p', `${l.said} ${l.by_itself ? 'The manager is starting the mix afresh by itself, which clears it; time it again afterwards (Before the show).' : `${l.do}.`} `);
+          warn.className = 'recording-warning';
+          const again = document.createElement('button'); again.textContent = 'Start the mix afresh'; again.disabled = busy;
+          again.onclick = () => send({}, '/api/programme-mix/restart', 'Starting the mix afresh…', 'The mix was started afresh: the cameras’ own microphones stand in for a few seconds. Time it again before trusting its lip sync (Before the show).');
+          warn.append(again); parts.push(warn);
+        } else if (l.state === 'checking') {
+          parts.push(node('p', 'OBS restarted the mix’s sound a moment ago. Whether that left the programme’s sound late is being worked out from the pace the mix goes out at: about half a minute.'));
+        } else if ((l.restarts || []).length) {
+          const r = l.restarts[l.restarts.length - 1];
+          parts.push(node('small', `OBS last restarted the mix’s sound at ${clockOf(r.at)}${r.over_ms != null ? ` (over by ${Math.round(r.over_ms)} ms)` : ''}; by the pace the mix went out at, that left it ${Math.abs(l.estimate_ms)} ms ${l.estimate_ms >= 0 ? 'late' : 'early'}, which is within what is let pass (${l.limit_ms} ms). `));
+        }
+        const policy = document.createElement('select'); policy.setAttribute('aria-label', 'When the programme’s sound is found late'); policy.disabled = busy;
+        for (const [value, text] of [['idle', 'start the mix afresh by itself before the show; in a show, say so and wait for a press'], ['always', 'start the mix afresh by itself, in a show too (ten seconds of the cameras’ own microphones)'], ['never', 'only say so']]) {
+          const o = node('option', text); o.value = value; o.selected = l.restart === value; policy.append(o);
+        }
+        policy.onchange = () => send({ mix_late_restart: policy.value });
+        const row = node('p', 'When the programme’s sound is found late against its picture: '); row.append(policy);
+        parts.push(row, node('small', 'OBS plays the mix by its stream’s own time. When the mix reaches it late for a moment, OBS starts its sound again on whatever arrives next; if the mix then makes the time up, all of it is played that much late until the mix is started afresh. The manager works this out from OBS’s own log and the pace the mix goes out at. It is an estimate, not yet held against a measurement on real cameras.'));
+      }
       // The mix's own timing (how much sooner OBS plays it than a camera's stream) and what that rests on (Manager.mix_kept):
       // the flashes, the stage beacon, or nothing measured here; and whether it is still known to hold.
       const k = m.measured, moment = at => { const d = new Date(at * 1000), clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${clock}` : `on ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} at ${clock}`; };

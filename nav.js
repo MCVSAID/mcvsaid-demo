@@ -492,6 +492,26 @@ window.concert = {
       data.people_recognition && item('Performer recognition: ON', 'people', 'Consenting performers are being recognised for the show. Nobody else is identified.'),
       director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting || frozen ? 'warn' : 'rec', frozen ? `OBS says it is streaming.${still}` : 'OBS is streaming out'),
     ].filter(Boolean);
+    // A camera out of step about to be swapped for another while a person chooses the shots (rotation.py, only when
+    // asked for under Timing in OBS): said across the top of every page for its ten seconds, with the way to call it
+    // off; and, once swapped, which camera stands in for which.
+    const swap = director.rotation?.pending, swapped = director.rotation?.swapped;
+    const swapLine = swap && document.createElement('strong');
+    if (swapLine) {
+      const left = Math.max(0, Math.round(swap.at - Date.now() / 1000));
+      swapLine.className = 'swap-pending'; swapLine.setAttribute('role', 'alert');
+      const said = document.createElement('span');
+      said.textContent = `${named(swap.camera_id)} is on air and ${Math.abs(swap.late_ms)} ms ${swap.late_ms > 0 ? 'behind' : 'ahead of'} the other cameras. ${named(swap.instead)} takes its place in ${left} s while it is lined up again. `;
+      const keep = document.createElement('button'); keep.type = 'button'; keep.textContent = 'Keep it on air';
+      keep.title = `Calls the swap off: ${named(swap.camera_id)} stays on air as it is, and is not asked about again until it has been off air or in step. Choosing another shot calls it off too.`;
+      keep.onclick = async () => {
+        keep.disabled = true;
+        try { await fetch('/api/director/keep-on-air', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.session?.csrf || '' }, body: JSON.stringify({ camera: swap.camera_id }) }); } catch (error) { /* the next poll shows how it stands */ }
+        swapLine.remove();
+      };
+      swapLine.append(said, keep);
+    }
+    const standIn = !swap && swapped ? item(`${named(swapped.instead)} stands in for ${named(swapped.camera_id)}`, 'warn', `${named(swapped.camera_id)} was out of step with the other cameras and is being lined up off air. It goes back on air once it is in step, unless you choose another shot first.`) : null;
     // Whether the AI is choosing the shots, on every page: a link to the shot switch on the Show page.
     const ai = this.aiState(director);
     if (ai) {
@@ -501,7 +521,7 @@ window.concert = {
     }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[frozenLine, kind, ...pills].filter(Boolean));
+    live.replaceChildren(...[frozenLine, swapLine, kind, ...pills, standIn].filter(Boolean));
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
     // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).
