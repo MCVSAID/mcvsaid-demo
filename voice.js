@@ -201,9 +201,10 @@ window.listenTo = (v, pick, disabled) => {
           downloading: 'fetching its model from this computer', loading: 'loading its model', no_model: 'waiting for its model (set up the spotter here first)', off: 'off' };
         for (const phone of phones) {
           const row = node('p', ''); row.className = 'recipe-load-row';
-          row.append(checkbox(`Spot them on ${phone.name} itself`, phone.on, on => send({ phone_spotter: { [phone.id]: on } }), !phone.cooled && !phone.on));
+          const barred = phone.needs_cooler && !phone.cooled && !phone.on;     // an app before 0.9.83 listens only with its cooler connected
+          row.append(checkbox(`Spot them on ${phone.name} itself`, phone.on, on => send({ phone_spotter: { [phone.id]: on } }), barred));
           const s = phone.spotter || {};
-          row.append(node('small', !phone.cooled && !phone.on ? ' Only a phone with its cooler connected.' : phone.on ? ` ${s.state === 'failed' ? `not working: ${s.problem}` : words[s.state] || s.state || 'starting'}${s.spotted ? ` · ${s.spotted} spotted` : ''}` : ' A quarter to a third of a second sooner than from the relay.'));
+          row.append(node('small', barred ? ' Needs its cooler connected, or app 0.9.83.' : phone.on ? ` ${s.state === 'failed' ? `not working: ${s.problem}` : words[s.state] || s.state || 'starting'}${s.spotted ? ` · ${s.spotted} spotted${s.confirmed != null ? `, ${s.confirmed} confirmed on the phone` : ''}` : ''}` : ' Heard as it is said: the relay hears it as late as the stream is.'));
           box.append(row);
         }
       }
@@ -248,7 +249,7 @@ window.listenTo = (v, pick, disabled) => {
     for (const entry of v.heard) {
       const li = document.createElement('li'); li.className = entry.did ? 'did' : 'ignored';
       const ago = entry.ago + (Date.now() - fetchedAt) / 1000;
-      li.append(node('q', entry.text), node('small', ` ${entry.typed ? 'typed' : entry.spotted ? 'spotted as it ended (quick phrase spotter)' : `${Math.round(entry.sure * 100)}% sure`}${entry.early ? ', while still speaking' : ''}${entry.took != null ? `, understood in ${entry.took.toFixed(1)} s` : ''}, ${clock(ago)} ago`), node('br', ''), node('span', entry.did ? `→ ${entry.did}` : `→ nothing: ${entry.why}`));
+      li.append(node('q', entry.text), node('small', ` ${entry.typed ? 'typed' : entry.confirmed === 'phone' ? 'spotted on the phone as it ended, and confirmed there' : entry.spotted ? 'spotted as it ended (quick phrase spotter)' : `${Math.round(entry.sure * 100)}% sure`}${entry.early ? ', while still speaking' : ''}${entry.took != null ? `, understood in ${entry.took.toFixed(1)} s` : ''}, ${clock(ago)} ago`), node('br', ''), node('span', entry.did ? `→ ${entry.did}` : `→ nothing: ${entry.why}`));
       // Named in passing after words that are not a call word: offer those words as one of this kind of event's own.
       const own = v.shots?.call_words?.own || [];
       if (entry.call_word && own.length < (v.shots?.call_words?.most || 12) && !own.some(p => p.toLowerCase() === entry.call_word.toLowerCase()))
