@@ -1090,7 +1090,7 @@
   const answer = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
   function read(path, query) {
     const a = S.answers;
-    if (path === '/api/stage') return { ...a['/api/stage'], director: director(), ...(cams().auto ? { auto: cams().auto } : {}), ...(a['/api/stage'].room ? { room: stageRoomNow(a['/api/stage'].room) } : {}) };
+    if (path === '/api/stage') return ptzLive({ ...a['/api/stage'], director: director(), ...(cams().auto ? { auto: cams().auto } : {}), ...(a['/api/stage'].room ? { room: stageRoomNow(a['/api/stage'].room) } : {}) });
     if (path === '/api/stage/place') return placing();
     if (path === '/api/coolers/job') return S.coolerJob || {};
     if (path === '/api/explain') return explainState();
@@ -3176,6 +3176,60 @@
       } catch (error) { return answer({ detail: error.message }, 400); }
     };
   })();
+  // A PTZ camera calibrated from its picture (ptzpose.py) is drawn where it says it points, live: here its pan swings
+  // slowly 20 degrees either way of its saved aim, as the demonstration manager's stand-in camera's does.
+  function ptzLive(stage) {
+    const room = stage.room, ptz = room?.ptz;
+    if (!ptz || !Object.keys(ptz).length) return stage;
+    const map = { ...room.map }, said = {};
+    for (const [id, kept] of Object.entries(ptz)) {
+      if (!map[id] || !kept.calibration?.usable) { said[id] = kept; continue; }
+      const saved = kept.saved || { aim: map[id].aim, tilt: map[id].tilt, fov: map[id].fov }, turn = 20 * Math.sin(now() / 15);
+      const pose = { aim: +(((saved.aim + turn) % 360 + 360) % 360).toFixed(1), tilt: saved.tilt ?? -8, fov: saved.fov ?? null, fov_how: saved.fov ? 'between' : 'not measured' };
+      said[id] = { ...kept, live: true, saved, pose, reading: { pan: Math.round(turn * 14.4), tilt: -115, zoom: 2048 }, at: now() };
+      delete said[id].why;
+      map[id] = { ...map[id], aim: Math.round(pose.aim) % 360, ...(pose.tilt !== null ? { tilt: Math.round(pose.tilt) } : {}) };
+    }
+    return { ...stage, room: { ...room, map, ptz: said } };
+  }
+  // Find it on the map (floorfit.py): no pictures are matched here; what the manager would find is stood in for, as the
+  // demonstration manager does: the camera's own entry, a little out, as sure as a good match. A PTZ camera's reading
+  // is taken with it, and taking it adds a fit to its calibration.
+  function roomFindPost(body) {
+    const stage = ptzLive(read('/api/stage')), room = stage.room, id = body?.camera;
+    if (!stage.cameras.some(c => c.id === id)) return answer({ detail: 'No such camera' }, 404);
+    const entry = room.map[id] || { x: 0.5, y: 0.85, aim: 0 }, ptz = cams().cameras.find(c => c.id === id)?.has_control;
+    const proposal = { x: Math.min(1, +(entry.x + 0.004).toFixed(4)), y: +(entry.y - 0.003).toFixed(4), aim: Math.round(entry.aim) % 360, fov: entry.fov || 62, height: entry.height || 2.4, tilt: entry.tilt ?? -10 };
+    const photos = room.set?.layout?.background?.from === 'photos';
+    const found = { camera: id, current: room.map[id] || null, lens_fov: entry.fov || room.views[id]?.fov || 70, width_m: room.width_m || 12, method: photos ? 'photos' : 'wide', proposal, error: 0.0041,
+      fov_from: 'the matched points', notes: [], matches: 212, cover: 0.38, sure: 0.66, sure_words: 'sure', tried: [], against: photos ? 'the map from photos' : 'Centre Wide’s picture' };
+    if (ptz) {
+      const kept = room.ptz?.[id], samples = (kept?.calibration?.samples || 0) + 1;
+      found.ptz = { reading: kept?.reading || { pan: 0, tilt: -115, zoom: 2048 }, why: null, calibration: { ...(kept?.calibration || { usable: true, astray: 0.4, notes: [], pan_fitted: false, tilt_fitted: false, zooms: 1, degrees_per_100_units: 6.94 }), samples } };
+    }
+    S.found = S.found || {}; S.found[id] = found;
+    return answer(found);
+  }
+  function roomFindAccept(body) {
+    const found = S.found?.[body?.camera];
+    if (!found) return answer({ detail: 'Nothing found for this camera lately: Find it on the map first' }, 409);
+    const room = S.answers['/api/stage'].room, id = body.camera, admin = !!S.answers['/api/stage'].remote;
+    const taken = { ...found.proposal }; if (!admin) delete taken.fov;
+    room.map[id] = { ...(room.map[id] || {}), ...taken };
+    let calibration = null;
+    if (found.ptz?.calibration) {
+      calibration = found.ptz.calibration;
+      room.ptz = { ...(room.ptz || {}), [id]: { ...(room.ptz?.[id] || {}), calibration, live: false, saved: { aim: taken.aim, tilt: taken.tilt, fov: taken.fov ?? room.map[id].fov } } };
+    }
+    delete S.found[id]; save();
+    return answer({ ...read('/api/stage'), calibration });
+  }
+  function ptzPost(body) {
+    const room = S.answers['/api/stage'].room;
+    if (body?.forget !== true || !room.ptz?.[body.camera]) return answer({ detail: 'That camera has no calibration' }, 404);
+    delete room.ptz[body.camera]; save();
+    return answer(read('/api/stage'));
+  }
   function setPost(body) {
     const room = S.answers['/api/stage'].room, layout = room?.set?.layout ? copy(room.set.layout) : null;
     if (!room?.set) return answer({ detail: 'Not in the demo' }, 404);
@@ -3305,6 +3359,7 @@
     [/^\/api\/network\/move$/, 'In the demo the cameras are on no network to move: on a real manager each phone is told to join the new one.'],
     [/^\/api\/offload\//, 'In the demo there are no recordings on the cameras to copy, move or delete: on a real manager they come over Wi-Fi to the library folder.'],
     [/^\/api\/people\/picture$/, 'In the demo there is no live picture to take a performer’s from: the pictures shown were drawn by the demonstration manager.'],
+    [/^\/api\/stage\/room\/(place|placing\/[^/]+\/corners)$/, 'In the demo the phones are made up and have no AR: on a real manager the phone finds the floor and sends one picture to mark the set’s corners on. The Crowd camera shows what comes of it: a placement to use or leave.'],
     [/^\/api\/phones\/(code|[^/]+\/setup)$/, 'In the demo no phones are plugged into this computer: on a real manager a new phone is set up from here, or by the code it scans.'],
   ];
   function merge(path, body) {
@@ -3332,6 +3387,17 @@
       const camera = decodeURIComponent(forgetting[1]);
       for (const stage of [S.answers['/api/stage'], ...Object.values(S.kinds || {}).map(k => k['/api/stage'])]) {
         const set = stage?.room?.set; if (set?.measured) set.measured = set.measured.filter(m => m.camera !== camera);
+      }
+      save(); return answer(read('/api/stage'));
+    }
+    // A phone's own placement from its AR (setplace.py), set aside: taken onto the map (through /api/stage), or not
+    // wanted. The demonstration manager's made-up phone placed itself; the manager holds it no longer, in any kind of event.
+    const unplacing = method === 'DELETE' && path.match(/^\/api\/stage\/room\/placed\/([^/]+)$/);
+    if (unplacing) {
+      const camera = decodeURIComponent(unplacing[1]);
+      if (!(S.answers['/api/stage'].room?.placed || []).some(p => p.camera === camera)) return answer({ detail: 'No placement from that camera: it is kept for 30 minutes' }, 404);
+      for (const stage of [S.answers['/api/stage'], ...Object.values(S.kinds || {}).map(k => k['/api/stage']), ...Object.values(S.rooms || {}).map(room => ({ room })), { room: S.plainRoom }]) {
+        if (stage?.room?.placed) stage.room.placed = stage.room.placed.filter(p => p.camera !== camera);
       }
       save(); return answer(read('/api/stage'));
     }
@@ -3638,6 +3704,9 @@
     if (path === '/api/obs/names') return answer({ sources: {}, scenes: {}, skipped: [] });     // renaming in the demo already carried through
     if (path === '/api/stage' && (body.layout || body.widths || body.room || 'room_width_m' in body)) return stagePost(body);
     if (path === '/api/stage/room/fit') return fit(body);
+    if (path === '/api/stage/room/auto') return roomFindPost(body);
+    if (path === '/api/stage/room/auto/accept') return roomFindAccept(body);
+    if (path === '/api/stage/room/ptz') return ptzPost(body);
     if (path === '/api/stage/place') return placePost(body);
     if (path === '/api/stage/set') return setPost(body);
     if (path === '/api/stage/room/reference') return referencePost(body);

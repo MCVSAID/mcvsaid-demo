@@ -14,9 +14,18 @@
 // Expand opens the map over the whole window (Esc closes it). On Stage layout, with a camera chosen, the camera's own
 // picture is shown beside it, with where the map says the stage's corners are drawn on it, to check the wedge against
 // what it really sees; Mark the corners there has the manager work out where it stands and points from them
-// (roomfit.py, /api/stage/room/fit), offered as a dashed wedge to take or leave. A camera with a height and a tilt on
+// (roomfit.py, /api/stage/room/fit), offered as a dashed wedge to take or leave; Find it on the map does the same with
+// no corners marked, matching its picture against the set's map from photos or the wide shot (floorfit.py,
+// /api/stage/room/auto), with how sure it is. A PTZ camera found so with its control address has its pan, tilt and zoom
+// read with it, and once taken is drawn where it says it points, live (ptzpose.py). A camera with a height and a tilt on
 // the map is drawn by what it sees of the floor (its picture's frame cut by the floor) rather than a flat wedge, with a
 // side view of it against a performer.
+//
+// A camera phone that placed itself with its AR (the app's Place this camera, setplace.py) is offered the same way:
+// dashed on the map, with how well its taps fitted the map's corners, to take or leave; a camera not on the map yet
+// can be put where its phone says with a press. With nobody at the phone, **Place it with its phone (AR)** asks the
+// phone to do it unattended (place.start): it sends one picture with its floor, and the set's corners are marked on it
+// here, each found on the phone's floor by the manager.
 (() => {
   const NS = 'http://www.w3.org/2000/svg', W = 1000;
   const panel = document.querySelector('#room'), together = document.querySelector('#roomview'), roomHint = document.querySelector('#roomhint');
@@ -255,12 +264,88 @@
     draw();
   }
 
+  // A phone's own placement from its AR (setplace.py), for its camera: what it proposes, or why it no longer fits.
+  const placedOf = id => (room().placed || []).find(p => p.camera === id);
+  async function forgetPlaced(id) {
+    const r = await fetch(`/api/stage/room/placed/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } }).catch(() => null);
+    if (r?.ok) state = await r.json();
+    draw();
+  }
+  const placingOf = id => (room().placing || []).find(p => p.camera === id);
+  let marking = null;                 // the corners marked on a phone's picture: {id, points, next, said}
+  // Nobody at the phone: ask it to place itself, then mark the set's corners on the picture it sends.
+  function placingBox(c) {
+    const p = placingOf(c.id), box = node('div', undefined, 'offer');
+    const ask = node('button', p ? 'Ask its phone again' : 'Place it with its phone (AR)'); ask.dataset.k = 'place-ask';
+    ask.onclick = async () => { marking = null; const answer = await act('/api/stage/room/place', { camera: c.id }); if (answer) state = answer; draw(); };
+    if (!p) {
+      if (!c.online) return null;
+      box.append(ask, node('small', 'Disarmed, its phone finds the floor with its AR (a gimbal pans a little for it) and sends one picture; mark the set’s corners on it here. Nobody needs to be at the phone.'));
+      return box;
+    }
+    if (p.asked) { box.append(node('p', 'Waiting for its phone: it is finding the floor (up to two minutes)…')); return box; }
+    if (p.failed) { box.append(node('p', `Its phone could not place itself: ${p.failed}.`, 'recording-warning'), ask); return box; }
+    if (marking?.id !== c.id) marking = { id: c.id, points: {}, next: 0, said: '' };
+    const figure = node('figure', undefined, 'picture'), img = document.createElement('img'), over = svg('svg', { viewBox: `0 0 ${p.w} ${p.h}`, 'aria-hidden': 'true' });
+    img.src = `/api/stage/room/placing/${encodeURIComponent(c.id)}/picture?at=${p.at}`; img.alt = `What ${shows(c)}’s phone sees, for its corners to be marked`;
+    img.style.cursor = 'crosshair'; img.style.width = '100%';
+    for (const [k, [u, v]] of Object.entries(marking.points)) {
+      svg('circle', { cx: u * p.w, cy: v * p.h, r: p.w / 90, class: 'marked', 'stroke-width': p.w / 300 }, over);
+      const t = svg('text', { x: u * p.w + p.w / 60, y: v * p.h - p.w / 80, class: 'marked-word', 'font-size': p.w / 40, 'stroke-width': p.w / 200 }, over); t.textContent = CORNERS.find(([n]) => n === k)[1];
+    }
+    img.onclick = event => {
+      if (marking.next >= CORNERS.length) return;
+      const r = img.getBoundingClientRect();
+      marking.points[CORNERS[marking.next][0]] = [Math.round((event.clientX - r.left) / r.width * 10000) / 10000, Math.round((event.clientY - r.top) / r.height * 10000) / 10000];
+      marking.next += 1; panel.querySelectorAll('.details, .waiting').forEach(b => { b.dataset.key = ''; }); draw();
+    };
+    figure.style.position = 'relative'; over.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    figure.append(img, over); box.append(figure);
+    const asking = CORNERS[marking.next], marked = Object.keys(marking.points).length;
+    box.append(node('p', asking ? `Press ${asking[2]} where it meets the floor${marking.next >= 2 ? ', or Skip it if it is hidden' : ''}.` : 'All four marked.'));
+    const row = node('div', undefined, 'buttons'), again = () => { panel.querySelectorAll('.details, .waiting').forEach(b => { b.dataset.key = ''; }); draw(); };
+    if (asking && marking.next >= 2) { const skip = node('button', 'Skip'); skip.dataset.k = 'place-skip'; skip.onclick = () => { marking.next += 1; again(); }; row.append(skip); }
+    const work = node('button', 'Work it out', 'primary'); work.dataset.k = 'place-work'; work.disabled = marked < 2;
+    work.onclick = async () => {
+      try { state = await api(`/api/stage/room/placing/${encodeURIComponent(c.id)}/corners`, { points: marking.points }); marking = null; }
+      catch (error) { marking.said = error.message; }
+      again();
+    };
+    const restart = node('button', 'Start again'); restart.dataset.k = 'place-restart'; restart.onclick = () => { marking = { id: c.id, points: {}, next: 0, said: '' }; again(); };
+    const aside = node('button', 'Set it aside'); aside.dataset.k = 'place-aside'; aside.onclick = () => { marking = null; forgetPlaced(c.id); };
+    row.append(work, restart, aside); box.append(row);
+    if (marking.said) { const why = node('p', marking.said, 'recording-warning'); why.setAttribute('role', 'status'); box.append(why); }
+    return box;
+  }
+  function placedOffer(c) {
+    const p = placedOf(c.id);
+    if (!p) return placingBox(c);
+    const offer = node('div', undefined, 'offer'), when = `at ${new Date(p.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const leave = node('button', p.proposal ? 'Not this' : 'Set it aside'); leave.dataset.k = 'placed-leave'; leave.onclick = () => forgetPlaced(c.id);
+    if (!p.proposal) { offer.append(node('p', `Its phone placed itself (AR) ${when}, but that no longer fits the map: ${p.why}`, 'recording-warning'), leave); return offer; }
+    const found = proposal(p);
+    offer.append(node('p', `Its phone placed itself (AR) ${when}${room().map[c.id] ? ' (dashed on the map)' : ''}: ${poseWords(p.proposal)}.`));
+    offer.append(node('small', `Its four taps fit the map’s corners to ${p.error_cm} cm on average${p.to_scale ? `, the map ${p.width_m} m across` : ''}; height, tilt and roll are the phone’s own, and its field of view ${p.fov_from}.`));
+    if (p.proposal.fov !== undefined && found.fov === undefined && Math.abs(p.proposal.fov - fovOf(c.id)) >= 1) offer.append(node('small', `Its field of view is the administrator’s to set: ${p.proposal.fov}° is not taken here.`));
+    p.notes.forEach(text => offer.append(node('p', text, 'recording-warning')));
+    const take = node('button', 'Use this', 'primary'); take.dataset.k = 'placed-take';
+    take.onclick = async () => { await save(c.id, found); await forgetPlaced(c.id); };
+    offer.append(take, leave);
+    if (!p.to_scale) {
+      const wide = node('button', `Make the map ${p.width_m} m across`); wide.dataset.k = 'placed-width';
+      wide.onclick = async () => { const answer = await act(room().set?.layout ? '/api/stage/set' : '/api/stage', room().set?.layout ? { width_m: p.width_m } : { room_width_m: p.width_m }); if (answer) state = { ...state, ...answer }; draw(); };
+      offer.append(wide);
+    }
+    return offer;
+  }
+
   // The camera chosen: where it stands, its aim exactly, what it sees and why, and what Stage Shots takes from it.
   function details() {
     const box = panel.querySelector('.details'), c = chosen && state.cameras.find(o => o.id === chosen), entry = c && spot(c.id);
     if (!c || !entry) { box.replaceChildren(node('p', 'Press a camera on the map to set it exactly. Stage Shots’ camera marks follow from this map, with the same wedge for what each camera sees.')); box.dataset.key = ''; return; }
-    const view = room().views[c.id] || { fov: 70, lens: 'usual lens', source: 'typical' }, own = room().map[c.id]?.fov, derived = room().derived[c.id], hand = state.layout[c.id]?.cam;
-    const key = JSON.stringify([c.id, entry, view, own, derived, hand, !!state.remote, shows(c), room().width_m, room().width_from, expanded, room().stage, room().live?.[c.id] && [Math.round(room().live[c.id].aim / 3), Math.round((room().live[c.id].tilt ?? 0) / 3)], room().knocked?.[c.id]]);
+    const ptz = room().ptz?.[c.id];
+    const view = room().views[c.id] || { fov: 70, lens: 'usual lens', source: 'typical' }, own = ptz?.live ? ptz.saved.fov : room().map[c.id]?.fov, derived = room().derived[c.id], hand = state.layout[c.id]?.cam;
+    const key = JSON.stringify([c.id, entry, view, own, derived, hand, !!state.remote, shows(c), room().width_m, room().width_from, expanded, room().stage, room().live?.[c.id] && [Math.round(room().live[c.id].aim / 3), Math.round((room().live[c.id].tilt ?? 0) / 3)], room().knocked?.[c.id], placedOf(c.id), placingOf(c.id), marking?.id === c.id ? marking : null, c.online, ptz]);
     if (box.dataset.key === key) return;
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     box.dataset.key = key; box.replaceChildren();
@@ -283,6 +368,18 @@
       const words = node('small', k?.reference_at ? `Watched for knocks against what it saw at ${new Date(k.reference_at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: press when it is where it should be now.` : 'Taken by itself as it is placed: what it sees then is checked every minute, to notice it knocked.');
       box.append(again, words);
     }
+    // A PTZ camera calibrated from its picture: drawn where it says it points now, while it answers.
+    if (ptz) {
+      const field = node('div', undefined, 'field'), cal = ptz.calibration;
+      field.append(node('p', ptz.live ? `Live from the camera: pointing ${ptz.pose.aim}°, ${ptz.pose.tilt < 0 ? `${Math.abs(ptz.pose.tilt)}° down` : `${ptz.pose.tilt}° up`}${ptz.pose.fov ? `, seeing ${ptz.pose.fov}° across${ptz.pose.fov_how === 'beyond' ? ' (beyond the zooms it was measured at)' : ''}` : ''}. Saved: ${ptz.saved.aim}°.`
+        : `Not live: ${ptz.why || (cal.usable ? 'it is read while this map is open' : 'its calibration is not used')}. Drawn as saved.`));
+      field.append(node('small', `Calibrated from ${cal.samples} fit${cal.samples > 1 ? 's' : ''} of its picture${cal.pan_fitted ? `: ${Math.abs(cal.degrees_per_100_units)}° for each hundred of its pan units` : ''}.`));
+      cal.notes.forEach(text => field.append(node('small', text)));
+      const forget = node('button', 'Forget its calibration'); forget.dataset.k = 'ptz-forget';
+      forget.onclick = async () => { const answer = await act('/api/stage/room/ptz', { camera: c.id, forget: true }); if (answer) state = { ...state, ...answer }; draw(); };
+      field.append(forget); box.append(field);
+    }
+    const placing = placedOffer(c); if (placing) box.append(placing);
     // The aim, exactly: a dial for the hand and a number for the keyboard.
     const aimField = node('div', undefined, 'field');
     const dial = node('label', 'Aim '), slider = document.createElement('input'), number = document.createElement('input');
@@ -366,7 +463,7 @@
   function proposal(answer) {
     const found = { ...answer.proposal };
     if (!admin()) delete found.fov;
-    if (answer.method === 'corners' && found.roll === undefined) found.roll = null;
+    if (['corners', 'photos', 'wide'].includes(answer.method) && found.roll === undefined) found.roll = null;
     return found;
   }
   const poseWords = p => [p.x !== undefined && `stands ${whereWords(p)}`, `points ${aimWord(p.aim)} (${p.aim}°)`, p.tilt !== undefined && `${p.tilt === 0 ? 'level' : `tilted ${Math.abs(p.tilt)}° ${p.tilt < 0 ? 'down' : 'up'}`}`,
@@ -389,7 +486,7 @@
     const source = `/api/stage/set/grab/${encodeURIComponent(c.id)}?width=960&at=${shotAt}`;
     if (shot?.source !== source) { shot = { source, img: document.createElement('img'), failed: false }; shot.img.src = source; }
     const figure = node('figure', undefined, 'picture'), img = shot.img, over = svg('svg', { viewBox: '0 0 1 1', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    img.alt = `${shows(c)}’s picture now${fitting ? `: press ${CORNERS[fitting.next]?.[2] || 'Work it out'}` : ''}`;
+    img.alt = `${shows(c)}’s picture now${fitting && !fitting.auto ? `: press ${CORNERS[fitting.next]?.[2] || 'Work it out'}` : ''}`;
     const said = node('small');
     const failed = () => { said.textContent = 'No picture from this camera now (it needs OBS, and the camera in it): its wedge can still be set by hand.'; figure.hidden = true; };
     img.onerror = () => { shot.failed = true; failed(); };
@@ -429,10 +526,23 @@
     const row = node('div', undefined, 'buttons'), again = node('button', 'New picture'); again.dataset.k = 'shot'; again.onclick = () => { shotAt = Date.now(); draw(); };
     row.append(again);
     if (!fitting) {
-      const mark = node('button', 'Mark the corners', 'primary'); mark.dataset.k = 'mark';
+      const find = node('button', 'Find it on the map', 'primary'); find.dataset.k = 'find';
+      find.onclick = async () => {
+        fitting = { id: c.id, points: {}, next: CORNERS.length, answer: null, said: '', auto: true, busy: true }; draw();
+        try { fitting.answer = await api('/api/stage/room/auto', { camera: c.id }); }
+        catch (error) { fitting.said = error.message; }
+        fitting.busy = false; draw();
+      };
+      const mark = node('button', 'Mark the corners'); mark.dataset.k = 'mark';
       mark.onclick = () => { fitting = { id: c.id, points: {}, next: 0, answer: null, said: '', aspect: img.naturalWidth ? img.naturalWidth / img.naturalHeight : ASPECT }; draw(); };
-      row.append(mark); box.append(row);
-      box.append(node('small', 'Mark where the stage’s corners are in this picture, and the manager works out where the camera stands and points: with all four, its place, height, aim, tilt and field of view; with the two front ones, its aim from where it stands on the map.'));
+      row.append(find, mark); box.append(row);
+      box.append(node('small', 'Find it on the map matches this picture against the set’s map from photos (or, without one, a wide camera placed with its height and tilt) and works out where the camera stands and points, with no corners to mark. Or mark where the stage’s corners are in this picture: with all four, its place, height, aim, tilt and field of view; with the two front ones, its aim from where it stands on the map.'));
+    } else if (fitting.auto) {
+      const cancel = node('button', fitting.busy ? 'Cancel' : 'Close'); cancel.dataset.k = 'cancel'; cancel.onclick = () => { fitting = null; draw(); };
+      row.append(cancel); box.append(row);
+      if (fitting.busy) box.append(node('p', 'Looking for it: matching its picture against the set… (a few seconds)'));
+      if (fitting.said) { const why = node('p', fitting.said, 'recording-warning'); why.setAttribute('role', 'status'); box.append(why); }
+      if (fitting.answer) box.append(offered(c, fitting.answer, true));
     } else {
       // Marking: a press on the picture puts the corner asked for there.
       img.style.cursor = 'crosshair';
@@ -460,21 +570,38 @@
       const cancel = node('button', 'Cancel'); cancel.dataset.k = 'cancel'; cancel.onclick = () => { fitting = null; draw(); };
       row.append(restart, cancel); box.append(row);
       if (fitting.said) { const why = node('p', fitting.said, 'recording-warning'); why.setAttribute('role', 'status'); box.append(why); }
-      if (fitting.answer) {
-        const a = fitting.answer, found = proposal(a), offer = node('div', undefined, 'offer');
-        offer.append(node('p', `Proposed (dashed on the map): ${poseWords(a.proposal)}.`));
-        offer.append(node('small', a.method === 'corners'
-          ? `From four corners, the map ${a.width_m} m across${a.fov_from === 'the lens' ? `, the lens’s ${a.lens_fov}°` : ''}: they agree with this camera to about ${(a.error * 100).toFixed(1)}% of the picture.`
-          : `From ${Object.keys(fitting.points).length} corners and where the map has the camera: the aim only. ${a.fov_seen ? `Those corners are as far apart as a ${Math.round(a.fov_seen)}° view puts them (it is taken to see ${Math.round(a.lens_fov)}°).` : ''}`));
-        if (a.proposal.fov !== undefined && found.fov === undefined && Math.abs(a.proposal.fov - fovOf(c.id)) >= 1) offer.append(node('small', `Its field of view is the administrator’s to set: ${a.proposal.fov}° is not taken here.`));
-        a.notes.forEach(text => offer.append(node('p', text, 'recording-warning')));
-        const take = node('button', 'Use this', 'primary'); take.dataset.k = 'take';
-        take.onclick = async () => { fitting = null; await save(c.id, found); };
-        const leave = node('button', 'Not this'); leave.dataset.k = 'leave'; leave.onclick = () => { fitting = { ...fitting, answer: null }; draw(); };
-        offer.append(take, leave); box.append(offer);
-      }
+      if (fitting.answer) box.append(offered(c, fitting.answer, false));
     }
     if (focused) box.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus();
+  }
+
+  // What a fit proposes, to take or leave: from corners (saved as any change to the map) or found from the camera's
+  // picture (taken by the manager, which keeps a PTZ camera's reading with it for its calibration).
+  function offered(c, a, auto) {
+    const found = proposal(a), offer = node('div', undefined, 'offer');
+    offer.append(node('p', `Proposed (dashed on the map): ${poseWords(a.proposal)}.`));
+    offer.append(node('small', auto
+      ? `Found from ${a.against}: ${a.matches} points of the floor matched over ${Math.round(a.cover * 100)}% of its picture, agreeing with one camera to about ${(a.error * 100).toFixed(1)}% of the picture${a.fov_from === 'the lens' ? `, the lens’s ${a.lens_fov}°` : ''}. ${a.sure_words[0].toUpperCase()}${a.sure_words.slice(1)} (${Math.round(a.sure * 100)}%).`
+      : a.method === 'corners'
+        ? `From four corners, the map ${a.width_m} m across${a.fov_from === 'the lens' ? `, the lens’s ${a.lens_fov}°` : ''}: they agree with this camera to about ${(a.error * 100).toFixed(1)}% of the picture.`
+        : `From ${Object.keys(fitting.points).length} corners and where the map has the camera: the aim only. ${a.fov_seen ? `Those corners are as far apart as a ${Math.round(a.fov_seen)}° view puts them (it is taken to see ${Math.round(a.lens_fov)}°).` : ''}`));
+    if (auto && a.tried?.length) offer.append(node('small', `Before that: ${a.tried.join('; ')}.`));
+    if (a.ptz) offer.append(node('small', a.ptz.calibration
+      ? `Its pan, tilt and zoom were read with it: taken, this is fit ${a.ptz.calibration.samples} of its calibration, and the map then follows it as it turns.${a.ptz.calibration.samples < 2 ? ' Find it again turned well to one side, and zoomed, to measure how it turns and zooms.' : ''}`
+      : `Its pan, tilt and zoom are not kept with this: ${a.ptz.why}.`));
+    if (a.proposal.fov !== undefined && found.fov === undefined && Math.abs(a.proposal.fov - fovOf(c.id)) >= 1) offer.append(node('small', `Its field of view is the administrator’s to set: ${a.proposal.fov}° is not taken here.`));
+    a.notes.forEach(text => offer.append(node('p', text, 'recording-warning')));
+    const take = node('button', 'Use this', 'primary'); take.dataset.k = 'take';
+    take.onclick = async () => {
+      fitting = null;
+      if (!auto) { await save(c.id, found); return; }
+      const answer = await act('/api/stage/room/auto/accept', { camera: c.id });
+      if (answer) state = { ...state, ...answer };
+      draw();
+    };
+    const leave = node('button', 'Not this'); leave.dataset.k = 'leave'; leave.onclick = () => { fitting = auto ? null : { ...fitting, answer: null }; draw(); };
+    offer.append(take, leave);
+    return offer;
   }
 
   // From the side: the camera at its height, what it sees up and down, and a performer in the middle of the stage.
@@ -503,7 +630,7 @@
   // still easy to reach); those not on it yet, each put on it with a press, in the middle of the house pointing at the stage.
   function waiting() {
     const box = panel.querySelector('.waiting'), on = state.cameras.filter(c => room().map[c.id]), off = state.cameras.filter(c => !room().map[c.id]);
-    const key = JSON.stringify([state.cameras.map(c => [c.id, shows(c), c.name, !!room().map[c.id]]), chosen]);
+    const key = JSON.stringify([state.cameras.map(c => [c.id, shows(c), c.name, !!room().map[c.id], placedOf(c.id), placingOf(c.id), c.online]), chosen, marking]);
     if (box.dataset.key === key) return;
     box.dataset.key = key; box.replaceChildren();
     if (on.length) {
@@ -521,6 +648,8 @@
       const b = node('button', `＋ ${shows(c)} (${c.name})`);
       b.onclick = () => { chosen = c.id; save(c.id, { x: round((i + 1) / (off.length + 1)), y: round(room().stage.front + (1 - room().stage.front) * 0.45), aim: 0 }); };
       box.append(b);
+      // Placed by its own phone: put where the phone says, or the offer set aside.
+      const placing = placedOffer(c); if (placing) box.append(placing);
     });
   }
 
@@ -553,7 +682,8 @@
     const ids = state.cameras.map(c => c.id).filter(id => room().map[id]).sort((a, b) => (a === chosen) - (b === chosen));
     ids.forEach(id => { show(id); built.marks.append(drawn.get(id).g); });
     // The fit offered for the chosen camera, dashed, until it is taken or left.
-    const offer = fitting?.answer && fitting.id === chosen && room().map[chosen] ? { ...spot(chosen), ...proposal(fitting.answer) } : null;
+    const phoned = chosen && room().map[chosen] && placedOf(chosen)?.proposal ? placedOf(chosen) : null;
+    const offer = fitting?.answer && fitting.id === chosen && room().map[chosen] ? { ...spot(chosen), ...proposal(fitting.answer) } : phoned ? { ...spot(chosen), ...proposal(phoned) } : null;
     built.proposed.style.display = offer ? '' : 'none';
     if (offer) { const c = state.cameras.find(o => o.id === chosen); built.proposed.setAttribute('d', wedge(chosen, offer, offer.fov ?? fovOf(chosen))); built.proposed.style.stroke = built.proposed.style.fill = colour(c); built.proposed.style.strokeWidth = 3 * pixel(); }
     // In Room view the list and the chosen camera's details are not shown: choosing shots needs the map alone.
