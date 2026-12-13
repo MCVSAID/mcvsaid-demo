@@ -120,6 +120,8 @@ body.room-expanded { overflow:hidden; }
 #room .look .expected { fill:none; stroke-dasharray:.02 .012; } #room .look .marked { fill:#ffd16655; stroke:#ffd166; }
 #room .look .marked-word { fill:#ffd166; stroke:#0d151c; paint-order:stroke; font-weight:700; }
 #room .look .offer { margin-top:10px; padding-top:8px; border-top:1px solid #2c3e4f; } #room .look .offer button { margin:6px 8px 0 0; }
+#room .cone.live { stroke-dasharray:6 4; } #room .mark.knocked .body { stroke:#ff6b5a !important; stroke-width:5 !important; }
+#room .details .knock .warn { color:#ffb4a8; font-weight:600; } #room .details .live-word { color:#8fd3ff; }
 #room .elevation { display:block; width:100%; max-width:360px; height:auto; margin:8px 0; background:#141e27; border-radius:8px; }
 #room .elevation .floor { stroke:#7f97ab; stroke-width:2; } #room .elevation .view { fill:#8fd3ff33; stroke:#8fd3ff; stroke-width:1; }
 #room .elevation .axis { stroke:#8fd3ff; stroke-dasharray:4 4; } #room .elevation .person { stroke:#ffd166; stroke-width:5; stroke-linecap:round; }
@@ -154,7 +156,7 @@ body.room-expanded { overflow:hidden; }
 #room .set .shape rect, #room .set .shape ellipse { fill:#3b556c66; stroke:#8fb0c9; stroke-width:2; }
 #room .set .shape.main rect, #room .set .shape.main ellipse { fill:#4d6a8299; stroke:#cfe3f2; stroke-width:3; }
 #room .set .shape.stove rect { fill:#a2412c66; } #room .set .shape.counter rect, #room .set .shape.prep rect { fill:#6b5a3e88; }
-#room .set .shape.seating rect { fill:#ffffff0d; stroke-dasharray:8 6; } #room .set .shape.mic rect, #room .set .shape.mic ellipse { fill:#ffd16666; }
+#room .set .shape.truss rect { fill:#ffd16633; stroke:#ffd166; stroke-dasharray:3 4; } #room .set .shape.seating rect { fill:#ffffff0d; stroke-dasharray:8 6; } #room .set .shape.mic rect, #room .set .shape.mic ellipse { fill:#ffd16666; }
 #room .set.over-plan .shape:not(.chosen) rect, #room .set.over-plan .shape:not(.chosen) ellipse { fill:#0d151c1a; stroke-dasharray:10 6; }
 #room .set.over-plan .shape:not(.main):not(.chosen) text { opacity:0; } #room .set.over-plan .shape:hover text { opacity:1; }
 #room .set .shape text { fill:#eef4f8; stroke:#0d151c; stroke-width:4; paint-order:stroke; font-weight:700; dominant-baseline:middle; pointer-events:none; }
@@ -167,7 +169,7 @@ body.room-expanded { overflow:hidden; }
 #set h2 { margin:0 0 6px; font-size:var(--text-lg); } #set h3 { margin:0 0 6px; font-size:var(--text-md); }
 #set .part { padding:12px 0; border-top:1px solid #2c3e4f; } #set .quiet { color:#b7c6d4; margin:4px 0 8px; } #set .warn { color:#ffb4a8; } #set .step { font-weight:700; color:#ffd166; }
 #set .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:6px 0; } #set label { display:inline-flex; align-items:center; gap:6px; }
-#set input[type=number] { width:6em; } #set input[type=text] { width:12em; max-width:100%; } #set select { max-width:100%; }
+#set input[type=number] { width:6em; } #set input.metres { width:5em; } #set input[type=text] { width:12em; max-width:100%; } #set select { max-width:100%; }
 #set .shapes .row { padding:2px 6px; border-radius:8px; } #set .shapes .row.chosen { outline:2px solid #ffd166; }
 #set .marker canvas { display:block; max-width:100%; max-height:70vh; height:auto; border-radius:8px; margin:8px 0; } #set .marker canvas.pressable { cursor:crosshair; }
 /* Headings for screen-reader users to jump between: the labels beside them already say it, so these are not drawn. */
@@ -177,3 +179,11 @@ h2.sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overfl
 /* The shot switch and the AI badge in the bar (nav.js shotSwitch, aiState). */
 #auto { display:inline-flex; align-items:center; gap:6px; }
 #auto .shot-switch { margin:0; }
+
+/* The set in 3D (set3d.js): a canvas the width of the page, the views to choose above it and the cameras in words below. */
+#set3d { margin:12px 0 18px; } #set3d .toolbar { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin:6px 0; }
+#set3d .toolbar label { display:inline-flex; gap:6px; align-items:center; }
+#set3d canvas { display:block; width:100%; border-radius:12px; background:#0d151c; touch-action:none; cursor:grab; }
+#set3d canvas:active { cursor:grabbing; } #set3d canvas:focus-visible { outline:3px solid #ffd166; outline-offset:2px; }
+#set3d .legend p { color:#b7c6d4; margin:8px 0 4px; } #set3d .legend ul { margin:0; padding-left:0; list-style:none; columns:2 320px; }
+#set3d .legend li { padding-left:16px; position:relative; margin:2px 0; } #set3d .legend li::before { content:''; position:absolute; left:0; top:0.45em; width:9px; height:9px; border-radius:50%; background:var(--swatch); }

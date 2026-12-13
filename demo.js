@@ -1090,7 +1090,7 @@
   const answer = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
   function read(path, query) {
     const a = S.answers;
-    if (path === '/api/stage') return { ...a['/api/stage'], director: director(), ...(cams().auto ? { auto: cams().auto } : {}) };
+    if (path === '/api/stage') return { ...a['/api/stage'], director: director(), ...(cams().auto ? { auto: cams().auto } : {}), ...(a['/api/stage'].room ? { room: stageRoomNow(a['/api/stage'].room) } : {}) };
     if (path === '/api/stage/place') return placing();
     if (path === '/api/coolers/job') return S.coolerJob || {};
     if (path === '/api/explain') return explainState();
@@ -2982,13 +2982,41 @@
     }
     save(); return answer(read('/api/stage'));
   }
+  // The room as it is now: a gimbal camera's aim and tilt following its phone as it follows someone (stageaim.live; the
+  // recorded pose swung gently each second, as the demonstration manager's phone does), and a fixed camera knocked
+  // (knocked.py) until its reference is taken again.
+  function stageRoomNow(room) {
+    const t = Date.now() / 1000, live = {};
+    for (const [id, was] of Object.entries(room.live || {})) {
+      const swing = 14 * Math.sin(t / 6) + 4 * Math.sin(t / 2.3);
+      live[id] = { ...was, aim: +(((was.aim + swing) % 360 + 360) % 360).toFixed(1), ...(typeof was.tilt === 'number' ? { tilt: +(was.tilt + 3 * Math.sin(t / 5)).toFixed(1) } : {}) };
+    }
+    const knocked = { ...(room.knocked || {}) };
+    for (const id of S.referenced || []) if (knocked[id]) knocked[id] = { reference_at: S.referencedAt[id], state: 'steady', checked: true, why: 'as it was placed', at: t };
+    return { ...room, live, knocked };
+  }
+  function referencePost(body) {
+    const room = S.answers['/api/stage'].room, id = body?.camera;
+    if (!S.answers['/api/stage'].cameras.some(c => c.id === id)) return answer({ detail: 'No such camera' }, 404);
+    if (!room.map[id]) return answer({ detail: 'No reference taken: it is not on the room map' }, 409);
+    if (room.live?.[id]) return answer({ detail: 'No reference taken: it turns on its gimbal or by the manager: only a fixed camera is watched for knocks' }, 409);
+    S.referenced = [...new Set([...(S.referenced || []), id])]; S.referencedAt = { ...(S.referencedAt || {}), [id]: Date.now() / 1000 };
+    room.knocked = { ...(room.knocked || {}), [id]: { reference_at: Date.now() / 1000, state: 'steady', checked: false } };
+    save(); return answer(read('/api/stage'));
+  }
   // The set layout (setlayout.py): the map under the room map's cameras for this kind of event. Changed as the manager
   // changes it, roughly: the templates are the recorded ones, and a picture is shown for the visit but not kept.
   const geometry = room => ({ depth: room?.depth ?? 0.8, stage: room?.stage || { left: 0.12, right: 0.88, back: 0, front: 0.36 } });
+  // The level someone stands at (setlayout.standing, level_at, main_level): a stage's or riser's top, else what is under.
+  const standsAt = s => typeof s.level === 'number' ? s.level : ['stage', 'riser'].includes(s.kind) && typeof s.height === 'number' ? s.height : null;
+  const inside = (s, x, y) => s.round ? ((x - s.x - s.w / 2) / (s.w / 2)) ** 2 + ((y - s.y - s.h / 2) / (s.h / 2)) ** 2 <= 1 : x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
+  const levelAt = (layout, x, y) => Math.max(0, ...layout.shapes.filter(s => standsAt(s) !== null && inside(s, x, y)).map(standsAt));
   function frameOf(layout) {
     const main = layout && (layout.shapes.find(s => s.main) || ['stage', 'counter', 'table'].map(k => layout.shapes.find(s => s.kind === k)).find(Boolean));
-    if (!layout) return { depth: 0.8, stage: { left: 0.12, right: 0.88, back: 0, front: 0.36 } };
-    return { depth: layout.depth, stage: main ? { left: main.x, right: +(main.x + main.w).toFixed(4), back: main.y, front: +(main.y + main.h).toFixed(4) } : { left: 0.12, right: 0.88, back: 0, front: 0.36 } };
+    if (!layout) return { depth: 0.8, stage: { left: 0.12, right: 0.88, back: 0, front: 0.36 }, level: 0, ceiling: undefined };
+    const level = main ? (standsAt(main) ?? levelAt(layout, main.x + main.w / 2, main.y + main.h / 2)) : 0;
+    return { depth: layout.depth, stage: main ? { left: main.x, right: +(main.x + main.w).toFixed(4), back: main.y, front: +(main.y + main.h).toFixed(4) } : { left: 0.12, right: 0.88, back: 0, front: 0.36 },
+      level, ceiling: layout.ceiling };
   }
   function setLaid(layout) {
     const room = S.answers['/api/stage'].room;
@@ -3167,6 +3195,10 @@
       layout.shapes = body.shapes;
     }
     if ('width_m' in body) { if (body.width_m === null) delete layout.width_m; else layout.width_m = body.width_m; }
+    if ('ceiling' in body) {
+      if (body.ceiling !== null && !(body.ceiling >= 1.5 && body.ceiling <= 60)) return answer({ detail: 'a ceiling is 1.5 to 60 m above the floor' }, 400);
+      if (body.ceiling === null) delete layout.ceiling; else layout.ceiling = body.ceiling;
+    }
     if (body.scale) {
       const { a, b, metres } = body.scale, across = Math.hypot(b[0] - a[0], (b[1] - a[1]) * layout.depth);
       if (!(across >= 0.02) || !(metres > 0)) return answer({ detail: 'the two points are too close together to measure by: mark two far apart' }, 400);
@@ -3608,6 +3640,7 @@
     if (path === '/api/stage/room/fit') return fit(body);
     if (path === '/api/stage/place') return placePost(body);
     if (path === '/api/stage/set') return setPost(body);
+    if (path === '/api/stage/room/reference') return referencePost(body);
     if (path === '/api/teleprompter') return promptPost(body);
     if (path === '/api/karaoke') return karaokePost(body);
     if (path === '/api/teleprompter/scripts') return promptScriptPost(body);

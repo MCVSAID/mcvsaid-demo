@@ -202,7 +202,7 @@
       if (shape.round) svg('ellipse', { cx: box.x + box.width / 2, cy: box.y + box.height / 2, rx: box.width / 2, ry: box.height / 2 }, g);
       else svg('rect', { ...box, rx: 6 }, g);
       const label = svg('text', { x: box.x + box.width / 2, y: box.y + box.height / 2, 'text-anchor': 'middle' }, g);
-      label.textContent = shape.label; label.style.fontSize = `${Math.max(12, Math.min(28, box.height * 0.35, box.width / Math.max(4, shape.label.length) * 1.6))}px`;
+      label.textContent = shape.label + (typeof shape.height === 'number' ? ` · ${+shape.height.toFixed(2)} m` : ''); label.style.fontSize = `${Math.max(12, Math.min(28, box.height * 0.35, box.width / Math.max(4, shape.label.length) * 1.6))}px`;
       if (editing) { const grip = svg('rect', { class: 'grip', x: box.x + box.width - 14, y: box.y + box.height - 14, width: 28, height: 28, rx: 4 }, g); wire(g, shape, grip); }
     });
     for (const [id, spot] of Object.entries(L.targets || {})) {
@@ -256,7 +256,8 @@
     local.shapes = null; key = ''; window.stageDraw();
     return answer;
   }
-  const saveShapes = shapes => change({ shapes: shapes.map(({ id, kind, label, x, y, w, h, main, round: r }) => ({ id, kind, label, x, y, w, h, ...(main ? { main } : {}), ...(r ? { round: r } : {}) })) });
+  const saveShapes = shapes => change({ shapes: shapes.map(({ id, kind, label, x, y, w, h, main, round: r, height, level }) => ({ id, kind, label, x, y, w, h, ...(main ? { main } : {}), ...(r ? { round: r } : {}),
+    ...(typeof height === 'number' ? { height } : {}), ...(typeof level === 'number' ? { level } : {}) })) });
 
   async function upload(body, query) {
     result.textContent = 'Sending…';
@@ -459,7 +460,8 @@
   }
 
   function shapesPart() {
-    const s = set(), box = section('Shapes', 'Drag a shape on the room map to move it, its corner to size it. The main one is where the shots are: Stage Shots’ buttons stand on it and a gimbal is set on its middle.');
+    const s = set(), box = section('Shapes', 'Drag a shape on the room map to move it, its corner to size it. The main one is where the shots are: Stage Shots’ buttons stand on it and a gimbal is set on its middle. '
+      + 'Heights are in metres above the room’s floor: how high a shape’s top is (a lighting bar: where it hangs), and, where it is not its top, the level someone standing in it stands on. Performers on a stage or a riser stand at its height, and gimbals are tilted to them there. A phone’s Measure the set shows the height of a raised floor it is aimed at.');
     const list = node('div', undefined, 'shapes');
     shapesNow().forEach(shape => {
       const row = node('div', undefined, 'row'); row.classList.toggle('chosen', chosenShape === shape.id);
@@ -467,18 +469,30 @@
       const main = input('radio', undefined, { name: 'main-shape', 'aria-label': 'The main area' }); main.checked = !!shape.main;
       const roundIt = input('checkbox', undefined, { 'aria-label': 'Round' }); roundIt.checked = !!shape.round;
       const gone = node('button', '✕'); gone.setAttribute('aria-label', `Remove ${shape.label}`);
+      const metresIn = (value, what, low) => { const e = input('number', value ?? '', { min: String(low), max: '30', step: '0.05', placeholder: '–', 'aria-label': `${what} of ${shape.label}, metres`, class: 'metres' }); return e; };
+      const tall = metresIn(shape.height, shape.kind === 'truss' ? 'Hanging height' : 'Height', 0.01), stood = metresIn(shape.level, 'Level stood on', 0);
       const save = changed => saveShapes(shapesNow().map(o => o.id === shape.id ? { ...o, ...changed } : changed.main ? { ...o, main: false } : o));
+      const metresSaved = (field, e, low) => () => {
+        if (e.value === '') { const { [field]: _, ...rest } = shape; saveShapes(shapesNow().map(o => o.id === shape.id ? rest : o)); return; }
+        const v = Number(e.value);
+        if (v >= low && v <= 30) save({ [field]: Math.round(v * 100) / 100 }); else result.textContent = `A ${field} is ${low} to 30 metres above the room’s floor.`;
+      };
+      tall.onchange = metresSaved('height', tall, 0.01); stood.onchange = metresSaved('level', stood, 0);
       kind.onchange = () => save({ kind: kind.value }); label.onchange = () => save({ label: label.value || s.kinds[kind.value] });
       main.onchange = () => save({ main: true }); roundIt.onchange = () => save({ round: roundIt.checked });
       gone.onclick = () => saveShapes(shapesNow().filter(o => o.id !== shape.id));
       const m = node('label', 'Main'); m.prepend(main); const ro = node('label', 'Round'); ro.prepend(roundIt);
-      row.append(kind, label, m, ro, gone); list.append(row);
+      row.append(kind, label, m, ro, labelled(shape.kind === 'truss' ? 'Hangs at ' : 'Height ', tall), ...(shape.kind === 'truss' ? [] : [labelled('Stood on at ', stood)]), gone); list.append(row);
     });
     box.append(list);
     const kind = choice(Object.entries(s.kinds), 'zone'), add = node('button', 'Add a shape');
     add.disabled = shapesNow().length >= s.limits.shapes;
     add.onclick = () => saveShapes([...shapesNow(), { id: Math.random().toString(36).slice(2, 8), kind: kind.value, label: s.kinds[kind.value], x: 0.4, y: 0.4, w: 0.2, h: 0.12 }]);
     const row = node('div', undefined, 'row'); row.append(kind, add); box.append(row);
+    // The room's ceiling, for the 3D view and for what is above a camera.
+    const ceiling = input('number', layout().ceiling ?? '', { min: '1.5', max: '60', step: '0.1', placeholder: '–', 'aria-label': 'Ceiling height, metres', class: 'metres' });
+    ceiling.onchange = () => { const v = ceiling.value === '' ? null : Number(ceiling.value); if (v === null || (v >= 1.5 && v <= 60)) change({ ceiling: v }); else result.textContent = 'A ceiling is 1.5 to 60 metres above the floor.'; };
+    const up = node('div', undefined, 'row'); up.append(labelled('Ceiling ', ceiling), node('span', 'm above the floor (optional)')); box.append(up);
     return box;
   }
 

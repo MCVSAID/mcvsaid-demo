@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=4fc67e7f5100"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stage layout · MCVSAID</title><link rel="stylesheet" href="/style.css">
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=e628f4221f6b"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stage layout · MCVSAID</title><link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/stage.css">
 <body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Stage layout</h1></header>
 <form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
@@ -9,6 +9,11 @@
 <p id="roomhint" class="hint"></p>
 <p class="narrow">On a screen this narrow the map names only the camera you have chosen: choose one from the list under the map.</p>
 <section id="room" hidden aria-labelledby="room-title"><div class="map"></div><div class="side"><div class="details" aria-live="polite"></div><div class="waiting"></div></div></section>
+<section id="set3d" hidden aria-labelledby="set3d-title"><h2 id="set3d-title">The set in 3D</h2>
+<p class="hint">The set at its heights, each camera where it stands with what it sees: filled on the floor the performers stand on, dashed at head height. Drag to turn it, Shift-drag or two fingers to move it, the wheel or a pinch to come nearer; on the keyboard, the arrows, Shift and the arrows, + and -. A gimbal camera (●) follows its phone live.</p>
+<div class="toolbar"><button type="button" data-view="audience">From the audience</button><button type="button" data-view="above">From above</button><button type="button" data-view="side">From the side</button><button type="button" data-view="back">From the back of the stage</button>
+<label><input type="checkbox" data-show="floor"> On the floor</label><label><input type="checkbox" data-show="head"> At head height</label></div>
+<canvas tabindex="0" role="img" aria-label="The set in 3D"></canvas><div class="legend" aria-live="off"></div></section>
 <h2 id="buttons-title">Arrange the buttons by hand</h2>
 <p id="hint" class="hint"></p>
 <div id="stage" aria-label="Cameras, laid out as they stand: the stage at the top, the audience at the bottom">
@@ -21,4 +26,4 @@
 <section id="tools" hidden></section>
 <section id="defaults" hidden></section>
 <section id="set" hidden aria-label="The set"></section>
-<pre id="result" aria-live="polite"></pre></main><script src="/nav.js"></script><script src="/stage.js"></script><script src="/room.js"></script><script src="/setmap.js"></script><script src="/place.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>
+<pre id="result" aria-live="polite"></pre></main><script src="/nav.js"></script><script src="/stage.js"></script><script src="/room.js"></script><script src="/setmap.js"></script><script src="/set3d.js"></script><script src="/place.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>

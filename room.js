@@ -31,6 +31,11 @@
   const room = () => state.room;
   const H = () => room().depth * W;
   const spot = id => local[id] || room().map[id];
+  // Where a gimbal camera points now, from its phone (/api/stage room.live): its wedge follows it, unless it is being
+  // moved by hand here. A fixed camera is drawn where the map has it.
+  const liveOf = id => (!local[id] && room().live?.[id]) || null;
+  const seenPose = id => { const entry = spot(id), live = liveOf(id); return live ? { ...entry, aim: live.aim, ...(typeof live.tilt === 'number' && typeof entry.height === 'number' ? { tilt: live.tilt } : {}) } : entry; };
+  const knock = id => room().knocked?.[id];
   const colour = cameraColour;
   const fovOf = id => spot(id)?.fov ?? room().map[id]?.fov ?? room().views[id]?.fov ?? 70;
   const turn = degrees => ((Math.round(degrees) % 360) + 360) % 360;
@@ -41,6 +46,8 @@
   // The administrator's: a camera's field of view. Read from the session where the page has it.
   const admin = () => (window.concert?.session ? window.concert.session.role === 'admin' : !!state.remote);
   const lifted = entry => typeof entry?.height === 'number' && typeof entry?.tilt === 'number';
+  // How high the floor the performers stand on is, above the room's floor (a stage a metre up: the set's level).
+  const stageLevel = () => room().level || 0;
 
   // -- the camera as a pinhole, in metres: x across the map, y down it, z into the floor (so up is -z), as roomfit.py --
   const metres = () => room().width_m || 12;
@@ -59,8 +66,9 @@
     const m = metres();
     return { R: rotation(entry.aim, entry.tilt, entry.roll || 0), C: [entry.x * m, entry.y * room().depth * m, -entry.height], f: focal(fov, aspect), aspect };
   }
-  // What a camera sees of the floor: its picture's edge, each point's ray to where it meets the floor, or out to
-  // `far` along the floor when it never does (above the horizon). Map units (shares of the map's width).
+  // What a camera sees of the floor the performers stand on (the stage's level): its picture's edge, each point's ray
+  // to where it meets that floor, or out to `far` along the floor when it never does (above the horizon). Map units
+  // (shares of the map's width).
   function footprint(entry, fov) {
     const cam = pinhole(entry, fov), far = 3 * metres(), half = [cam.aspect / 2, 0.5], edge = [];
     const steps = 12;
@@ -71,14 +79,15 @@
     return edge.map(([a, b]) => {
       const ray = add(add(times(cam.R[0], a), times(cam.R[1], b)), times(cam.R[2], cam.f));
       const level = Math.hypot(ray[0], ray[1]);
-      let reach = ray[2] > 1e-9 ? entry.height / ray[2] : Infinity;
+      const drop = entry.height - stageLevel();
+      let reach = ray[2] > 1e-9 && drop > 0 ? drop / ray[2] : Infinity;
       if (reach * level > far) reach = level > 1e-9 ? far / level : 0;
       return [(cam.C[0] + ray[0] * reach) / metres(), (cam.C[1] + ray[1] * reach) / metres()];
     });
   }
-  // Where a camera sees a point of the floor (map units) in its picture: [across, down] shares, or null behind it.
+  // Where a camera sees a point of the stage's floor (map units) in its picture: [across, down] shares, or null behind it.
   function seenAt(cam, point) {
-    const d = [point[0] * metres() - cam.C[0], point[1] * metres() - cam.C[1], -cam.C[2]], c = cam.R.map(row => dot(row, d));
+    const d = [point[0] * metres() - cam.C[0], point[1] * metres() - cam.C[1], -stageLevel() - cam.C[2]], c = cam.R.map(row => dot(row, d));
     return c[2] > 1e-6 ? [cam.f * c[0] / c[2] / cam.aspect + 0.5, cam.f * c[1] / c[2] + 0.5] : null;
   }
   const cornersOnMap = () => { const s = room().stage, d = room().depth; return { front_left: [s.left, s.front * d], front_right: [s.right, s.front * d], back_left: [s.left, s.back * d], back_right: [s.right, s.back * d] }; };
@@ -169,14 +178,15 @@
   function show(id) {
     const c = state.cameras.find(o => o.id === id), entry = spot(id), parts = camera(id), p = pixel();
     const radius = 15 * p, reach = 52 * p, mine = chosen === id;
-    parts.cone.setAttribute('d', wedge(id)); parts.cone.style.fill = parts.cone.style.stroke = colour(c); parts.cone.style.strokeWidth = 1.5 * p; parts.cone.classList.toggle('chosen', mine);
+    const now = seenPose(id), live = liveOf(id), knocked = ['turned', 'lost'].includes(knock(id)?.state);
+    parts.cone.setAttribute('d', wedge(id, now)); parts.cone.classList.toggle('live', !!live); parts.g.classList.toggle('knocked', knocked); parts.cone.style.fill = parts.cone.style.stroke = colour(c); parts.cone.style.strokeWidth = 1.5 * p; parts.cone.classList.toggle('chosen', mine);
     parts.cone.style.display = c?.beacon ? 'none' : '';             // the stage beacon sees nothing: it is shown to the cameras
     parts.g.setAttribute('transform', `translate(${entry.x * W} ${entry.y * H()})`); parts.g.classList.toggle('chosen', mine); parts.g.style.color = colour(c);
     parts.turnable.setAttribute('transform', `rotate(${entry.aim})`);
     parts.stem.setAttribute('y1', -radius); parts.stem.setAttribute('y2', -reach); parts.stem.style.strokeWidth = 2 * p;
     parts.handle.setAttribute('cy', -reach); parts.handle.setAttribute('r', 9 * p); parts.handle.style.strokeWidth = 2 * p;
     parts.body.setAttribute('r', radius); parts.body.style.strokeWidth = (mine ? 4 : 2.5) * p;
-    const t = entry.aim * Math.PI / 180, tip = (x, y) => `${x * Math.cos(t) - y * Math.sin(t)} ${x * Math.sin(t) + y * Math.cos(t)}`;
+    const t = now.aim * Math.PI / 180, tip = (x, y) => `${x * Math.cos(t) - y * Math.sin(t)} ${x * Math.sin(t) + y * Math.cos(t)}`;
     parts.head.setAttribute('d', `M${tip(0, -radius * 0.75)} L${tip(radius * 0.5, radius * 0.25)} L${tip(-radius * 0.5, radius * 0.25)} Z`);
     // The name below the dot, unless its handle is there (pointing down the page): then above. At the back wall,
     // where there is no room below, beside it; at a side wall, running inwards. On a map too small for every name, only
@@ -189,7 +199,7 @@
       parts.label.setAttribute('y', below ? radius + 17 * p : -radius - 8 * p);
       parts.label.setAttribute('text-anchor', entry.x > 0.85 ? 'end' : entry.x < 0.15 ? 'start' : 'middle'); parts.label.setAttribute('x', entry.x > 0.85 ? radius : entry.x < 0.15 ? -radius : 0);
     }
-    parts.g.setAttribute('aria-label', `${shows(c)} (${c.name}), ${whereWords(entry)}, pointing ${aimWord(entry.aim)}, seeing ${Math.round(fovOf(id))} degrees across`);
+    parts.g.setAttribute('aria-label', `${shows(c)} (${c.name}), ${whereWords(entry)}, pointing ${aimWord(now.aim)}${live ? ' now, on its gimbal' : ''}, seeing ${Math.round(fovOf(id))} degrees across${knocked ? '. It may have been knocked: see its details' : ''}`);
   }
 
   // Dragging a camera moves it; dragging its handle turns it. Saved when let go. Arrow keys move a camera a little, and
@@ -250,12 +260,29 @@
     const box = panel.querySelector('.details'), c = chosen && state.cameras.find(o => o.id === chosen), entry = c && spot(c.id);
     if (!c || !entry) { box.replaceChildren(node('p', 'Press a camera on the map to set it exactly. Stage Shots’ camera marks follow from this map, with the same wedge for what each camera sees.')); box.dataset.key = ''; return; }
     const view = room().views[c.id] || { fov: 70, lens: 'usual lens', source: 'typical' }, own = room().map[c.id]?.fov, derived = room().derived[c.id], hand = state.layout[c.id]?.cam;
-    const key = JSON.stringify([c.id, entry, view, own, derived, hand, !!state.remote, shows(c), room().width_m, room().width_from, expanded, room().stage]);
+    const key = JSON.stringify([c.id, entry, view, own, derived, hand, !!state.remote, shows(c), room().width_m, room().width_from, expanded, room().stage, room().live?.[c.id] && [Math.round(room().live[c.id].aim / 3), Math.round((room().live[c.id].tilt ?? 0) / 3)], room().knocked?.[c.id]]);
     if (box.dataset.key === key) return;
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     box.dataset.key = key; box.replaceChildren();
     const title = node('h3', `${shows(c)} (${c.name})`); title.style.setProperty('--swatch', colour(c)); box.append(title);
     box.append(node('p', `Stands ${whereWords(entry)}, pointing ${aimWord(entry.aim)}.`));
+    // A gimbal camera: where it points now, from its phone, anchored where it was Set at the middle of the stage.
+    const live = room().live?.[c.id];
+    if (live) box.append(node('p', `On its gimbal it points ${aimWord(live.aim)} now (${Math.round(live.aim)}°${typeof live.tilt === 'number' ? `, ${live.tilt === 0 ? 'level' : `${Math.abs(Math.round(live.tilt))}° ${live.tilt < 0 ? 'down' : 'up'}`}` : ''}), from its phone: the map follows it. The aim below is where it stands when not following.`, 'live-word'));
+    // A fixed camera knocked since it was placed: said, never changed here.
+    const k = knock(c.id);
+    if (k && (['turned', 'lost'].includes(k.state) || k.why_unchecked)) {
+      const warn = node('div', undefined, 'field knock');
+      if (['turned', 'lost'].includes(k.state)) warn.append(node('p', `${k.state === 'turned' ? 'It may have been knocked' : 'It may have been moved or covered'}: ${k.why}, since ${new Date(k.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Nothing on the map has changed: put the camera back, or put the map right and take its reference again.`, 'warn'));
+      else warn.append(node('small', `Not checked for knocks: ${k.why_unchecked}.`));
+      box.append(warn);
+    }
+    if (k || (open && !live && c.online)) {
+      const again = node('button', k ? 'Take its reference again' : 'Take its reference'); again.dataset.k = 'reference';
+      again.onclick = async () => { const answer = await act('/api/stage/room/reference', { camera: c.id }); if (answer) { state = answer; result.textContent = 'What it sees now is its reference: a knock is noticed from here.'; } draw(); };
+      const words = node('small', k?.reference_at ? `Watched for knocks against what it saw at ${new Date(k.reference_at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: press when it is where it should be now.` : 'Taken by itself as it is placed: what it sees then is checked every minute, to notice it knocked.');
+      box.append(again, words);
+    }
     // The aim, exactly: a dial for the hand and a number for the keyboard.
     const aimField = node('div', undefined, 'field');
     const dial = node('label', 'Aim '), slider = document.createElement('input'), number = document.createElement('input');
@@ -303,7 +330,7 @@
     heightInput.onchange = both; tiltInput.onchange = both;
     upright.append(heightLabel, tiltLabel);
     if (lifted(entry)) {
-      upright.append(node('small', `${entry.height.toFixed(1)} m above the floor the performers stand on, ${entry.tilt === 0 ? 'level' : `tilted ${Math.abs(entry.tilt)}° ${entry.tilt < 0 ? 'down' : 'up'}`}${entry.roll ? `, rolled ${Math.abs(entry.roll)}°` : ''}: the map shows what it sees of the floor. A gimbal on it is tilted to each performer from this.`));
+      upright.append(node('small', `${entry.height.toFixed(1)} m above the room’s floor${stageLevel() ? ` (the stage is ${stageLevel().toFixed(1)} m up)` : ''}, ${entry.tilt === 0 ? 'level' : `tilted ${Math.abs(entry.tilt)}° ${entry.tilt < 0 ? 'down' : 'up'}`}${entry.roll ? `, rolled ${Math.abs(entry.roll)}°` : ''}: the map shows what it sees of the floor. A gimbal on it is tilted to each performer from this.`));
       upright.append(elevation(entry, fovOf(c.id)));
       const flat = node('button', 'Back to a flat wedge'); flat.dataset.k = 'flat'; flat.onclick = () => save(c.id, { height: null, tilt: null, roll: null });
       upright.append(flat);
@@ -454,10 +481,10 @@
   function elevation(entry, fov) {
     const s = room().stage, m = metres(), target = [(s.left + s.right) / 2 * m, (s.back + s.front) / 2 * room().depth * m];
     const away = Math.max(0.5, Math.hypot(target[0] - entry.x * m, target[1] - entry.y * room().depth * m)), half = Math.atan(Math.tan(fov * Math.PI / 360) / ASPECT) * 180 / Math.PI;
-    const w = 320, h = 140, pad = 14, reach = away * 1.35, top = Math.max(entry.height, PERSON) * 1.4, sx = (w - 2 * pad) / reach, sy = (h - 2 * pad) / top, k = Math.min(sx, sy);
+    const lv = stageLevel(), w = 320, h = 140, pad = 14, reach = away * 1.35, top = Math.max(entry.height, lv + PERSON) * 1.4, sx = (w - 2 * pad) / reach, sy = (h - 2 * pad) / top, k = Math.min(sx, sy);
     const X = d => pad + d * k, Y = z => h - pad - z * k;
     const root = svg('svg', { viewBox: `0 0 ${w} ${h}`, class: 'elevation', role: 'img',
-      'aria-label': `From the side: the camera ${entry.height.toFixed(1)} m up, ${entry.tilt === 0 ? 'level' : `tilted ${Math.abs(entry.tilt)}° ${entry.tilt < 0 ? 'down' : 'up'}`}, seeing ${Math.round(2 * half)}° up and down; a performer ${PERSON} m tall in the middle of the stage, ${away.toFixed(1)} m away.` });
+      'aria-label': `From the side: the camera ${entry.height.toFixed(1)} m up, ${entry.tilt === 0 ? 'level' : `tilted ${Math.abs(entry.tilt)}° ${entry.tilt < 0 ? 'down' : 'up'}`}, seeing ${Math.round(2 * half)}° up and down; a performer ${PERSON} m tall in the middle of the stage${lv ? `, on it ${lv.toFixed(1)} m up` : ''}, ${away.toFixed(1)} m away.` });
     svg('rect', { x: 0, y: 0, width: w, height: Y(0) }, svg('clipPath', { id: 'side-clip' }, svg('defs', {}, root)));
     const above = svg('g', { 'clip-path': 'url(#side-clip)' }, root);
     svg('line', { x1: 0, x2: w, y1: Y(0), y2: Y(0), class: 'floor' }, root);
@@ -465,8 +492,9 @@
     const [ux, uy] = ray(entry.tilt + half), [dx, dy] = ray(entry.tilt - half), [mx, my] = ray(entry.tilt);
     svg('path', { d: `M${X(0)} ${Y(entry.height)} L${ux} ${uy} L${dx} ${dy} Z`, class: 'view' }, above);
     svg('line', { x1: X(0), y1: Y(entry.height), x2: mx, y2: my, class: 'axis' }, above);
-    svg('line', { x1: X(away), x2: X(away), y1: Y(0), y2: Y(PERSON), class: 'person' }, root);
-    svg('circle', { cx: X(away), cy: Y(PERSON) - 5, r: 5, class: 'person-head' }, root);
+    if (lv > 0) svg('rect', { x: X(Math.max(0.3, away - 1.5)), y: Y(lv), width: w, height: Math.max(1, Y(0) - Y(lv)), class: 'platform' }, root);
+    svg('line', { x1: X(away), x2: X(away), y1: Y(lv), y2: Y(lv + PERSON), class: 'person' }, root);
+    svg('circle', { cx: X(away), cy: Y(lv + PERSON) - 5, r: 5, class: 'person-head' }, root);
     svg('circle', { cx: X(0), cy: Y(entry.height), r: 6, class: 'camera' }, root);
     return root;
   }
