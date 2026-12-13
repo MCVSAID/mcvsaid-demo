@@ -3018,6 +3018,29 @@
     return { depth: layout.depth, stage: main ? { left: main.x, right: +(main.x + main.w).toFixed(4), back: main.y, front: +(main.y + main.h).toFixed(4) } : { left: 0.12, right: 0.88, back: 0, front: 0.36 },
       level, ceiling: layout.ceiling };
   }
+  // A scan taken as the set (setscan.chosen, routes/stage.py's set_scanned_use): its layout with the visitor's main
+  // area, kinds and labels, the cameras where the room map has them, and the scan no longer offered.
+  function scannedGone(camera) {
+    for (const stage of [S.answers['/api/stage'], ...Object.values(S.kinds || {}).map(k => k['/api/stage'])]) {
+      const set = stage?.room?.set; if (set?.scanned) set.scanned = set.scanned.filter(m => m.camera !== camera);
+    }
+  }
+  function scanUsePost(camera, body) {
+    const scan = (S.answers['/api/stage'].room?.set?.scanned || []).find(m => m.camera === camera);
+    if (!scan) return answer({ detail: 'No scan from that camera: it is kept for 30 minutes' }, 404);
+    const ids = scan.layout.shapes.map(s => s.id), kinds = body.kinds || {}, labels = body.labels || {}, dropped = body.dropped || [];
+    if ([...Object.keys(kinds), ...Object.keys(labels), ...dropped, ...(body.main ? [body.main] : [])].some(id => !ids.includes(id))) return answer({ detail: 'choose among the scan’s pieces' }, 400);
+    const shapes = scan.layout.shapes.filter(s => !dropped.includes(s.id)).map(s => {
+      const shape = { ...s, kind: kinds[s.id] || s.kind, label: (labels[s.id] || s.label).trim().slice(0, 40) || s.label };
+      if (body.main) { delete shape.main; if (s.id === body.main) shape.main = true; }
+      return shape;
+    });
+    const room = S.answers['/api/stage'].room;
+    const layout = { depth: scan.layout.depth, width_m: scan.layout.width_m, shapes, ...(scan.layout.ceiling ? { ceiling: scan.layout.ceiling } : {}), cameras: copy(room.set.layout?.cameras || room.map), template: 'scan' };
+    scannedGone(camera);
+    room.set.layout = null;
+    return setLaid(layout);
+  }
   function setLaid(layout) {
     const room = S.answers['/api/stage'].room;
     if (!layout && room.set.layout) { S.rooms = S.rooms || {}; delete S.rooms[mode()]; Object.assign(room, { map: copy((S.plainRoom || room).map) }); }
@@ -3027,6 +3050,52 @@
     if (layout) room.map = layout.cameras;
     widthOf(room);
     save(); return answer(read('/api/stage'));
+  }
+  // The set from one photo (setphoto.py). The demonstration manager made one from Centre Wide's picture (its made-up
+  // concert drawn from where that camera stands, a depth model's errors put in, solved by the manager itself): recorded,
+  // it is what any photo makes here. Sized by the main area's width as the manager sizes it; marks on a photo need the
+  // depth the manager holds, so the demo asks for the width instead.
+  function photoRecorded() {
+    if (S.photoRecorded === undefined) S.photoRecorded = copy(S.answers['/api/stage'].room?.set?.photo?.held || S.kinds?.concert?.['/api/stage']?.room?.set?.photo?.held || null);
+    return S.photoRecorded;
+  }
+  function setPhotoPost() {
+    const set = S.answers['/api/stage'].room?.set, recorded = photoRecorded();
+    if (!set || !recorded) return answer({ detail: 'In the demo a set from one photo is made for the concert: choose Concert as the kind of event.' }, 409);
+    set.photo = { why_not: null, held: { ...copy(recorded), version: Math.random().toString(16).slice(2, 10), at: Date.now() / 1000 } };
+    note('In the demo, the set is made from the made-up concert as Centre Wide sees it, whatever photo is given.');
+    save(); return answer(read('/api/stage'));
+  }
+  function setPhotoSize(body) {
+    const held = S.answers['/api/stage'].room?.set?.photo?.held, recorded = photoRecorded();
+    if (!held || !recorded) return answer({ detail: 'No set from a photo is held lately: make one first' }, 409);
+    const known = body?.known;
+    if (known && !('width_m' in known)) return answer({ detail: 'In the demo, size it by the main area’s width: marks on the photo are measured against the depth the manager holds.' }, 409);
+    const p = copy(recorded.proposal), main = p.layout.shapes.find(s => s.main);
+    if (known) {
+      if (!(known.width_m >= 0.3 && known.width_m <= 200)) return answer({ detail: 'the main area’s width is 0.3 to 200 metres' }, 400);
+      if (!main) return answer({ detail: 'no stage, counter or table was found to measure by: mark two points instead' }, 400);
+      const k = known.width_m / (main.w * p.layout.width_m), m = v => Math.round(v * k * 100) / 100;
+      p.layout.width_m = Math.round(p.layout.width_m * k * 1000) / 1000;
+      for (const s of p.layout.shapes) { if (typeof s.height === 'number') s.height = m(s.height); if (typeof s.level === 'number') s.level = m(s.level); }
+      if (p.layout.ceiling) p.layout.ceiling = m(p.layout.ceiling);
+      p.camera.height = m(p.camera.height);
+      p.scale = { by: 'width', factor: Math.round(k * 10000) / 10000, words: 'the main area’s width as given' };
+      p.sure = Math.min(1, Math.round(p.sure / 0.6 * 100) / 100); p.sure_words = p.sure >= 0.6 ? 'sure' : p.sure >= 0.35 ? 'fairly sure: check the shapes against the photo' : 'not sure: check it well before taking it';
+      p.notes = p.notes.filter(n => !n.startsWith('Its size is the depth model'));
+      p.known = known;
+    }
+    held.proposal = p; held.version = Math.random().toString(16).slice(2, 10);
+    save(); return answer(read('/api/stage'));
+  }
+  function setPhotoAccept(body) {
+    const room = S.answers['/api/stage'].room, held = room?.set?.photo?.held, map = S.answers.__set_photo_map__;
+    if (!held || !map) return answer({ detail: 'No set from a photo is held lately: make one first' }, 409);
+    if (body?.version !== held.version) return answer({ detail: 'The proposal has changed since: look at it again' }, 409);
+    const p = held.proposal, cameras = copy(room.set.layout?.cameras || room.map);
+    if (held.camera) cameras[held.camera] = { ...p.camera };
+    room.set.photo.held = null;
+    return setLaid({ ...copy(p.layout), background: { ...map, from: 'photos', photos: 1 }, cameras, targets: room.set.layout?.targets || {} });
   }
   // The map's width in metres, as roommap.width: the set layout's, else the one set on the room map, else as recorded.
   function widthOf(room) {
@@ -3360,6 +3429,7 @@
     [/^\/api\/offload\//, 'In the demo there are no recordings on the cameras to copy, move or delete: on a real manager they come over Wi-Fi to the library folder.'],
     [/^\/api\/people\/picture$/, 'In the demo there is no live picture to take a performer’s from: the pictures shown were drawn by the demonstration manager.'],
     [/^\/api\/stage\/room\/(place|placing\/[^/]+\/corners)$/, 'In the demo the phones are made up and have no AR: on a real manager the phone finds the floor and sends one picture to mark the set’s corners on. The Crowd camera shows what comes of it: a placement to use or leave.'],
+    [/^\/api\/stage\/set\/scanned\/[^/]+\/names$/, 'In the demo there is no vision model to ask: on a real manager it looks at the scan’s pictures and names each piece (a stove, a sink, a drum riser). Put the names right by hand here.'],
     [/^\/api\/phones\/(code|[^/]+\/setup)$/, 'In the demo no phones are plugged into this computer: on a real manager a new phone is set up from here, or by the code it scans.'],
   ];
   function merge(path, body) {
@@ -3381,6 +3451,16 @@
     const grabbed = method === 'GET' && path.match(/^\/api\/stage\/set\/grab\/([^/]+)$/); if (grabbed) return realFetch(`/api/colour/preview/${grabbed[1]}`);
     // Photos a phone measured with its AR (setmeasure.py): recorded with the demonstration manager's made-up measuring.
     if (method === 'GET' && /^\/api\/stage\/set\/measured\/[^/]+\/\d+$/.test(path)) return realFetch(path);
+    // A phone's walk round the set (setscan.py), set aside: not wanted. Gone from every kind of event's answer.
+    const unscanning = method === 'DELETE' && path.match(/^\/api\/stage\/set\/scanned\/([^/]+)$/);
+    if (unscanning) {
+      const camera = decodeURIComponent(unscanning[1]);
+      if (!(S.answers['/api/stage'].room?.set?.scanned || []).some(m => m.camera === camera)) return answer({ detail: 'No scan from that camera' }, 404);
+      scannedGone(camera); save(); return answer(read('/api/stage'));
+    }
+    // The set from one photo (setphoto.py): the photo and its map as the demonstration manager made them, recorded.
+    if (method === 'GET' && /^\/api\/stage\/set\/photo\/(photo|map)\.jpg$/.test(path)) return realFetch(path);
+    if (method === 'DELETE' && path === '/api/stage/set/photo') { const set = S.answers['/api/stage'].room?.set; if (set?.photo) set.photo.held = null; save(); return answer(read('/api/stage')); }
     const forgetting = method === 'DELETE' && path.match(/^\/api\/stage\/set\/measured\/([^/]+)$/);
     if (forgetting) {
       // Taken into the map: the manager holds them no longer, in every kind of event's answer.
@@ -3709,6 +3789,10 @@
     if (path === '/api/stage/room/ptz') return ptzPost(body);
     if (path === '/api/stage/place') return placePost(body);
     if (path === '/api/stage/set') return setPost(body);
+    const scanUse = path.match(/^\/api\/stage\/set\/scanned\/([^/]+)\/use$/); if (scanUse) return scanUsePost(decodeURIComponent(scanUse[1]), body);
+    if (path === '/api/stage/set/photo') return setPhotoPost();
+    if (path === '/api/stage/set/photo/size') return setPhotoSize(body);
+    if (path === '/api/stage/set/photo/accept') return setPhotoAccept(body);
     if (path === '/api/stage/room/reference') return referencePost(body);
     if (path === '/api/teleprompter') return promptPost(body);
     if (path === '/api/karaoke') return karaokePost(body);

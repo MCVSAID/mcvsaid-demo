@@ -125,7 +125,8 @@
     const words = svg('g', { class: 'words', 'aria-hidden': 'true' }, root);
     const say = (text, x, y, anchor, className) => { const t = svg('text', { x, y, 'text-anchor': anchor, class: className || '' }, words); t.textContent = text; return t; };
     built = { root, over, words, key: setKey(), text: [] };
-    if (set && window.setLayer) window.setLayer(root, W, h, words);          // this kind of event's own set (setmap.js), its shapes named on it
+    // This kind of event's own set (setmap.js), its shapes named on it; or a scan's proposal shown over the plain stage.
+    if ((set || window.setProposal) && window.setLayer) window.setLayer(root, W, h, words);
     else {
       root.insertBefore(svg('rect', { x: sx, y: 0, width: sw, height: sd, class: 'platform' }), words);
       root.insertBefore(svg('line', { x1: sx, y1: sd, x2: sx + sw, y2: sd, class: 'lip' }), words);
@@ -150,7 +151,7 @@
   grow.onclick = () => widen(!expanded);
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && expanded) { event.preventDefault(); widen(false); } });
   // The map is drawn afresh when its shape, its stage or its set changes (the set's cameras are drawn as ever).
-  const setKey = () => { const set = room().set?.layout; return JSON.stringify([room().depth, room().stage, set && { ...set, cameras: undefined }]); };
+  const setKey = () => { const set = room().set?.layout; return JSON.stringify([room().depth, room().stage, set && { ...set, cameras: undefined }, !!window.setProposal]); };
 
   // Viewbox units for one pixel on screen: icons and words are sized in pixels, so that a phone's are big enough to touch.
   const pixel = () => W / Math.max(1, built.root.clientWidth || panel.querySelector('.map').clientWidth || W);
@@ -325,7 +326,7 @@
     if (!p.proposal) { offer.append(node('p', `Its phone placed itself (AR) ${when}, but that no longer fits the map: ${p.why}`, 'recording-warning'), leave); return offer; }
     const found = proposal(p);
     offer.append(node('p', `Its phone placed itself (AR) ${when}${room().map[c.id] ? ' (dashed on the map)' : ''}: ${poseWords(p.proposal)}.`));
-    offer.append(node('small', `Its four taps fit the map’s corners to ${p.error_cm} cm on average${p.to_scale ? `, the map ${p.width_m} m across` : ''}; height, tilt and roll are the phone’s own, and its field of view ${p.fov_from}.`));
+    offer.append(node('small', `Its four taps fit the map’s corners to ${p.error_cm} cm on average${p.to_scale ? `, the map ${p.width_m} m across` : ''}; height, tilt and roll are the phone’s own${p.corners_m ? ` (its height from corners ${p.corners_m} m up, on the main area’s top or level)` : ''}, and its field of view ${p.fov_from}.`));
     if (p.proposal.fov !== undefined && found.fov === undefined && Math.abs(p.proposal.fov - fovOf(c.id)) >= 1) offer.append(node('small', `Its field of view is the administrator’s to set: ${p.proposal.fov}° is not taken here.`));
     p.notes.forEach(text => offer.append(node('p', text, 'recording-warning')));
     const take = node('button', 'Use this', 'primary'); take.dataset.k = 'placed-take';

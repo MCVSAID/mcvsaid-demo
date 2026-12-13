@@ -183,13 +183,19 @@
   }
   let drawnKey = '';
   function draw() {
-    if (!layer || !layout()) return;
-    const L = layout(), { W, H } = view, editing = !!panel && !panel.hidden && picking === null;
+    if (!layer) return;
+    const proposal = window.setProposal;
+    if (!layout()) {
+      const wanted = JSON.stringify([proposal, view.W, view.H, layer.isConnected]);
+      if (wanted !== drawnKey) { drawnKey = wanted; layer.replaceChildren(); if (proposal) proposed(proposal); }
+      return;
+    }
+    const L = layout(), { W, H } = view, editing = !!panel && !panel.hidden && picking === null && !proposal;
     // Drawn afresh only when something in it changed: the page refreshes every second.
-    const wanted = JSON.stringify([{ ...L, cameras: undefined }, local.shapes, editing, chosenShape, picking && picking.marks, set().targets, W, H, layer.isConnected]);
+    const wanted = JSON.stringify([{ ...L, cameras: undefined }, local.shapes, editing, chosenShape, picking && picking.marks, set().targets, W, H, layer.isConnected, proposal]);
     if (wanted === drawnKey) return;
     drawnKey = wanted;
-    layer.replaceChildren(); layer.classList.toggle('over-plan', !!L.background);
+    layer.replaceChildren(); layer.classList.toggle('over-plan', !!L.background || !!proposal);
     if (L.background) {
       // (The clickable demo shows a picture made in the visit from the visitor's own browser: concertDemo.setPicture.)
       const href = window.concertDemo?.setPicture?.(L.background.image) || `/api/stage/set/picture/${L.background.image}`;
@@ -217,10 +223,27 @@
       svg('line', { x1: 0, y1: 0, x2: long, y2: 0 }, g);
       const t = svg('text', { x: long / 2, y: -10, 'text-anchor': 'middle' }, g); t.textContent = `${metres} m`;
     }
+    if (proposal) proposed(proposal);
     if (picking) {
       const catcher = svg('rect', { x: 0, y: 0, width: W, height: H, class: 'catcher' }, layer);
       (picking.marks || []).forEach(m => svg('circle', { cx: m.x * W, cy: m.y * H, r: 9, class: 'picked' }, layer));
       catcher.addEventListener('click', event => picking.then(point(event)));
+    }
+  }
+
+  // A scan's proposal, dashed over the map in the scan's own shares (setscan.py): its pieces, the walls it found as
+  // lines, the room's corners where two walls met, and where the phone was carried.
+  function proposed(p) {
+    const { W, H } = view, g = svg('g', { class: 'proposed' }, layer);
+    svg('rect', { x: 1, y: 1, width: W - 2, height: H - 2, class: 'room' }, g);
+    for (const [[x1, y1], [x2, y2]] of p.lines || []) svg('line', { x1: x1 * W, y1: y1 * H, x2: x2 * W, y2: y2 * H, class: 'wall' }, g);
+    if ((p.path || []).length > 1) svg('polyline', { points: p.path.map(([x, y]) => `${x * W},${y * H}`).join(' '), class: 'walk' }, g);
+    for (const c of p.corners || []) svg('circle', { cx: c.x * W, cy: c.y * H, r: 7, class: 'corner' }, g);
+    for (const shape of p.layout.shapes) {
+      const box = { x: shape.x * W, y: shape.y * H, width: shape.w * W, height: shape.h * H };
+      svg('rect', { ...box, rx: 6, class: `piece${shape.main ? ' main' : ''}` }, g);
+      const label = svg('text', { x: box.x + box.width / 2, y: box.y + box.height / 2, 'text-anchor': 'middle' }, g);
+      label.textContent = `${shape.label} · ${+shape.height.toFixed(2)} m`; label.style.fontSize = `${Math.max(12, Math.min(24, box.height * 0.35, box.width / Math.max(4, shape.label.length) * 1.6))}px`;
     }
   }
 
@@ -285,15 +308,186 @@
 
   function panelDraw() {
     const s = set(), L = layout();
-    const wanted = JSON.stringify([s?.mode, L && { ...L, cameras: undefined }, Object.keys(s?.targets || {}), state.cameras.map(c => [c.id, c.name]), (s?.measured || []).map(m => [m.camera, m.at])]);
+    const wanted = JSON.stringify([s?.mode, L && { ...L, cameras: undefined }, Object.keys(s?.targets || {}), state.cameras.map(c => [c.id, c.name]), (s?.measured || []).map(m => [m.camera, m.at]), (s?.scanned || []).map(m => [m.camera, m.at, m.layout]), scanChoices, s?.photo?.why_not, s?.photo?.held?.version, one.marking, one.marks.length]);
     if (wanted === key && panel.childElementCount) return;
     key = wanted; panel.replaceChildren();
     panel.append(node('h2', `The set, for ${s.mode_name}`));
     panel.append(node('p', L ? `${L.background ? { photos: `A map made from ${L.background.photos || 1} photo${(L.background.photos || 1) > 1 ? 's' : ''} of the set`, pdf: `A floor plan (page ${L.background.page} of ${L.background.pages})`, image: 'A floor plan picture' }[L.background.from] : 'Shapes on a plain floor'}${L.width_m ? `, ${L.width_m < 10 ? L.width_m.toFixed(1) : Math.round(L.width_m)} m across` : ', not to scale yet'}. Cameras placed here are this kind of event’s own.`
       : 'The plain stage. Give this kind of event a set of its own: a map from photos, a floor plan, or a template to change.', 'quiet'));
-    panel.append(photosPart());
+    for (const scan of s.scanned || []) panel.append(scannedPart(scan));
+    panel.append(onePhotoPart(), photosPart());
     panel.append(planPart(), templatePart());
     if (L) panel.append(shapesPart(), scalePart(), targetsPart(), removePart());
+  }
+
+  // A phone's walk round the set (Scan the set in the camera app; setscan.py), compiled by the manager into a set
+  // layout: offered here with how sure each piece is, the pictures it took with each piece marked on them, and the
+  // operator's own choices (the main area, each piece's kind and label, pieces left out) laid over it before Use this.
+  // Nothing is saved until then. Show it puts it dashed on the room map and in the 3D view.
+  const scanChoices = {};
+  function scanChosen(scan) {
+    const c = scanChoices[scan.camera] || (scanChoices[scan.camera] = { main: null, kinds: {}, labels: {}, dropped: [] });
+    const main = c.main || scan.layout.shapes.find(s => s.main)?.id;
+    return { c, layout: { ...scan.layout, shapes: scan.layout.shapes.filter(s => !c.dropped.includes(s.id)).map(s => ({ ...s, kind: c.kinds[s.id] || s.kind, label: c.labels[s.id] || s.label, main: s.id === main })) } };
+  }
+  function scanShown(scan) {
+    window.setProposal = window.setProposal?.camera === scan.camera ? { camera: scan.camera, layout: scanChosen(scan).layout, lines: scan.lines, corners: scan.corners, path: scan.path } : window.setProposal;
+    draw(); window.roomDraw?.(); window.set3dDraw?.();
+  }
+  function scannedPart(scan) {
+    const when = new Date(scan.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), L = scan.layout;
+    const walls = Object.values(scan.walls).filter(Boolean).length, { c } = scanChosen(scan);
+    const box = section(`Scanned by ${scan.name}`, `Walked round at ${when}: a room ${L.width_m} by ${+(L.width_m * L.depth).toFixed(1)} m, ${walls} of 4 walls found${L.ceiling ? `, the ceiling ${L.ceiling} m up` : ''}, ${L.shapes.length} piece${L.shapes.length === 1 ? '' : 's'} of set, from ${scan.planes} planes and ${scan.points} points (${scan.points_from === 'depth' ? 'the phone’s depth' : 'ARCore’s own points: this phone gives no depth'}). ${scan.sure_words.replace(/^./, a => a.toUpperCase())}. Choose the main area and put the names right, then Use this: until then nothing is saved.`);
+    box.dataset.scan = scan.camera;
+    scan.notes.forEach(text => box.append(node('p', text, 'recording-warning')));
+    const list = node('div', undefined, 'shapes');
+    const kinds = Object.entries(set().kinds);
+    for (const shape of L.shapes) {
+      const piece = scan.pieces.find(p => p.id === shape.id) || {}, row = node('div', undefined, 'row'), out = c.dropped.includes(shape.id);
+      const main = input('radio', undefined, { name: `scan-main-${scan.camera}` }); main.checked = (c.main || L.shapes.find(s => s.main)?.id) === shape.id; main.disabled = out;
+      main.onchange = () => { c.main = shape.id; key = ''; scanShown(scan); panelDraw(); };
+      const kind = choice(kinds, c.kinds[shape.id] || shape.kind); kind.onchange = () => { c.kinds[shape.id] = kind.value; scanShown(scan); };
+      const label = input('text', c.labels[shape.id] || shape.label, { maxlength: 40, 'aria-label': 'Its name' }); label.onchange = () => { c.labels[shape.id] = label.value; scanShown(scan); key = ''; panelDraw(); };
+      const keep = input('checkbox'); keep.checked = !out;
+      keep.onchange = () => { c.dropped = keep.checked ? c.dropped.filter(id => id !== shape.id) : [...c.dropped, shape.id]; key = ''; scanShown(scan); panelDraw(); };
+      row.append(labelled('Main ', main), kind, label, node('span', `${+shape.height.toFixed(2)} m up, ${Math.round(shape.w * L.width_m * 10) / 10} by ${Math.round(shape.h * L.width_m * L.depth * 10) / 10} m: ${piece.sure_words || ''}${piece.from === 'points' ? ' (from points: no plane was found on it)' : ''}${piece.on ? ', standing on another' : ''}`, 'quiet'), labelled(' Keep ', keep));
+      list.append(row);
+    }
+    box.append(list);
+    // The pictures the phone kept, each piece's name where it is seen best.
+    if (scan.keyframes_n) {
+      const strip = node('div', undefined, 'scan-pictures');
+      for (let n = 0; n < scan.keyframes_n; n++) {
+        const figure = node('figure', undefined, 'scan-picture'), image = document.createElement('img');
+        image.src = `/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/${n}`; image.alt = `Picture ${n + 1} of the walk`; image.loading = 'lazy';
+        figure.append(image);
+        for (const [id, seen] of Object.entries(scan.seen || {})) {
+          if (seen.keyframe !== n) continue;
+          const shape = L.shapes.find(s => s.id === id); if (!shape) continue;
+          const tag = node('span', c.labels[id] || shape.label, 'scan-tag'); tag.style.left = `${seen.at[0] * 100}%`; tag.style.top = `${seen.at[1] * 100}%`;
+          figure.append(tag);
+        }
+        strip.append(figure);
+      }
+      box.append(strip);
+    }
+    const row = node('div', undefined, 'row');
+    const shown = window.setProposal?.camera === scan.camera;
+    const show = node('button', shown ? 'Hide it on the map' : 'Show it on the map');
+    show.onclick = () => { window.setProposal = shown ? null : { camera: scan.camera }; scanShown(scan); key = ''; panelDraw(); if (!shown) document.querySelector('#room')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    const take = node('button', layout() ? 'Use this in place of the set' : 'Use this'); take.className = 'primary'; take.dataset.k = 'scan-take';
+    take.onclick = async () => {
+      if (layout() && !await window.concert.sure('Put the scanned set in place of this one? Its shapes, map picture and saved gimbal targets’ places go (the cameras keep theirs; place them again on the new map).', { ok: 'Use the scan' })) return;
+      const main = c.main || L.shapes.find(s => s.main)?.id;
+      const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/use`, { ...(main ? { main } : {}), kinds: c.kinds, labels: c.labels, dropped: c.dropped });
+      if (answer) { state = answer; window.setProposal = null; delete scanChoices[scan.camera]; key = ''; window.stageDraw(); }
+    };
+    const leave = node('button', 'Not this');
+    leave.onclick = async () => {
+      const r = await fetch(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}`, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } }).catch(() => null);
+      if (r?.ok) state = await r.json();
+      if (window.setProposal?.camera === scan.camera) window.setProposal = null;
+      key = ''; window.stageDraw();
+    };
+    row.append(show, take, leave);
+    if (set().scan_names && scan.keyframes_n) {
+      const name = node('button', 'Name them from the pictures'); name.title = 'Asks the vision model (Director AI) what each piece is: a stove, a sink, a counter, a drum riser. Not while OBS records.';
+      name.onclick = async () => {
+        name.disabled = true; name.textContent = 'Asking the vision model…';
+        const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/names`, {});
+        if (answer) { state = answer; key = ''; window.stageDraw(); }
+        else { name.disabled = false; name.textContent = 'Name them from the pictures'; }
+      };
+      row.append(name);
+    }
+    box.append(row);
+    return box;
+  }
+
+  // The set from one photo (setphoto.py): a depth model on the manager finds the floor, the raised tops (a stage, a
+  // riser, a counter, a table), the ceiling where it is seen and where the camera stood; offered here, saved only when
+  // taken. One known size makes it sure of its size: the main area's width, two points on the photo, or a person.
+  const one = { marking: null, marks: [], photo: null, version: null, metres: '', why: '' };
+  function onePhotoPart() {
+    const s = set(), photo = s.photo || {}, held = photo.held;
+    const box = section('The set from one photo', 'One photo of the set, from where you can see its floor and what stands on it, and the manager works out the set in 3D: the floor, the stage or counter and their heights, the ceiling if it is in view, and where the camera stood. Give one size you know to be sure of its size. Nothing is kept until you use it.');
+    if (photo.why_not) { box.append(node('p', `Not available here: ${photo.why_not}.`, 'quiet')); return box; }
+    const row = node('div', undefined, 'row');
+    const file = input('file', undefined, { accept: 'image/jpeg,image/png' }), fov = input('number', '', { min: '2', max: '170', step: '1', placeholder: 'auto', 'aria-label': 'Field of view across the photo, degrees', class: 'metres' });
+    const make = async query => {
+      result.textContent = 'Working out the set…'; one.why = '';
+      try {
+        const body = query.camera ? undefined : file.files[0];
+        if (!query.camera && !body) { result.textContent = 'Choose a photo first.'; return; }
+        const r = await fetch(`/api/stage/set/photo?${new URLSearchParams({ ...query, ...(fov.value ? { fov: fov.value } : {}) })}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf }, body });
+        const d = await r.json();
+        if (!r.ok) throw Error(d.detail || `HTTP ${r.status}`);
+        state = d; result.textContent = ''; Object.assign(one, { marking: null, marks: [], photo: null, version: null }); key = ''; window.stageDraw();
+      } catch (error) { one.why = error.message; result.textContent = ''; key = ''; window.stageDraw(); }
+    };
+    const go = node('button', 'Make the set'); go.onclick = () => make({});
+    row.append(labelled('Photo ', file), labelled(' Field of view ', fov), node('span', '°'), go);
+    const online = state.cameras.filter(c => c.online);
+    if (online.length) {
+      const which = choice(online.map(c => [c.id, `${shows(c)} (${c.name})`])), grab = node('button', 'From what it sees');
+      grab.onclick = () => make({ camera: which.value });
+      row.append(labelled(' or a camera ', which), grab);
+    }
+    box.append(row);
+    if (one.why) box.append(node('p', one.why, 'warn'));
+    if (!held) return box;
+    const p = held.proposal, L = p.layout, metres = v => `${v < 10 ? v.toFixed(2) : Math.round(v)} m`;
+    const found = L.shapes.map(sh => `${sh.label}${sh.main ? ' (main)' : ''} ${metres(sh.w * L.width_m)} by ${metres(sh.h * L.width_m * L.depth)}${typeof sh.height === 'number' ? `, ${metres(sh.height)} high` : ''}`);
+    const cam = p.camera, by = held.camera ? state.cameras.find(c => c.id === held.camera) : null;
+    box.append(node('p', `Found: ${found.length ? found.join('; ') : 'the floor only'}. The set ${metres(L.width_m)} across${L.ceiling ? `, its ceiling ${metres(L.ceiling)} up` : ''}. ${by ? by.name : 'The photo'} was taken ${metres(cam.height)} up, tilted ${Math.abs(cam.tilt)}° ${cam.tilt < 0 ? 'down' : 'up'}, seeing ${cam.fov}° across (from ${held.fov_from}).`, 'step'));
+    box.append(node('p', `Its size: ${p.scale.words}. How sure: ${p.sure_words} (${Math.round(p.sure * 100)}%).`, p.sure >= 0.6 ? 'quiet' : 'warn'));
+    for (const note of p.notes) box.append(node('p', note, 'quiet'));
+    // The photo, to mark a known size on, and the map it makes.
+    const pictures = node('div', undefined, 'set-photo-pictures');
+    if (one.version !== held.version || !one.photo) {
+      one.version = held.version; one.photo = null;
+      fetch(`/api/stage/set/photo/photo.jpg?v=${held.version}`).then(r => r.ok ? r.blob() : null).then(b => b && read(b, 'the photo')).then(ph => { if (ph && one.version === held.version) { one.photo = ph; key = ''; window.stageDraw(); } }).catch(() => {});
+    }
+    if (one.photo) {
+      const asking = { points: ['the first of two points a known distance apart', 'the second point'], person: ['where the person’s feet are on the floor', 'the top of their head'] }[one.marking];
+      if (asking) box.append(node('p', `On the photo, press ${asking[one.marks.length]}.`, 'step'));
+      pictures.append(marker({ canvas: one.photo.canvas, points: one.marks }, one.marking && one.marks.length < 2 ? (x, y) => { one.marks.push([x, y]); key = ''; window.stageDraw(); } : null));
+    }
+    const map = document.createElement('img'); map.src = `/api/stage/set/photo/map.jpg?v=${held.version}`; map.alt = 'The photo straightened onto the floor'; map.className = 'set-photo-map';
+    pictures.append(map); box.append(pictures);
+    // One known size.
+    const sizes = node('div', undefined, 'row'), kind = choice([['width', 'The main area’s width'], ['points', 'Two points on the photo'], ['person', 'A person in the photo']], one.marking || 'width');
+    const value = input('number', one.metres || (kind.value === 'person' ? '1.7' : ''), { min: '0.05', max: '200', step: '0.01', 'aria-label': 'Metres', class: 'metres' });
+    value.oninput = () => { one.metres = value.value; };
+    kind.onchange = () => { one.marking = kind.value === 'width' ? null : kind.value; one.marks = []; one.metres = kind.value === 'person' ? '1.7' : ''; key = ''; window.stageDraw(); };
+    const apply = node('button', 'Size it');
+    apply.onclick = async () => {
+      const m = Number(value.value), photoSize = one.photo ? [one.photo.canvas.width, one.photo.canvas.height] : null;
+      const share = ([x, y]) => [Math.round(x / photoSize[0] * 10000) / 10000, Math.round(y / photoSize[1] * 10000) / 10000];
+      let known = null;
+      if (kind.value === 'width') known = { width_m: m };
+      else if (one.marks.length < 2 || !photoSize) { result.textContent = 'Mark the two places on the photo first.'; return; }
+      else if (kind.value === 'points') known = { points: { a: share(one.marks[0]), b: share(one.marks[1]), metres: m } };
+      else known = { person: { feet: share(one.marks[0]), head: share(one.marks[1]), metres: m || 1.7 } };
+      if (!(m > 0) && kind.value !== 'person') { result.textContent = 'Give the size in metres.'; return; }
+      const answer = await act('/api/stage/set/photo/size', { known });
+      if (answer) { state = answer; one.marks = []; key = ''; window.stageDraw(); }
+    };
+    const again = node('button', 'Mark again'); again.hidden = kind.value === 'width'; again.onclick = () => { one.marks = []; one.marking = kind.value; key = ''; window.stageDraw(); };
+    if (kind.value !== 'width' && !one.marking) one.marking = kind.value;
+    sizes.append(labelled('Known size: ', kind), value, node('span', 'm'), apply, again);
+    if (p.scale.by !== 'model') { const off = node('button', 'The model’s own size'); off.onclick = async () => { const a = await act('/api/stage/set/photo/size', { known: null }); if (a) { state = a; key = ''; window.stageDraw(); } }; sizes.append(off); }
+    box.append(sizes);
+    const decide = node('div', undefined, 'row'), use = node('button', 'Use this set'), aside = node('button', 'Set it aside');
+    use.className = 'primary';
+    use.onclick = async () => {
+      if (layout() && !await window.concert.sure(`Replace this set’s shapes and map with the one from the photo? ${by ? `${by.name} is placed where the photo was taken from. ` : ''}Other cameras keep their places on the page: move them to where they stand on the new map, or find each from its picture.`, { ok: 'Use it' })) return;
+      const answer = await act('/api/stage/set/photo/accept', { version: held.version });
+      if (answer) { state = answer; Object.assign(one, { marking: null, marks: [], photo: null, version: null }); key = ''; window.stageDraw(); result.textContent = 'The set from the photo is in use: drag a shape to correct it, and put the other cameras where they stand on it (Find it on the map matches a camera’s picture against this map).'; }
+    };
+    aside.onclick = async () => { const r = await fetch('/api/stage/set/photo', { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } }); if (r.ok) { state = await r.json(); key = ''; window.stageDraw(); } };
+    decide.append(use, aside); box.append(decide);
+    return box;
   }
 
   // Photos: the way most sets will be mapped. Built once and kept, so marking points survives the page's refreshes.
@@ -347,7 +541,11 @@
         try { await useMeasured(measured); } catch (error) { photos.why = error.message; }
         photosDraw();
       };
-      row.append(node('span', `${measured.name} measured the set at ${when}: ${measured.photos.length} photo${measured.photos.length > 1 ? 's' : ''}, already to scale. `), take);
+      // Marked on a raised top (a counter's, with its floor corners hidden): the map is straightened at that height.
+      // Measured while another kind of event was chosen: perhaps for that one's set.
+      if (measured.mode && measured.mode !== set().mode) work.append(node('p', `${measured.name} measured these while the event was ${set().mode_names?.[measured.mode] || measured.mode}: this is the set for ${set().mode_name}. If they are of the other set, switch the event to it first.`, 'warn'));
+      const up = measured.level >= 0.08 ? ` Its four points were marked ${measured.level.toFixed(2)} m above the floor (a counter’s or a stage’s top): the map is straightened at that height, and what stands on the floor leans in towards the camera.` : '';
+      row.append(node('span', `${measured.name} measured the set at ${when}: ${measured.photos.length} photo${measured.photos.length > 1 ? 's' : ''}, already to scale.${up} `), take);
       work.append(row);
     }
     if (photos.why) work.append(node('p', photos.why, 'warn'));

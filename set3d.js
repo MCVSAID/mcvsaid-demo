@@ -27,8 +27,11 @@
   const rad = d => d * Math.PI / 180;
   const inMetres = v => `${+v.toFixed(2)} m`;
   const room = () => state.room;
-  const metres = () => room().width_m || 12;
-  const deep = () => room().depth * metres();
+  // A scan's proposal being shown (setmap.js: window.setProposal) is drawn in its own size, dashed, without the cameras
+  // (they are placed on the new map once it is taken).
+  const proposal = () => window.setProposal?.layout || null;
+  const metres = () => proposal()?.width_m || room().width_m || 12;
+  const deep = () => (proposal()?.depth ?? room().depth) * metres();
 
   // A camera's rotation as roomfit.py and room.js have it (rows: picture right, picture down, ahead; z into the floor),
   // turned here to z up.
@@ -75,6 +78,7 @@
   const within = (s, x, y) => s.round ? ((x - s.x - s.w / 2) / (s.w / 2)) ** 2 + ((y - s.y - s.h / 2) / (s.h / 2)) ** 2 <= 1 : x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
   const levelAt = (shapes, x, y) => Math.max(0, ...shapes.filter(s => standsAt(s) !== null && within(s, x, y)).map(standsAt));
   function shapes() {
+    if (proposal()) return proposal().shapes;
     const set = room().set?.layout;
     if (set) return set.shapes;
     const s = room().stage;
@@ -120,6 +124,7 @@
   }
   function cameras() {
     const out = [];
+    if (proposal()) return out;
     for (const c of state.cameras) {
       const entry = room().map[c.id];
       if (!entry || c.beacon) continue;
@@ -156,8 +161,9 @@
     for (let x = step; x < m; x += step) if (path([[x, 0, 0], [x, d, 0]], false)) context.stroke();
     for (let y = step; y < d; y += step) if (path([[0, y, 0], [m, y, 0]], false)) context.stroke();
     // The ceiling's outline and the room's corners up to it.
-    if (room().ceiling) {
-      const top = room().ceiling; context.strokeStyle = '#4d6a8288'; context.setLineDash([6, 6]);
+    const ceiling = proposal() ? proposal().ceiling : room().ceiling;
+    if (ceiling) {
+      const top = ceiling; context.strokeStyle = '#4d6a8288'; context.setLineDash([6, 6]);
       if (path([[0, 0, top], [m, 0, top], [m, d, top], [0, d, top]])) context.stroke();
       for (const [x, y] of [[0, 0], [m, 0], [m, d], [0, d]]) if (path([[x, y, 0], [x, y, top]], false)) context.stroke();
       context.setLineDash([]);
@@ -186,14 +192,17 @@
         context.beginPath(); context.moveTo(foot[0], foot[1]); context.lineTo(head[0], head[1]); context.stroke(); context.lineWidth = 1;
         continue;
       }
+      const dashed = !!proposal();
+      if (dashed) { context.setLineDash([6, 5]); context.globalAlpha = 0.75; }
       for (const side of item.sides) {
         if (dot(side.out, sub(frame.from, side.at)) <= 0 || !path(side.points)) continue;
-        context.fillStyle = side.fill; context.fill(); context.strokeStyle = '#0d151c'; context.stroke();
+        context.fillStyle = side.fill; context.fill(); context.strokeStyle = dashed ? '#ffd166' : '#0d151c'; context.stroke();
       }
       if (frame.from[2] > item.high - 0.001 && path(item.top)) {
-        context.globalAlpha = item.high > item.low ? 1 : 0.7; context.fillStyle = item.fill; context.fill(); context.globalAlpha = 1;
-        context.strokeStyle = item.stroke; context.stroke();
+        context.globalAlpha = (item.high > item.low ? 1 : 0.7) * (dashed ? 0.75 : 1); context.fillStyle = item.fill; context.fill(); context.globalAlpha = dashed ? 0.75 : 1;
+        context.strokeStyle = dashed ? '#ffd166' : item.stroke; context.stroke();
       }
+      context.setLineDash([]); context.globalAlpha = 1;
     }
     // At head height, dashed: where each camera's picture is as tall as a standing person's head.
     if (show.head) within_(level + HEAD, () => { for (const cam of cams) {
@@ -290,5 +299,6 @@
   // Drawn with the room map, each time the page reads /api/stage.
   const before = window.roomDraw;
   window.roomDraw = () => { if (before) before(); box.hidden = !room(); if (!view.target && room()) home(); draw(); };
-  window.set3dView = view;                // for the screenshots and the tests: where the view is
+  window.set3dView = view;
+  window.set3dDraw = () => { home(); redraw(); };                // for the screenshots and the tests: where the view is
 })();
