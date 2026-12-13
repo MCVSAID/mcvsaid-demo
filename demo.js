@@ -305,11 +305,38 @@
       covered: {}, missed: [], caption: null, history: [], steps: listed, prep: { count: steps.filter(s => s.section === 'prep').length, shown: r.overlay.prep !== false },
       finished: listed.length > 0 && listed.every(s => ['done', 'skipped'].includes(s.status)), undo: c.undos.length ? c.undos[c.undos.length - 1].what : null };
   }
+  // The show's own words told to Whisper (speechwords.py), as the manager gathers them, a little simplified: the words
+  // typed, and in Cooking the recipe's title and each ingredient's name with its amount, units and preparation left off.
+  const WORD_UNITS = /\b(?:cups?|tablespoons?|tbsp|teaspoons?|tsp|grams?|g|kg|ml|l|oz|ounces?|lbs?|pounds?|pinch(?:es)?|cloves?|cans?|sticks?|sleeves?|packages?|bags?|large|medium|small|whole|of|chopped|diced|minced|sliced|softened|melted|salted|unsalted|fresh|freshly)\b/gi;
+  function speechWordsRead() {
+    const w = S.speechWords = S.speechWords || { words: '', on: true };
+    if (!w.on) return { words: w.words, word_list: false, words_told: null };
+    const r = R(), recipe = cooking() && r && r.recipe, found = w.words.split(/[,\n;]/).map(x => x.trim()).filter(Boolean);
+    if (recipe && recipe.title) found.push(recipe.title);
+    for (const line of (recipe && recipe.ingredients) || []) {
+      const name = String(line).toLowerCase().replace(/\([^)]*\)/g, ' ').split(/,|\bto taste\b/)[0].replace(/[\d./½¼¾⅓⅔]+/g, ' ').replace(WORD_UNITS, ' ').split(/\s+/).filter(Boolean).slice(-4).join(' ');
+      if (name) found.push(name);
+    }
+    const seen = new Set(), kept = [];
+    for (const word of found) { const k = word.toLowerCase(); if (word.length < 3 || seen.has(k)) continue; seen.add(k); kept.push(word); }
+    let told = '';
+    for (const word of kept) { const more = told ? `${told}, ${word}` : word; if (more.length + 1 > 400) break; told = more; }
+    return { words: w.words, word_list: true, words_told: told ? `${told}.` : null };
+  }
+  function speechWordsPost(body) {
+    const w = S.speechWords = S.speechWords || { words: '', on: true };
+    if ('words' in body) {
+      if (typeof body.words !== 'string' || body.words.length > 600) return 'words is 600 characters at most';
+      w.words = body.words.split(/[,\n;]/).map(x => x.trim()).filter(Boolean).join('\n');
+    }
+    if (typeof body.word_list === 'boolean') w.on = body.word_list;
+    return null;
+  }
   function recipeRead() {
     recipeStart();
     const r = R(), v = r.voice;
     v.listening = v.enabled && cooking(); v.problem = null; v.runtime = v.installed = true;
-    return { ...r, recipe: r.recipe && { ...r.recipe, equipment: r.recipe.equipment || [], text: recipeText(r.recipe) }, cooking: cooking(), progress: progress(), prep: { model: null, check: prepCheck(r.recipe) }, overlay: { ...r.overlay, ...whenShown(r.overlay), up: !!r.recipe && cooking() && cardUp(), hidden: S.cook?.hidden != null, page: null, showing: { on: !!r.recipe, side: 'right' } }, voice: { ...v, heard: v.heard.map(e => ({ ...e, ago: Math.round(now() - e.at) })) } };
+    return { ...r, recipe: r.recipe && { ...r.recipe, equipment: r.recipe.equipment || [], text: recipeText(r.recipe) }, cooking: cooking(), progress: progress(), prep: { model: null, check: prepCheck(r.recipe) }, overlay: { ...r.overlay, ...whenShown(r.overlay), up: !!r.recipe && cooking() && cardUp(), hidden: S.cook?.hidden != null, page: null, showing: { on: !!r.recipe, side: 'right' } }, voice: { ...v, ...speechWordsRead(), heard: v.heard.map(e => ({ ...e, ago: Math.round(now() - e.at) })) } };
   }
   const refused = (detail, status = 400) => answer({ detail }, status);
   function stepPost(body) {
@@ -662,6 +689,7 @@
       for (const [k, on] of Object.entries(body.cues || {})) if (k in v.cues) v.cues[k] = !!on;
       if (typeof body.device === 'string') { v.device = body.device.trim(); v.source = v.device || 'BlackHole 2ch'; }
       if (body.model) v.model = body.model;
+      const wrong = speechWordsPost(body); if (wrong) return refused(wrong);
       save(); return answer(recipeRead());
     }
     if (!r.recipe) return refused('No recipe is loaded', 409);
@@ -737,7 +765,7 @@
       if (own) { zooms.own = own; zooms.phrases = [...own.map(p => ({ ...p, source: 'own' })), ...zooms.phrases.filter(p => p.source !== 'own')]; }
     }
     const spotter = recorded.spotter ? { ...recorded.spotter, ...(typeof v.spotter === 'boolean' ? { enabled: v.spotter } : {}) } : null;
-    return { ...recorded, ...(cue ? { enabled: cue.enabled, device: cue.device, source: cue.source, model: cue.model } : {}), spotter, listening: !!(cue ? cue.enabled : recorded.enabled) && (shots.on || mode() === 'cooking'), shots, zooms, targets: targetsRead(), heard };
+    return { ...recorded, ...(cue ? { enabled: cue.enabled, device: cue.device, source: cue.source, model: cue.model } : {}), spotter, listening: !!(cue ? cue.enabled : recorded.enabled) && (shots.on || mode() === 'cooking'), shots, zooms, targets: targetsRead(), heard, ...speechWordsRead() };
   }
   const LEAD = /\b(?:(?:cut|cutting|switch|switching|go|going|jump|change|move|take|let's go|lets go|let's cut|let's switch)\s+(?:back\s+|over\s+|across\s+)?to|over\s+to|back\s+to|show(?:ing)?(?:\s+(?:me|us|them|you|everyone))?|let's\s+see|lets\s+see|let's\s+look\s+at|(?:let's\s+|lets\s+)?(?:take|have)\s+a\s+(?:quick\s+|closer\s+|little\s+)?look\s+at|(?:let's\s+|lets\s+)?check\s+(?:out|on)|give\s+(?:me|us)|camera\s+on|bring\s+up)\s+(?:the\s+|that\s+|our\s+|my\s+|this\s+)?$/;
   // Call words of this kind of event's own (voicecalls.call_words), heard beside LEAD; kept as tidy_call_words keeps them.
@@ -829,6 +857,7 @@
     if ('on' in body) v.on[mode()] = body.on;
     for (const [id, list] of Object.entries(body.phrases || {})) v.phrases[id] = [...new Set((list || []).map(p => String(p).split(/\s+/).join(' ').trim()).filter(Boolean))].slice(0, 8);
     if (typeof body.min_confidence === 'number') v.min = body.min_confidence;
+    { const wrong = speechWordsPost(body); if (wrong) return refused(wrong); }
     for (const [id, list] of Object.entries(body.skip_words || {})) {
       if (!Array.isArray(list) || list.length > 60) return refused('a camera skips at most 60 words, each 40 characters at most');
       const kept = list.includes('*') ? ['*'] : [...new Set(list.map(w => String(w).toLowerCase().split(/\s+/).join(' ').trim()).filter(Boolean))];
@@ -1077,6 +1106,7 @@
     if (path === '/api/voice') return voiceRead();
     if (path === '/api/remote') return remoteRead();
     if (path === '/api/programme-sound') return programmeSound();
+    if (path === '/api/start-check') return startCheck(new URLSearchParams(query || '').get('what') === 'stream' ? 'stream' : 'record');
     if (path === '/api/desk') return deskRead();
     if (path === '/api/cameras/sees') return seesRead();
     if (path === '/api/cameras') directorSound();
@@ -2804,6 +2834,11 @@
     if (body.camera_focus && typeof body.camera_focus === 'object') focusPost(body.camera_focus);
     if (typeof body.audio_cues_from_desk === 'boolean') { S.deskCuesOff = !body.audio_cues_from_desk; directorSound(); }
     if (Array.isArray(body.favoured_splits)) d.favoured_splits = body.favoured_splits.filter(p => Array.isArray(p) && p.length === 2).map(p => [...p].sort());
+    // What it is set to be made of is there (startCheck below), or whoever pressed says "anyway" (Manager.start_gate).
+    for (const what of ['record', 'stream']) {
+      const check = body[what] === true && !body.anyway ? startCheck(what) : null;
+      if (check && !check.ok) return answer({ detail: startRefusal(check) }, 409);
+    }
     if ('record' in body) {
       if (body.record) { S.recStart = t; d.recording = { started: t, seconds: 0, file: 'demo-programme.mkv' }; d.cuts = 0; }
       else d.recording = null;
@@ -2813,6 +2848,84 @@
     }
     for (const [k, v] of Object.entries(body)) if (!['take', 'enabled', 'mode', 'nudge', 'record', 'stream'].includes(k) && k in d && typeof v !== 'object') d[k] = v;
     tick(); save(); return answer(d);
+  }
+  // ---- as Record or Start stream is pressed (startcheck.py), from this tab's own state ------------------------------
+  // What the programme is set to be made of and is not there, each with the ways to put it right, in the manager's
+  // words: stop a camera's stream on its card while it is on air, or while Programme sound comes from it, and press
+  // Record programme to file. The demo's relay is always on, so the mix never wants for it.
+  const START = { record: 'Record programme to file', stream: 'Start OBS stream' }, START_THING = { record: 'recording', stream: 'stream' };
+  function startCheck(what) {
+    const d = director(), thing = START_THING[what], fix = (id, label, href = null) => ({ id, label, href });
+    const all = cams().cameras.filter(c => c.id && !c.telemetry?.beacon?.on), by = Object.fromEntries(all.map(c => [c.id, c]));
+    const network = c => c.kind === 'network', sending = c => !!(c.telemetry || {}).streaming;
+    const away = c => !c ? 'it is no longer paired'
+      : network(c) ? (!c.online ? `OBS has no ${c.route === 'srt' ? 'media' : 'NDI'} source for it` : !sending(c) ? (c.route === 'srt' ? 'nothing is arriving from it at the camera relay' : 'OBS shows no picture from it') : null)
+        : !c.online ? 'no contact with the phone' : !sending(c) ? 'the phone says it is not streaming' : null;
+    const asked = c => sending(c) || !!c.telemetry?.capture?.streamRequested;
+    const starts = c => !c || network(c) ? [] : c.online && c.telemetry?.armed && !asked(c) ? [fix(`stream|${c.id}`, `Start ${c.name}’s stream`)]
+      : c.online && !asked(c) ? [fix(`cameras|${c.id}`, `Arm ${c.name} and start its stream (Cameras)`, '/cameras')] : [];
+    const members = d.on_air ? [d.on_air] : (d.pair || []), first = id => (members.includes(id) ? 0 : 1);
+    const ordered = list => [...list].sort((a, b) => first(a.id) - first(b.id) || (a.slot || 0) - (b.slot || 0));
+    const said = list => list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+    const problems = [];
+    const dark = members.map(id => [by[id], away(by[id])]).filter(([, why]) => why);
+    if (dark.length) {
+      const name = c => c ? c.name : 'a camera no longer paired';
+      const others = ordered(all.filter(c => !members.includes(c.id) && !away(c))).slice(0, 3).map(c => fix(`take|${c.id}`, `Put ${c.name} on air`));
+      const fixes = [...dark.flatMap(([c]) => starts(c)), ...others];
+      problems.push({ id: 'picture-away', about: 'picture', fixes: fixes.length ? fixes : [fix('cameras-page', 'Arm the cameras and start their streams (Cameras)', '/cameras')],
+        said: members.length === 1 ? `${name(dark[0][0])} is on air and has no picture (${dark[0][1]}): the ${thing} would show nothing.`
+          : `The split screen on air shows ${said(members.map(id => name(by[id])))}, and ${said(dark.map(([c, why]) => `${name(c)} has no picture (${why})`))}: the ${thing} would show ${dark.length === members.length ? 'nothing' : 'an empty part'}.` });
+    }
+    const sound = S.programmeSound;
+    if (sound?.camera) {
+      const lead = by[sound.camera], name = lead ? lead.name : 'a camera', desk = !!sound.desk, others = sound.others, kept = desk ? sound.desk : others;
+      const code = (id, how, leads) => `sound|${id}|${how}|${leads ? 1 : 0}`;
+      const word = desk ? 'Time the desk by {}' : others === 'mixed' ? 'Let {} lead the mix' : 'Take the sound from {}';
+      const instead = ordered(all.filter(c => c.id !== sound.camera && !away(c) && !soundless(c) && !(others === 'mixed' && network(c)))).slice(0, 3)
+        .map(c => fix(code(c.id, kept, desk), `${word.replace('{}', c.name)} instead`));
+      const setAs = (desk ? 'The mixing desk leads the programme’s sound, timed by {}’s picture' : others === 'mixed' ? 'Programme sound is the programme mix, led by {}'
+        : others === 'auto' ? 'Programme sound is the automixer, resting on {}' : others === 'aligned' ? 'Programme sound comes from {}, the other cameras lined up with it' : 'Programme sound comes from {} alone').replace('{}', name);
+      const why = away(lead) || (soundless(lead) ? 'its stream carries no sound' : null), heard = deskRead();
+      if (why) {
+        const loss = desk ? `neither the desk nor the cameras’ sound can go into the ${thing}` : others === 'mixed' ? `the mix cannot go without it, and the ${thing} would have no sound from the cameras`
+          : others === 'auto' ? `the ${thing} would be without the microphone that is open while nobody is heard` : others === 'aligned' ? `the ${thing} would be without the microphone the others are lined up with` : `the ${thing} would have no sound`;
+        const fixes = [...starts(lead), ...instead];
+        problems.push({ id: 'sound-camera-away', about: 'sound', said: `${setAs}, and ${name} is not there (${why}): ${loss}.`, fixes: fixes.length ? fixes : [fix('sound-page', 'Choose the programme’s sound (Sound)', '/sound#programme')] });
+      } else if (others === 'mixed' && network(lead)) {
+        problems.push({ id: 'sound-mix-network-lead', about: 'sound', said: `${setAs}, and a network camera cannot lead the mix: only ${name}’s own sound would be in the ${thing}.`,
+          fixes: [...instead, fix(code(lead.id, 'muted', false), `Take the sound from ${name} alone`)] });
+      } else if (desk && !(S.deskMix || {}).bypass && heard?.state !== 'receiving') {
+        const absent = !heard || heard.state === 'off' ? 'the manager is not listening for it' : heard.state === 'waiting' ? 'nothing has come from the audio node by the desk yet' : 'nothing is coming from the audio node by the desk';
+        problems.push({ id: 'sound-desk-away', about: 'sound', said: `${setAs}, and ${absent}: the ${thing} would have the cameras’ sound in its place.`,
+          fixes: [fix('desk-bypass', 'Bypass the desk: the cameras’ sound'), fix('desk-page', 'See the desk’s connection (Sound › Mixing desk)', '/sound#desk')] });
+      }
+    }
+    return { what, ok: !problems.length, start: START[what], problems, unknown: null };
+  }
+  function startRefusal(check) {
+    const more = check.problems.length > 1 ? ` (and ${check.problems.length - 1} more)` : '';
+    return `Not started. ${check.problems[0].said}${more} Press ${check.start} on the Show page for the ways to put it right.`;
+  }
+  // One of the ways the check offers, done (Manager.start_fix): only one it offers now.
+  function startFixPost(body) {
+    if (!START[body.what] || typeof body.fix !== 'string') return answer({ detail: 'Say what (record or stream) and fix (one of the ids the check offers)' }, 400);
+    const offered = startCheck(body.what).problems.flatMap(p => p.fixes).filter(f => !f.href).map(f => f.id);
+    if (!offered.includes(body.fix)) return answer({ detail: 'That is no longer one of the ways to put it right: look again' }, 409);
+    const [kind, ...rest] = body.fix.split('|');
+    let did;
+    if (kind === 'sound') {
+      const leads = rest.pop() === '1', others = rest.pop(), id = rest.join('|');
+      S.programmeSound = { camera: id, others: leads ? 'mixed' : others, ...(leads ? { desk: others } : {}) }; S.soundChangedAt = now(); netSound();
+      did = leads ? `The desk is timed by ${named(id)} now.` : others === 'mixed' ? `${named(id)} leads the programme mix now.` : `Programme sound comes from ${named(id)}${others === 'muted' ? ' alone' : ''} now.`;
+    } else if (kind === 'stream') {
+      const camera = cams().cameras.find(c => c.id === rest.join('|')), t = camera.telemetry = camera.telemetry || {};
+      t.streaming = true; t.capture = { ...(t.capture || {}), streamRequested: true };
+      did = `${camera.name}’s stream is starting: its picture takes a few seconds to reach OBS.`;
+    } else if (kind === 'take') { cutTo(rest.join('|'), true); did = `${named(rest.join('|'))} is on air.`; }
+    else { deskMixChange({ bypass: true }); did = 'The desk is bypassed: the cameras’ sound is on air. Put it back on Sound › Programme sound.'; }
+    tick(); save();
+    return answer({ did, check: startCheck(body.what) });
   }
   function kindPost(body) {
     const kind = S.kinds[body.mode]; if (!kind) return answer({ detail: 'Unknown kind of event' }, 400);
@@ -3223,6 +3336,7 @@
       save(); return answer(report);
     }
     if (path === '/api/director') return directorPost(body);
+    if (path === '/api/start-check') return startFixPost(body);
     if (path === '/api/remote') return remotePost(body);
     if (path === '/api/remote/press') return remotePress(body);
     if (path === '/api/event-mode') return kindPost(body);

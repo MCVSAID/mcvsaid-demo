@@ -441,13 +441,17 @@ function onscreenPad(id) {
 // The programme: recorded to a file, and OBS's own stream, as on the Show page. Stopping either asks first.
 document.querySelector('#record').onclick = async () => {
   const recording = state?.director?.recording;
-  if (recording && !await window.concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) return;
-  await act('/api/director', { record: !recording }); refresh();
+  // Starting asks first whether what the programme is set to be made of is there (concert.startChecked, startcheck.py).
+  if (!recording) return window.concert.startChecked('record', async anyway => { await act('/api/director', { record: true, ...(anyway ? { anyway: true } : {}) }); refresh(); });
+  if (!await window.concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) return;
+  await act('/api/director', { record: false }); refresh();
 };
 document.querySelector('#stream').onclick = async () => {
   const live = state?.director?.streaming;
-  if (!await window.concert.sure(live ? 'Stop OBS streaming? Viewers lose the programme.' : 'Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', { ok: live ? 'Stop OBS stream' : 'Start OBS stream', danger: !!live })) return;
-  await act('/api/director', { stream: !live }); refresh();
+  if (!live) return window.concert.startChecked('stream', async anyway => { await act('/api/director', { stream: true, ...(anyway ? { anyway: true } : {}) }); refresh(); },
+    () => window.concert.sure('Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', { ok: 'Start OBS stream' }));
+  if (!await window.concert.sure('Stop OBS streaming? Viewers lose the programme.', { ok: 'Stop OBS stream', danger: true })) return;
+  await act('/api/director', { stream: false }); refresh();
 };
 // Tracking and the automatic crop zoom (autoswitch.py), as on the camera cards and the Show page: for every camera on
 // the bar, and each camera's own on its tile. Off, a gimbal stops where it points and the crop in OBS holds where it

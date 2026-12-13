@@ -547,6 +547,7 @@
       if (v.problem || !v.runtime || !v.installed) { status.append(node('span', `Not listening yet: ${v.problem || (!v.runtime ? 'speech recognition is not installed' : 'the speech model is not downloaded')}. Set it up in `), toDirector(), node('span', '.')); status.className = 'recording-warning'; }
       else status.append(node('span', v.listening ? `Listening to ${v.source}.` : 'Ready.'));
       box.append(status);
+      if (window.speechWords) box.append(window.speechWords(v, changes => voice(changes)));
     }
     const heard = node('div', ''); heard.className = 'recipe-heard'; heard.append(node('h4', 'Heard'));
     if (!v.heard.length) heard.append(node('small', v.enabled ? 'Nothing yet.' : 'Nothing: spoken cues are off. Try a phrase below to see what each would do.'));

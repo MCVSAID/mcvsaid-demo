@@ -98,6 +98,78 @@ window.concert = {
     await this.ask({ title, text: rest.join('\n').trim(), fields: [], cancel: null });
   },
 
+  /** Record programme to file or Start OBS stream, pressed (startcheck.py): the manager is asked first whether what the
+   * programme is set to be made of is there (the camera its sound comes from, the camera on air, the mixing desk). When
+   * it is, `agreed` (if given) is asked and `start(false)` called. When it is not, nothing is started: startDialog says
+   * what is in the way, with the ways to put each right at a press, and starts only from there. The manager refuses a
+   * start for the same reasons whoever asks; this is so that the reasons come with their remedies. */
+  async startChecked(what, start, agreed) {
+    let check = null;
+    try { const { response, data } = await this.fetchJson(`/api/start-check?what=${what}`); if (response.ok) check = data; } catch (error) { /* starting says what is wrong itself */ }
+    if (!check || check.ok) { if (!agreed || await agreed()) await start(false); return; }
+    const answer = await this.startDialog(what, check);
+    if (answer) await start(answer === 'anyway');
+  },
+
+  /** What stands in the way of a recording or a stream (`check`, /api/start-check), in a dialog over the page: each
+   * problem in words with its remedies as buttons (done by the manager at a press: POST /api/start-check) or links (a
+   * page where it is put right by hand). It asks again every two seconds, so a stream that was started is seen to
+   * arrive; once nothing is in the way its one button starts what was asked for. Answers 'start', 'anyway' (started
+   * as things are, for when the manager is wrong about a camera) or '' (left). */
+  startDialog(what, check) {
+    return new Promise(resolve => {
+      const make = (tag, text, name) => { const made = document.createElement(tag); if (text) made.textContent = text; if (name) made.className = name; return made; };
+      const dialog = make('dialog', '', 'ask start-check'), heading = make('h3', what === 'record' ? 'Not recording yet' : 'Not streaming yet');
+      heading.id = `ask-${++this.asked}`; dialog.setAttribute('aria-labelledby', heading.id);
+      const lead = make('p', `Nothing was started. As things are set, the ${what === 'record' ? 'recording' : 'stream'} cannot have what it is set to be made of:`);
+      const list = make('div', '', 'start-problems'), did = make('p', '', 'start-did'); did.setAttribute('role', 'status');
+      const row = make('p', '', 'start-row');
+      const cancel = make('button', 'Cancel'); cancel.type = 'button'; cancel.onclick = () => dialog.close('');
+      const anyway = make('button', `${check.start} anyway`, 'danger'); anyway.type = 'button'; anyway.onclick = () => dialog.close('anyway');
+      anyway.title = 'For when the manager is wrong about a camera: it starts as things are';
+      const go = make('button', check.start, 'primary'); go.type = 'button'; go.onclick = () => dialog.close('start');
+      row.append(cancel, anyway, go); dialog.append(heading, lead, list, did, row); document.body.append(dialog);
+      let busy = false, drawn = null;
+      const ask = async () => {
+        try { const { response, data } = await this.fetchJson(`/api/start-check?what=${what}`); if (response.ok && !busy && dialog.open) { check = data; draw(); } } catch (error) { /* asked again in a moment */ }
+      };
+      const press = async fix => {
+        busy = true; draw(); did.textContent = 'Doing that…';
+        try {
+          const { response, data } = await this.fetchJson('/api/start-check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.session?.csrf || '' }, body: JSON.stringify({ what, fix: fix.id }) });
+          if (response.ok) { did.textContent = data.did; check = data.check; } else did.textContent = `Not done: ${data.detail || `the manager said no (${response.status})`}`;
+        } catch (error) { did.textContent = `Not done: ${error.message}`; }
+        busy = false; draw();
+      };
+      const draw = () => {
+        const now = JSON.stringify([check.problems, check.unknown, busy]);
+        if (now === drawn) return;
+        const within = list.contains(document.activeElement) || document.activeElement === anyway;
+        drawn = now;
+        list.replaceChildren(...check.problems.map(problem => {
+          const block = make('div', '', 'start-problem');
+          block.append(make('strong', problem.about === 'sound' ? 'Sound' : 'Picture'), make('p', problem.said));
+          const fixes = make('p', '', 'start-fixes');
+          for (const fix of problem.fixes) {
+            if (fix.href) { const link = make('a', `${fix.label} →`, 'button'); link.href = this.at(fix.href); fixes.append(link); continue; }
+            const button = make('button', fix.label, 'primary'); button.type = 'button'; button.disabled = busy; button.onclick = () => press(fix); fixes.append(button);
+          }
+          block.append(fixes); return block;
+        }));
+        const clear = !check.problems.length;
+        if (clear) list.append(make('p', check.unknown ? `It can no longer be checked (${check.unknown}).` : 'Nothing is in the way now.', check.unknown ? 'recording-warning' : 'activity done'));
+        lead.hidden = clear; heading.textContent = clear && !check.unknown ? (what === 'record' ? 'Ready to record' : 'Ready to stream') : what === 'record' ? 'Not recording yet' : 'Not streaming yet';
+        go.hidden = !clear; anyway.hidden = clear;
+        // Where the keyboard was is kept: on the way through once there is one, else on the first remedy left.
+        if (clear) go.focus(); else if (within) (list.querySelector('button:not(:disabled), a') || cancel).focus();
+      };
+      const timer = setInterval(() => { if (!busy) ask(); }, 2000);
+      dialog.addEventListener('close', () => { clearInterval(timer); const answer = dialog.returnValue; dialog.remove(); resolve(answer === 'start' || answer === 'anyway' ? answer : ''); });
+      draw(); dialog.showModal();
+      (list.querySelector('button, a') || cancel).focus();
+    });
+  },
+
   /** A login already made in this browser, on any page: {csrf, role, away, name}, or null when there is none. */
   async resume() {
     try { const response = await fetch('/api/session'); this.session = response.ok ? await response.json() : null; } catch (error) { this.session = null; }

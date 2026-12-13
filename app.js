@@ -1558,7 +1558,11 @@ async function drawAll() {
       if (!aiOff && !director.ai_why_not && !director.cameras_told) { const untold = node('p', 'The model has not been told what any camera shows (Cameras page), so it rates them by your wishes alone and may find little worth cutting to.'); untold.className = 'recording-warning'; settings.append(untold); }
       const recording = director.recording;
       const record = node('button', recording ? 'Stop recording programme' : 'Record programme to file'); record.className = recording ? 'danger' : 'primary';
-      record.onclick = async () => { if (!recording || await concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) direct({ record: !recording }); };
+      // Starting asks first whether what the programme is set to be made of is there (concert.startChecked, startcheck.py).
+      record.onclick = async () => {
+        if (!recording) return concert.startChecked('record', anyway => direct({ record: true, ...(anyway ? { anyway: true } : {}) }));
+        if (await concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) direct({ record: false });
+      };
       const recordRow = node('p', ''); recordRow.append(record, node('span', recording ? ` Recording: ${clock(recording.seconds)} · ${(recording.bytes / 1048576).toFixed(0)} MiB · ${recording.cuts} shot${recording.cuts === 1 ? '' : 's'} logged` : ` Saves what OBS is showing into ${director.folder}`));
       if (recording) recordRow.className = 'activity running'; program.append(recordRow);
       if (recording && words().step && !director.recipe) {        // with a recipe loaded, its own Next step does this (recipe.js)
@@ -1611,7 +1615,11 @@ async function drawAll() {
       // OBS's own outgoing stream, to whatever service is set up in OBS.
       const live = director.streaming;
       const stream = node('button', live ? 'Stop OBS stream' : 'Start OBS stream'); stream.className = live ? 'danger' : 'primary';
-      stream.onclick = async () => { if (await concert.sure(live ? 'Stop OBS streaming? Viewers lose the programme.' : 'Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', { ok: live ? 'Stop OBS stream' : 'Start OBS stream', danger: !!live })) direct({ stream: !live }); };
+      stream.onclick = async () => {
+        if (!live) return concert.startChecked('stream', anyway => direct({ stream: true, ...(anyway ? { anyway: true } : {}) }),
+          () => concert.sure('Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', { ok: 'Start OBS stream' }));
+        if (await concert.sure('Stop OBS streaming? Viewers lose the programme.', { ok: 'Stop OBS stream', danger: true })) direct({ stream: false });
+      };
       const streamRow = node('p', ''); streamRow.append(stream, node('span', live ? ` Streaming from OBS for ${clock(live.seconds)}${live.reconnecting ? ' · RECONNECTING' : ''} · ${live.dropped_frames} dropped frame${live.dropped_frames === 1 ? '' : 's'}` : ' OBS is not streaming out'));
       if (live) streamRow.className = live.reconnecting ? 'recording-warning' : 'activity running'; program.append(streamRow);
       // A vision model that advises on the next shot: any server that speaks the OpenAI chat format.

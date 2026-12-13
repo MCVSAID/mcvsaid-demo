@@ -14,6 +14,10 @@ says ("let's see that recipe", "right now we're on step two", an ingredient name
 would go on screen. *Prep for the show* makes its long steps concise for the host to call out (by rules: the demo has
 no AI model), checks which camera covers each step and lists what the host can say for each.
 
+Stop a camera's stream on its card (Cameras) while it is on air, or while *Programme sound* (Sound) comes from it, and
+press *Record programme to file* on the Show page: nothing starts, and a dialog says what is missing, with buttons
+that put it right at a press.
+
 MCVSAID turns Android phones into managed cameras for live events, streamed to OBS on one production computer, with a
 manager that keeps them in step and can choose the shots itself. It is in a private beta: see
 [mcvsaid.com](https://mcvsaid.com) and [MCVSAID/mcvsaid-app](https://github.com/MCVSAID/mcvsaid-app), or write to

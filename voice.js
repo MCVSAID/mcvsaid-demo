@@ -9,6 +9,27 @@
 // What the listening hears, chosen from the computer's own sound inputs (the manager lists them: speech.look_for_inputs),
 // for the voice panel here and the Recipe page: the programme's sound, or a microphone. A saved one not connected now
 // stays in the list, said to be missing. `pick(name)` is called with the choice ('' for the programme).
+// The show's own words told to Whisper before it listens (speechwords.py), for the voice panel here and the Recipe page:
+// what is told now (the recipe's title and ingredients, and the words typed here), a box for words of your own, and the
+// switch. `save(changes)` sends {words} or {word_list}.
+window.speechWords = (v, save, disabled) => {
+  const fold = document.createElement('details'); fold.className = 'fold speech-words';
+  const told = v.words_told ? v.words_told.replace(/\.$/, '') : '';
+  fold.append(Object.assign(document.createElement('summary'), { textContent: v.word_list ? `Words to listen for${told ? `: ${told.split(', ').length} told to the recogniser` : ''}` : 'Words to listen for: off' }));
+  const about = document.createElement('p');
+  about.textContent = 'The recogniser is told these before it listens, so it spells them as your show does: in Cooking, the recipe’s title and its ingredients, and in any kind of event the words you add here (names, a dish’s own words, the venue). Cameras’ names and call phrases are never added: a word told is one it is readier to hear.';
+  const on = document.createElement('label'); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!v.word_list; box.disabled = !!disabled;
+  box.onchange = () => save({ word_list: box.checked });
+  on.append(box, ' Tell the recogniser the show’s words');
+  const area = document.createElement('textarea'); area.rows = 3; area.cols = 40; area.maxLength = 600; area.value = v.words || ''; area.disabled = !!disabled;
+  area.placeholder = 'Gochujang, Za’atar, Chef Morgan'; area.setAttribute('aria-label', 'Words of your own, with commas or new lines between them');
+  const keep = document.createElement('button'); keep.type = 'button'; keep.textContent = 'Keep these words'; keep.disabled = !!disabled;
+  keep.onclick = () => save({ words: area.value });
+  const now = document.createElement('small'); now.textContent = v.word_list ? (told ? `Told now: ${told}.` : 'Nothing to tell yet: load a recipe or add words.') : 'Off: the recogniser hears with nothing told, as before.';
+  fold.append(about, on, area, document.createElement('br'), keep, document.createElement('br'), now);
+  return fold;
+};
+
 window.listenTo = (v, pick, disabled) => {
   const select = document.createElement('select'); select.className = 'listen-to'; select.setAttribute('aria-label', 'What to listen to'); select.disabled = !!disabled;
   const programme = v.programme_input || '';
@@ -74,7 +95,8 @@ window.listenTo = (v, pick, disabled) => {
     if (!v.listening) status.append(node('span', 'Not listening: nothing to act on in this kind of event while shot calls are off.'));
     else if (v.problem || !v.runtime || !v.installed) { status.textContent = `Not listening yet: ${v.problem || (!v.runtime ? 'speech recognition is not installed' : 'the speech model is not downloaded')}. Set it up in AI assistance on the Director page.`; status.className = 'recording-warning'; }
     else status.textContent = `Listening to ${v.source}.`;
-    box.append(where, node('small', 'The microphone the host speaks into hears them as they speak; the programme’s sound is what OBS sends to BlackHole, behind by as much as the programme is.'), status);
+    box.append(where, node('small', 'The microphone the host speaks into hears them as they speak; the programme’s sound is what OBS sends to BlackHole, behind by as much as the programme is.'), status,
+               window.speechWords(v, changes => send(changes, changes.words !== undefined ? 'The words are kept: the recogniser is told them from its next phrase.' : ''), busy));
     // Heard from the programme, a voice call is acted on as late as the programme runs behind: say so, loudly.
     if (!v.device && v.programme_behind_ms > 1000) {
       const late = node('p', `Listening to the programme’s sound, which runs ${(v.programme_behind_ms / 1000).toFixed(1)} s behind you (feed alignment and its look-ahead): every voice call is acted on that much late. Name the microphone you speak into above to have calls acted on as you say them.`);
