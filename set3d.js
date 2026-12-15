@@ -66,7 +66,7 @@
   }
 
   // -- what is drawn -----------------------------------------------------------------------------------------------
-  const FILL = { stage: '#3b556c', riser: '#4d6a82', counter: '#6b5a3e', prep: '#6b5a3e', stove: '#a2412c', table: '#5a6f86', mic: '#c9a74a', seating: '#2a3846', screen: '#20262c', zone: '#3b556c', truss: '#b89b4a' };
+  const FILL = { stage: '#3b556c', riser: '#4d6a82', counter: '#6b5a3e', prep: '#6b5a3e', stove: '#a2412c', table: '#5a6f86', mic: '#c9a74a', seating: '#2a3846', screen: '#20262c', zone: '#3b556c', truss: '#b89b4a', fixture: '#4a5058' };
   const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(Math.min(255, v * k))); return `rgb(${c.join(',')})`; };
   function outline(shape) {
     const m = metres(), d = deep(), x = shape.x * m, y = shape.y * d, w = shape.w * m, h = shape.h * d;
@@ -94,6 +94,8 @@
       const under = levelAt(others, shape.x + shape.w / 2, shape.y + shape.h / 2);
       let low, high;
       if (shape.kind === 'truss') { if (typeof shape.height !== 'number') continue; high = shape.height; low = high - 0.3; }
+      // A fixture hanging on a wall (wall cabinets, a microwave over the stove) from its base up.
+      else if (typeof shape.base === 'number' && typeof shape.height === 'number') { low = shape.base; high = shape.height; }
       else if (typeof shape.height === 'number') { high = shape.height; low = high > under ? under : 0; }
       else { low = high = (standsAt(shape) ?? under) + 0.01; }
       const centre = [ring.reduce((t, p) => t + p[0], 0) / ring.length, ring.reduce((t, p) => t + p[1], 0) / ring.length];
@@ -167,6 +169,15 @@
       if (path([[0, 0, top], [m, 0, top], [m, d, top], [0, d, top]])) context.stroke();
       for (const [x, y] of [[0, 0], [m, 0], [m, d], [0, d]]) if (path([[x, y, 0], [x, y, top]], false)) context.stroke();
       context.setLineDash([]);
+    }
+    // The room fused from a scan's depth pictures (setfuse.py), coloured from its pictures: a dot for each of its points,
+    // the furthest first, under the proposal's dashed shapes.
+    const cloud = proposal() && window.setProposal?.cloud;
+    if (cloud) {
+      const dots = [];
+      for (const [x, y, h, colour] of cloud) { const at = project([x * m, y * d, h]); if (at) dots.push([at, colour]); }
+      dots.sort((a, b) => b[0][2] - a[0][2]);
+      for (const [[sx, sy, z], colour] of dots) { const r = Math.max(1, Math.min(4, 0.03 * frame.f / z)); context.fillStyle = colour; context.fillRect(sx - r / 2, sy - r / 2, r, r); }
     }
     const cams = cameras(), reach = Math.max(m, d) * 1.2;
     // What each camera sees on the floor the performers stand on, under everything else.

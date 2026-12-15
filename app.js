@@ -1880,6 +1880,76 @@ async function drawAll() {
         paceHold.onchange = () => pace({ pacing_hold_ms: Math.round(Number(paceHold.value)) }, `Pacing’s hold set to ${Math.round(Number(paceHold.value))} ms.`);
         paceLabel.append(paceBox, node('span', ' Pace each camera by when its pictures were taken, and hold each at least '), paceHold, node('span', ' ms (not yet tried on the real phones)'));
         relaySystem.append(paceLabel, node('small', ' A picture that comes over the Wi-Fi later than the hold is dropped until the next keyframe: the camera holds its last picture for a moment and carries on in its place, instead of staying behind. Each camera holds its picture for about a second as pacing starts or stops, so change it while nothing is on air.' + (relay.can_pace ? '' : ' The relay running now is too old to pace: it is updated when it is next restarted.')));
+        // The programme engine (docs/PROGRAMME_ENGINE.md, phase 1): the programme made on this computer, every picture placed
+        // by when it was taken, off air. It records its own programme beside OBS's; nothing of it reaches OBS yet.
+        const engine = relay.engine || { switched_on: false };
+        const engineLabel = node('label', ''), engineBox = document.createElement('input'), engineDelay = document.createElement('input');
+        engineBox.type = 'checkbox'; engineBox.checked = !!engine.switched_on; engineBox.disabled = !relay.can_feed_engine && !engine.switched_on;
+        engineDelay.type = 'number'; engineDelay.min = 1; engineDelay.max = 15; engineDelay.step = 0.5; engineDelay.value = engine.delay_seconds || 6.5; engineDelay.style.width = '5em';
+        const switchEngine = async (body, said) => {
+          engineBox.disabled = engineDelay.disabled = true;
+          try { await api('/api/engine', { method: 'POST', body: JSON.stringify(body) }); result.textContent = said; }
+          catch (error) { concert.fail(error); }
+          refresh();
+        };
+        engineBox.onchange = () => switchEngine({ enabled: engineBox.checked }, engineBox.checked ? 'Programme engine on, off air.' : 'Programme engine off.');
+        engineDelay.onchange = () => switchEngine({ delay_seconds: Number(engineDelay.value) }, `The programme engine shows each picture ${Number(engineDelay.value)} s after it was taken.`);
+        engineLabel.append(engineBox, node('span', ' Programme engine: make the programme here too, each picture and its sound played '), engineDelay, node('span', ' s after they were taken'));
+        relaySystem.append(engineLabel, node('small', ' It takes the same cuts and zooms as OBS, carries the programme mix, and records its programme beside OBS’s recording (.engine-live.ts). A camera whose pictures do not come in time freezes in place there and carries on in its place, instead of falling behind.' + (relay.can_feed_engine ? '' : ' The relay running now is too old to feed it: it is updated when it is next restarted.')));
+        if (engine.switched_on) {
+          // Programme from: the engine (OBS shows its one source, the overlay above it) or OBS's cameras as before, the
+          // fallback for when something is wrong (phase 2; not yet tried on air with the phones).
+          const fromRow = node('p', ''), fromEngine = document.createElement('input'), fromObs = document.createElement('input');
+          for (const [input, value] of [[fromEngine, 'engine'], [fromObs, 'obs']]) { input.type = 'radio'; input.name = 'programme-from'; input.value = value; }
+          fromEngine.checked = engine.programme_from === 'engine'; fromObs.checked = !fromEngine.checked;
+          fromEngine.disabled = !!engine.on_air_refused && !fromEngine.checked;
+          const choose = async (value) => {
+            fromEngine.disabled = fromObs.disabled = true;
+            try {
+              await api('/api/engine/programme', { method: 'POST', body: JSON.stringify({ from: value }) });
+              result.textContent = value === 'engine' ? 'The programme now comes from the engine: OBS shows its one source, with the overlay above it.' : 'The programme comes from OBS’s cameras again, as before.';
+            } catch (error) { concert.fail(error); }
+            refresh();
+          };
+          fromEngine.onchange = () => choose('engine'); fromObs.onchange = () => choose('obs');
+          const engineChoice = node('label', ''); engineChoice.append(fromEngine, node('span', ' the engine'));
+          const obsChoice = node('label', ''); obsChoice.append(fromObs, node('span', ' OBS cameras (as before)'));
+          fromRow.append(node('strong', 'Programme from: '), engineChoice, node('span', ' '), obsChoice, node('span', ' (not yet tried on air with the phones)'));
+          relaySystem.append(fromRow);
+          const onAir = engine.on_air_now ? 'On air: OBS shows the engine’s programme, picture and sound; the cameras’ own sources and the Programme mix source are kept open but muted, and cuts go to the engine only. Choosing OBS cameras puts OBS’s own scenes back at once.'
+            : engine.programme_from === 'engine' ? `Asked for the engine, but OBS still shows its own cameras${engine.obs_problem ? `: ${engine.obs_problem}` : engine.on_air_refused ? `: ${engine.on_air_refused}` : ' (a moment)'}.`
+            : engine.on_air_refused ? `The programme cannot come from the engine now: ${engine.on_air_refused}.` : null;
+          if (onAir) { const line = node('small', onAir); line.className = engine.on_air_now ? '' : 'recording-warning'; relaySystem.append(line); }
+          const how = engine.unavailable ? `It cannot run on this computer: ${engine.unavailable}.` : !engine.running ? `It is switched on but not running${engine.problem ? `: ${engine.problem}` : ''}.`
+            : `It is running: ${engine.frames} frames made${engine.late ? `, ${engine.late} late` : ''}${engine.recording ? `; recording to ${engine.recording.path.split('/').pop()}` : ''}${engine.recording_refused ? `. It is not recording: ${engine.recording_refused}` : ''}.`;
+          const line = node('p', how); line.className = engine.running && !engine.problem && !engine.recording_refused ? 'activity done' : 'recording-warning'; relaySystem.append(line);
+          // Its sound: the programme mix placed by the sound camera's own samples (enginesound.py).
+          const sound = engine.sound;
+          if (engine.running && sound) {
+            const from = sound.from_percent || {};
+            const said = !sound.camera ? 'No sound: no camera is chosen under Programme sound, whose clock the mix runs on.'
+              : `Sound: ${sound.placed ? `the mix placed by its leading camera${sound.drift_ppm ? ` (its sound clock ${sound.drift_ppm > 0 ? '+' : ''}${sound.drift_ppm} parts in a million)` : ''}` : 'the mix not yet placed'}; of the last seconds ${from.mix || 0}% from the mix, ${from.camera || 0}% from the leading camera alone, ${from.silence || 0}% silence`
+                + (sound.mix_ahead_seconds != null && sound.mix_ahead_seconds < 0.5 ? `. The mix comes only ${sound.mix_ahead_seconds} s before it is played: is it held for OBS?` : '')
+                + (engine.sound_late_measured ? '' : '. The leading phone’s own sound against its picture is not measured (a stage beacon or flash reading of it): taken as nothing') + '.';
+            const soundLine = node('small', said);
+            if (!sound.camera || !sound.placed || (from.silence || 0) > 20) soundLine.className = 'recording-warning';
+            relaySystem.append(soundLine);
+          }
+          // Each phone's clock as the stage beacon last measured it: how far behind the real moment its strip runs.
+          const clocks = Object.values(engine.cameras || {}).filter(c => c.state !== 'never_seen' && c.placed_by === 'strip');
+          if (clocks.length) relaySystem.append(node('small', clocks.some(c => c.clock_ms)
+            ? `Each phone's clock, put right by the stage beacon's last run: ${clocks.map(c => `${c.name} ${c.clock_ms > 0 ? '+' : ''}${c.clock_ms} ms`).join(', ')}.`
+            : 'The phones\u2019 clocks are taken as they are: a stage beacon run measures how far each is from the others, and puts it right here.'));
+          const words = { on_time: 'on time', frozen: 'frozen', waiting: 'arriving, not yet placed', never_seen: 'never seen' };
+          const states = document.createElement('ul');
+          for (const camera of Object.values(engine.cameras || {})) {
+            const frozen = camera.state === 'frozen' ? ` for ${camera.frozen_seconds} s` : '';
+            const item = node('li', `${camera.name}: ${words[camera.state] || camera.state}${frozen}${camera.strips_read_percent != null ? `; timing strip read on ${camera.strips_read_percent}% of its pictures` : ''}${camera.frozen_spells ? `; frozen ${camera.frozen_spells} time${camera.frozen_spells === 1 ? '' : 's'}, at most ${camera.longest_frozen_seconds} s` : ''}${camera.problem ? `; ${camera.problem}` : ''}.`);
+            if (camera.state === 'frozen') item.className = 'recording-warning';
+            states.append(item);
+          }
+          if (states.children.length) relaySystem.append(states);
+        }
       } else {
         // An installation from before the relay was the default: recommended, not switched on behind the operator's back.
         const advice = node('article', ''); advice.className = 'recording-warning';
@@ -2016,6 +2086,18 @@ async function drawAll() {
         networkPanel.append(portRow, node('small', net.interface
           ? `The manager listens at whatever address ${net.interface} has (now on ${net.networks.join(', ')}), and accepts recordings from that range. A replacement router handing out another range is followed within about 10 seconds.`
           : 'Pick the adapter the camera switch is plugged into, so that a replacement router handing out another range does not strand the manager. Phones paired by name follow it.'));
+        // The named adapter has no address while another is on the camera network (2026-12-14: the USB Ethernet adapter
+        // pulled, Wi-Fi on the same network). Said, with the other adapter offered; never switched to by itself.
+        const standIns = Object.entries(net.stand_ins || {});
+        if (net.interface && standIns.length) {
+          const warn = node('p', `${net.interface} has no address now, so the cameras cannot reach the manager through it. ${standIns.map(([name, at]) => `${name} is on the camera network too (${at.join(', ')})`).join('; ')}: choose it to go on without ${net.interface}. Phones paired by name follow; a stream that then sends nothing is restarted by itself.`);
+          warn.className = 'recording-warning'; networkPanel.append(warn);
+          for (const [name] of standIns) {
+            const use = node('button', `Use ${name} instead`);
+            use.onclick = () => { use.disabled = true; use.textContent = 'Setting…'; change({ interface: name }); };
+            networkPanel.append(use);
+          }
+        }
         if (networkPicked && kind !== saved) { const pending = node('small', 'Not set yet: press “Use this” to make the change.'); pending.className = 'recording-warning'; networkPanel.append(pending); }
         if (net.name) {
           const ok = net.leads_here, line = node('p', ok ? `Checked from this computer: ${net.name} leads to ${net.looked_up.join(', ')}, which is here.${net.kind === 'announced' ? ' It is being announced.' : ''}`

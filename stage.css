@@ -196,3 +196,6 @@ h2.sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overfl
 #set3d canvas:active { cursor:grabbing; } #set3d canvas:focus-visible { outline:3px solid #ffd166; outline-offset:2px; }
 #set3d .legend p { color:#b7c6d4; margin:8px 0 4px; } #set3d .legend ul { margin:0; padding-left:0; list-style:none; columns:2 320px; }
 #set3d .legend li { padding-left:16px; position:relative; margin:2px 0; } #set3d .legend li::before { content:''; position:absolute; left:0; top:0.45em; width:9px; height:9px; border-radius:50%; background:var(--swatch); }
+#set .scan-tape { margin: .6em 0; }
+#set .scan-tape summary { cursor: pointer; }
+#set .scan-keep input[type=text] { flex: 1; min-width: 12em; }

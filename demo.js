@@ -3028,10 +3028,13 @@
   function scanUsePost(camera, body) {
     const scan = (S.answers['/api/stage'].room?.set?.scanned || []).find(m => m.camera === camera);
     if (!scan) return answer({ detail: 'No scan from that camera: it is kept for 30 minutes' }, 404);
-    const ids = scan.layout.shapes.map(s => s.id), kinds = body.kinds || {}, labels = body.labels || {}, dropped = body.dropped || [];
+    const ids = scan.layout.shapes.filter(s => !s.part_of).map(s => s.id), kinds = body.kinds || {}, labels = body.labels || {}, dropped = body.dropped || [];
     if ([...Object.keys(kinds), ...Object.keys(labels), ...dropped, ...(body.main ? [body.main] : [])].some(id => !ids.includes(id))) return answer({ detail: 'choose among the scan’s pieces' }, 400);
-    const shapes = scan.layout.shapes.filter(s => !dropped.includes(s.id)).map(s => {
-      const shape = { ...s, kind: kinds[s.id] || s.kind, label: (labels[s.id] || s.label).trim().slice(0, 40) || s.label };
+    // A piece in parts (an L-shaped counter) is chosen by its first part: the choice is its other parts' too.
+    const of = s => s.part_of || s.id;
+    const shapes = scan.layout.shapes.filter(s => !dropped.includes(of(s))).map(({ part_of: _, ...s }) => {
+      const piece = _ || s.id;
+      const shape = { ...s, kind: kinds[piece] || s.kind, label: (labels[piece] || s.label).trim().slice(0, 40) || s.label };
       if (body.main) { delete shape.main; if (s.id === body.main) shape.main = true; }
       return shape;
     });
@@ -3040,6 +3043,22 @@
     scannedGone(camera);
     room.set.layout = null;
     return setLaid(layout);
+  }
+  // Tape lengths setting a scan's size (setscan.Scanned.measured): the factor between them and the scan's own, weighted
+  // by length, and how far each is from it at that size.
+  function scanMeasuredPost(camera, body) {
+    const scan = (S.answers['/api/stage'].room?.set?.scanned || []).find(m => m.camera === camera);
+    if (!scan) return answer({ detail: 'No scan from that camera: it is kept for 30 minutes' }, 404);
+    const tape = body.tape || {}, was = scan.scale?.factor || 1, known = Object.fromEntries((scan.lengths || []).map(([k, w, m]) => [k, [w, m / was]]));
+    if (Object.keys(tape).some(k => !known[k]) || Object.values(tape).some(v => !(v >= 0.05 && v <= 100))) return answer({ detail: 'measure the lengths offered, in metres' }, 400);
+    const own = Object.keys(tape).reduce((t, k) => t + known[k][1], 0), factor = Object.keys(tape).length ? Object.values(tape).reduce((t, v) => t + v, 0) / own : 1;
+    if (Math.abs(factor - 1) > 0.2) return answer({ detail: `that would make the scan ${Math.round(Math.abs(factor - 1) * 100)}% ${factor > 1 ? 'bigger' : 'smaller'} than ARCore measured: check the lengths, and which ones you measured` }, 400);
+    const off = Object.fromEntries(Object.entries(tape).map(([k, v]) => [k, +(known[k][1] * factor - v).toFixed(3)]));
+    scan.layout.width_m = +(scan.layout.width_m / was * factor).toFixed(2);
+    scan.lengths = (scan.lengths || []).map(([k, w, m, ...rest]) => [k, w, +(m / was * factor).toFixed(3), ...rest]);
+    scan.scale = { factor: +factor.toFixed(4), by: Object.keys(tape).length ? { tape, off, worst: Math.max(...Object.values(off).map(Math.abs)) } : null };
+    save();
+    return answer({ ...read('/api/stage'), scale: scan.scale });
   }
   function setLaid(layout) {
     const room = S.answers['/api/stage'].room;
@@ -3429,6 +3448,7 @@
     [/^\/api\/offload\//, 'In the demo there are no recordings on the cameras to copy, move or delete: on a real manager they come over Wi-Fi to the library folder.'],
     [/^\/api\/people\/picture$/, 'In the demo there is no live picture to take a performer’s from: the pictures shown were drawn by the demonstration manager.'],
     [/^\/api\/stage\/room\/(place|placing\/[^/]+\/corners)$/, 'In the demo the phones are made up and have no AR: on a real manager the phone finds the floor and sends one picture to mark the set’s corners on. The Crowd camera shows what comes of it: a placement to use or leave.'],
+    [/^\/api\/stage\/set\/scanned\/[^/]+\/keep$/, 'In the demo nothing is kept: on a real manager this keeps the scan, its pictures and your tape lengths in that computer’s own data folder, to tune the scan against real rooms. It is never sent anywhere.'],
     [/^\/api\/stage\/set\/scanned\/[^/]+\/names$/, 'In the demo there is no vision model to ask: on a real manager it looks at the scan’s pictures and names each piece (a stove, a sink, a drum riser). Put the names right by hand here.'],
     [/^\/api\/phones\/(code|[^/]+\/setup)$/, 'In the demo no phones are plugged into this computer: on a real manager a new phone is set up from here, or by the code it scans.'],
   ];
@@ -3790,6 +3810,7 @@
     if (path === '/api/stage/place') return placePost(body);
     if (path === '/api/stage/set') return setPost(body);
     const scanUse = path.match(/^\/api\/stage\/set\/scanned\/([^/]+)\/use$/); if (scanUse) return scanUsePost(decodeURIComponent(scanUse[1]), body);
+    const scanTape = path.match(/^\/api\/stage\/set\/scanned\/([^/]+)\/measured$/); if (scanTape) return scanMeasuredPost(decodeURIComponent(scanTape[1]), body);
     if (path === '/api/stage/set/photo') return setPhotoPost();
     if (path === '/api/stage/set/photo/size') return setPhotoSize(body);
     if (path === '/api/stage/set/photo/accept') return setPhotoAccept(body);

@@ -279,8 +279,8 @@
     local.shapes = null; key = ''; window.stageDraw();
     return answer;
   }
-  const saveShapes = shapes => change({ shapes: shapes.map(({ id, kind, label, x, y, w, h, main, round: r, height, level }) => ({ id, kind, label, x, y, w, h, ...(main ? { main } : {}), ...(r ? { round: r } : {}),
-    ...(typeof height === 'number' ? { height } : {}), ...(typeof level === 'number' ? { level } : {}) })) });
+  const saveShapes = shapes => change({ shapes: shapes.map(({ id, kind, label, x, y, w, h, main, round: r, height, level, base }) => ({ id, kind, label, x, y, w, h, ...(main ? { main } : {}), ...(r ? { round: r } : {}),
+    ...(typeof height === 'number' ? { height } : {}), ...(typeof level === 'number' ? { level } : {}), ...(typeof base === 'number' ? { base } : {}) })) });
 
   async function upload(body, query) {
     result.textContent = 'Sending…';
@@ -308,7 +308,7 @@
 
   function panelDraw() {
     const s = set(), L = layout();
-    const wanted = JSON.stringify([s?.mode, L && { ...L, cameras: undefined }, Object.keys(s?.targets || {}), state.cameras.map(c => [c.id, c.name]), (s?.measured || []).map(m => [m.camera, m.at]), (s?.scanned || []).map(m => [m.camera, m.at, m.layout]), scanChoices, s?.photo?.why_not, s?.photo?.held?.version, one.marking, one.marks.length]);
+    const wanted = JSON.stringify([s?.mode, L && { ...L, cameras: undefined }, Object.keys(s?.targets || {}), state.cameras.map(c => [c.id, c.name]), (s?.measured || []).map(m => [m.camera, m.at]), (s?.scanned || []).map(m => [m.camera, m.at, m.layout, m.scale, m.kept]), Object.values(scanChoices).map(({ tape, note, ...c }) => c), s?.photo?.why_not, s?.photo?.held?.version, one.marking, one.marks.length]);
     if (wanted === key && panel.childElementCount) return;
     key = wanted; panel.replaceChildren();
     panel.append(node('h2', `The set, for ${s.mode_name}`));
@@ -326,23 +326,37 @@
   // Nothing is saved until then. Show it puts it dashed on the room map and in the 3D view.
   const scanChoices = {};
   function scanChosen(scan) {
-    const c = scanChoices[scan.camera] || (scanChoices[scan.camera] = { main: null, kinds: {}, labels: {}, dropped: [] });
+    const c = scanChoices[scan.camera] || (scanChoices[scan.camera] = { main: null, kinds: {}, labels: {}, dropped: [], tape: {}, note: '' });
     const main = c.main || scan.layout.shapes.find(s => s.main)?.id;
-    return { c, layout: { ...scan.layout, shapes: scan.layout.shapes.filter(s => !c.dropped.includes(s.id)).map(s => ({ ...s, kind: c.kinds[s.id] || s.kind, label: c.labels[s.id] || s.label, main: s.id === main })) } };
+    // A piece in parts (an L-shaped counter) is chosen by its first part: the choice is its other parts' too.
+    const of = s => s.part_of || s.id;
+    return { c, layout: { ...scan.layout, shapes: scan.layout.shapes.filter(s => !c.dropped.includes(of(s))).map(s => ({ ...s, kind: c.kinds[of(s)] || s.kind, label: c.labels[of(s)] || s.label, main: s.id === main })) } };
   }
+  // The room fused from the scan's depth pictures (setfuse.py), coloured from its pictures: fetched once for each size
+  // it is shown at, and drawn as points in the 3D view under the proposal.
+  const clouds = {};
   function scanShown(scan) {
-    window.setProposal = window.setProposal?.camera === scan.camera ? { camera: scan.camera, layout: scanChosen(scan).layout, lines: scan.lines, corners: scan.corners, path: scan.path } : window.setProposal;
+    const shown = window.setProposal?.camera === scan.camera;
+    const key = `${scan.camera} ${scan.at} ${scan.scale?.factor || 1}`;
+    window.setProposal = shown ? { camera: scan.camera, layout: scanChosen(scan).layout, lines: scan.lines, corners: scan.corners, path: scan.path, cloud: clouds[key]?.points } : window.setProposal;
     draw(); window.roomDraw?.(); window.set3dDraw?.();
+    if (shown && scan.points_from === 'fused' && !clouds[key]) {
+      clouds[key] = { points: null };
+      fetch(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/cloud`).then(r => r.ok ? r.json() : null).then(d => {
+        clouds[key] = { points: d?.points || null };
+        if (window.setProposal?.camera === scan.camera) { window.setProposal.cloud = clouds[key].points; window.set3dDraw?.(); }
+      }).catch(() => {});
+    }
   }
   function scannedPart(scan) {
     const when = new Date(scan.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), L = scan.layout;
     const walls = Object.values(scan.walls).filter(Boolean).length, { c } = scanChosen(scan);
-    const box = section(`Scanned by ${scan.name}`, `Walked round at ${when}: a room ${L.width_m} by ${+(L.width_m * L.depth).toFixed(1)} m, ${walls} of 4 walls found${L.ceiling ? `, the ceiling ${L.ceiling} m up` : ''}, ${L.shapes.length} piece${L.shapes.length === 1 ? '' : 's'} of set, from ${scan.planes} planes and ${scan.points} points (${scan.points_from === 'depth' ? 'the phone’s depth' : 'ARCore’s own points: this phone gives no depth'}). ${scan.sure_words.replace(/^./, a => a.toUpperCase())}. Choose the main area and put the names right, then Use this: until then nothing is saved.`);
+    const box = section(`Scanned by ${scan.name}`, `Walked round at ${when}: a room ${L.width_m} by ${+(L.width_m * L.depth).toFixed(1)} m, ${walls} of 4 walls found${L.ceiling ? `, the ceiling ${L.ceiling} m up` : ''}, ${L.shapes.length} piece${L.shapes.length === 1 ? '' : 's'} of set, from ${scan.planes} planes and ${scan.points} points (${scan.points_from === 'fused' ? `${scan.depth_frames} depth pictures fused into one room: shown in the 3D view` : scan.points_from === 'depth' ? 'the phone’s depth' : 'ARCore’s own points: this phone gives no depth'}). ${scan.sure_words.replace(/^./, a => a.toUpperCase())}. Choose the main area and put the names right, then Use this: until then nothing is saved.`);
     box.dataset.scan = scan.camera;
     scan.notes.forEach(text => box.append(node('p', text, 'recording-warning')));
     const list = node('div', undefined, 'shapes');
     const kinds = Object.entries(set().kinds);
-    for (const shape of L.shapes) {
+    for (const shape of L.shapes.filter(s => !s.part_of)) {
       const piece = scan.pieces.find(p => p.id === shape.id) || {}, row = node('div', undefined, 'row'), out = c.dropped.includes(shape.id);
       const main = input('radio', undefined, { name: `scan-main-${scan.camera}` }); main.checked = (c.main || L.shapes.find(s => s.main)?.id) === shape.id; main.disabled = out;
       main.onchange = () => { c.main = shape.id; key = ''; scanShown(scan); panelDraw(); };
@@ -350,10 +364,11 @@
       const label = input('text', c.labels[shape.id] || shape.label, { maxlength: 40, 'aria-label': 'Its name' }); label.onchange = () => { c.labels[shape.id] = label.value; scanShown(scan); key = ''; panelDraw(); };
       const keep = input('checkbox'); keep.checked = !out;
       keep.onchange = () => { c.dropped = keep.checked ? c.dropped.filter(id => id !== shape.id) : [...c.dropped, shape.id]; key = ''; scanShown(scan); panelDraw(); };
-      row.append(labelled('Main ', main), kind, label, node('span', `${+shape.height.toFixed(2)} m up, ${Math.round(shape.w * L.width_m * 10) / 10} by ${Math.round(shape.h * L.width_m * L.depth * 10) / 10} m: ${piece.sure_words || ''}${piece.from === 'points' ? ' (from points: no plane was found on it)' : ''}${piece.on ? ', standing on another' : ''}`, 'quiet'), labelled(' Keep ', keep));
+      row.append(labelled('Main ', main), kind, label, node('span', `${+shape.height.toFixed(2)} m up, ${Math.round(shape.w * L.width_m * 10) / 10} by ${Math.round(shape.h * L.width_m * L.depth * 10) / 10} m${piece.parts > 1 ? ` and ${piece.parts - 1} more part${piece.parts > 2 ? 's' : ''} (an L or a cut-out)` : ''}: ${piece.sure_words || ''}${piece.from === 'points' ? ' (from points: no plane was found on it)' : ''}${piece.on ? ', standing on another' : ''}`, 'quiet'), labelled(' Keep ', keep));
       list.append(row);
     }
     box.append(list);
+    box.append(scanTape(scan, c));
     // The pictures the phone kept, each piece's name where it is seen best.
     if (scan.keyframes_n) {
       const strip = node('div', undefined, 'scan-pictures');
@@ -401,7 +416,71 @@
       row.append(name);
     }
     box.append(row);
+    box.append(scanKeep(scan, c));
     return box;
+  }
+
+  // Lengths measured with a tape on the set: one sets the scan's size (ARCore's can be a few percent out); more say
+  // how true to the room it is, each one's difference from the scale the others make.
+  function scanTape(scan, c) {
+    const part = node('details', undefined, 'scan-tape'), scale = scan.scale || { factor: 1 };
+    part.open = Object.keys(c.tape).length > 0 || scale.factor !== 1;
+    part.append(node('summary', scale.factor !== 1 ? `Measured with a tape: its size ×${scale.factor.toFixed(3)}` : 'Measured with a tape (optional): set its size exactly'));
+    part.append(node('p', 'Measure one or more of these with a tape and give them in metres, or use a size it is built to (a counter is 36 in high, a range 30 in wide). One sets the scan’s size; more say how true to the room it is. A height is the surest: a piece’s sides come out a few centimetres short of its edges.', 'quiet'));
+    const list = node('div', undefined, 'shapes');
+    // The size a length is usually built to, by the kind the piece is now (the operator may have made a counter a stove).
+    const standardOf = what => {
+      const [piece, which] = what.split(':'), shape = scan.layout.shapes.find(s => s.id === piece);
+      const kind = shape && (c.kinds[piece] || shape.kind), found = (scan.standards || []).find(([k, w]) => k === kind && w === which);
+      return found ? [found[2], found[3]] : null;
+    };
+    for (const [what, words, metres] of scan.lengths || []) {
+      const field = input('number', c.tape[what] ?? '', { min: '0.05', max: '100', step: '0.01', class: 'metres', 'aria-label': `${words}, measured, metres` });
+      field.onchange = () => { if (field.value) c.tape[what] = field.value; else delete c.tape[what]; };
+      const off = scale.by?.off?.[what];
+      const line = node('div', undefined, 'row');
+      line.append(labelled(`${words} `, field), node('span', ` m (the scan: ${metres} m${off !== undefined ? `, ${Math.abs(off * 100).toFixed(1)} cm ${off > 0 ? 'long' : 'short'} at this size` : ''})`, 'quiet'));
+      const standard = standardOf(what);
+      if (standard) {
+        const use = node('button', `Use ${standard[0]} m`); use.dataset.k = 'scan-standard'; use.title = `${standard[1]}: if this one is built to it`;
+        use.onclick = () => { field.value = standard[0]; c.tape[what] = String(standard[0]); };
+        line.append(use, node('span', ` ${standard[1]}`, 'quiet'));
+      }
+      list.append(line);
+    }
+    part.append(list);
+    const row = node('div', undefined, 'row'), result = node('span', '', 'quiet');
+    const go = node('button', 'Set its size'); go.dataset.k = 'scan-measured';
+    go.onclick = async () => {
+      const tape = Object.fromEntries(Object.entries(c.tape).map(([k, v]) => [k, Number(v)]).filter(([, v]) => v > 0));
+      if (!Object.keys(tape).length) { result.textContent = 'Give at least one length.'; return; }
+      const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/measured`, { tape });
+      if (answer) { state = answer; key = ''; window.stageDraw(); if (window.setProposal?.camera === scan.camera) scanShown((answer.room?.set?.scanned || []).find(s => s.camera === scan.camera) || scan); }
+    };
+    row.append(go);
+    if (scale.factor !== 1) {
+      const back = node('button', 'ARCore’s own size');
+      back.onclick = async () => { c.tape = {}; const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/measured`, { tape: {} }); if (answer) { state = answer; key = ''; window.stageDraw(); } };
+      row.append(back);
+      if (scale.by?.worst !== undefined && Object.keys(scale.by.tape || {}).length > 1) result.textContent = ` Every length within ${(scale.by.worst * 100).toFixed(1)} cm of the tape at this size.`;
+    }
+    row.append(result);
+    part.append(row);
+    return part;
+  }
+
+  // A scan kept on this computer (the data folder's scans-kept, never sent anywhere), to tune the compiling against
+  // real rooms: as the phone sent it, with the tape lengths above and a note of what is wrong with it.
+  function scanKeep(scan, c) {
+    const row = node('div', undefined, 'row scan-keep');
+    if (scan.kept) { row.append(node('span', `Kept on this computer as ${scan.kept}, for tuning.`, 'quiet')); return row; }
+    const note = input('text', c.note, { maxlength: 2000, placeholder: 'What is wrong with it (optional)', 'aria-label': 'A note kept with the scan' });
+    note.oninput = () => { c.note = note.value; };
+    const keep = node('button', 'Keep this scan for tuning'); keep.dataset.k = 'scan-keep';
+    keep.title = 'Keeps the scan as the phone sent it, with its pictures, the tape lengths and your note, in this computer’s data folder: to make the scan more true to real rooms. Never sent anywhere.';
+    keep.onclick = async () => { const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/keep`, { note: c.note }); if (answer) { state = answer; key = ''; window.stageDraw(); } };
+    row.append(note, keep);
+    return row;
   }
 
   // The set from one photo (setphoto.py): a depth model on the manager finds the floor, the raised tops (a stage, a
