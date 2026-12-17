@@ -1111,6 +1111,7 @@
     if (path === '/api/cameras/sees') return seesRead();
     if (path === '/api/cameras') directorSound();
     if (path === '/api/calibrate') return calibrateRead();
+    if (path === '/api/get-ready') return getReadyRead();
     if (path === '/api/preshow') return preshowRead();
     if (path === '/api/beacon') return beaconRead();
     if (path === '/api/colour') return colourRead();
@@ -1249,6 +1250,8 @@
       const delta = Math.round((Math.random() - 0.5) * 8), reading = Math.round((c.own_ms + delta) * 10) / 10;
       if (run.purpose === 'mix') return [name, { ...c, own_ms: reading, state: undefined, delta_ms: undefined }];
       if (run.purpose === 'own') return [name, { ...c, own_ms: Math.round((reading + own) * 10) / 10, state: undefined, delta_ms: undefined }];
+      // A reading changes nothing (StageBeacon.read_only): each said beside its mark.
+      if (run.purpose === 'reading') return [name, { ...c, own_ms: reading, state: undefined, mark_ms: c.own_ms, delta_ms: delta }];
       if (run.purpose !== 'set') return [name, { ...c, own_ms: reading, state: 'checked', delta_ms: delta }];
       const metres = beaconMetres(name), stream = reading - (metres || 0) * MS_PER_M, wide = name === 'Centre Wide';
       const lip = Math.round(-stream - OBS_PART);
@@ -1263,6 +1266,11 @@
         : { why: 'no camera read the beacon whose sound against its picture a flash reading gave (Calibrate sync one camera with the flash page first), at a distance known', how: 'where it stands, by the room map', cameras: {} };
       if (run.own.own_ms != null) { run.own.cameras['Centre Wide'] = run.own.own_ms; S.beaconOwn = { own_ms: run.own.own_ms, at: now(), how: run.own.how }; }
     }
+    // Each phone's clock as a reading finds it, beside the one kept (made up: within a frame or so of it).
+    if (run.purpose === 'reading') run.clocks_read = Object.fromEntries(Object.entries(run.cameras).filter(([name, c]) => !c.why && !c.soundless && !(base.network_cameras || []).includes(name)).map(([name], i) => {
+      const kept = [2.4, 17.2, -21.7, -2.4, -81.8, 7.2][i % 6], moved = Math.round((Math.random() - 0.5) * 120) / 10;
+      return [name, { found_ms: Math.round((kept + moved) * 10) / 10, kept_ms: kept, moved_ms: moved }];
+    }));
     if (run.purpose === 'set') S.beaconSet = Object.fromEntries(Object.entries(run.cameras).filter(([, c]) => c.from_beacon).map(([name, c]) => [name, c.from_beacon.set_ms]));
     if (run.purpose === 'set') { S.beaconSetAt = now(); S.beaconRests = Object.fromEntries(Object.entries(run.cameras).filter(([, c]) => c.from_beacon).map(([name, c]) => [name, c.from_beacon])); }
     // The programme mix's timing, from OBS's recording of the programme around the same run; and the shot put back.
@@ -1288,7 +1296,7 @@
     if (run && run.state === 'running' && now() - run.at > (run.records ? 31 : 21)) {
       const before = base.last?.cameras || {};
       if (run.light_only) run.cameras = {}; else beaconFinish(run, base, beacons[0]);
-      if (run.purpose !== 'own' && run.purpose !== 'mix' && ((S.beaconNetwork ?? base.network ?? true) || run.light_only) && (base.network_cameras || []).length) {
+      if (run.purpose !== 'own' && run.purpose !== 'mix' && run.purpose !== 'reading' && ((S.beaconNetwork ?? base.network ?? true) || run.light_only) && (base.network_cameras || []).length) {
         const was = base.last?.network?.cameras || {};
         const phones = base.last?.network?.phones || Object.keys(before).filter(name => !before[name].why).slice(0, 3);
         run.network = { phones: phones.length ? phones : ['Stage Left', 'Keys'], cameras: Object.fromEntries(base.network_cameras.map(name => {
@@ -1306,13 +1314,22 @@
     }
     const running = run?.state === 'running' || test?.state === 'running';
     for (const b of beacons) b.running = running && (test?.state === 'running' ? test.id === b.id : b === beacons[0]);
+    // Its stopwatch (StageBeacon.clock), started from the card (S.beaconClock, {phone id: {at, tick}}): the demonstration's
+    // beacon never stalls nor is hidden; its tick counts one every ten seconds.
+    for (const b of beacons) {
+      const c = (S.beaconClock || {})[b.id];
+      b.clockable = true;
+      b.clock = c ? { running_ms: Math.round((now() - c.at) * 1000), running_s: Math.floor(now() - c.at), stalls: 0, hidden: 0, started_at_ms: Math.round(c.at * 1000), events_total: 0,
+        tick: c.tick ? { every_s: 10, level_db: -30, played: Math.floor((now() - c.tick) / 10), stopped: null } : null, missed: 0, readings: 0 } : null;
+    }
     const ownMeasured = S.beaconOwn && beacons[0] ? { ...(base.own_measured || {}), [beacons[0].id]: { at: S.beaconOwn.at, how: S.beaconOwn.how } } : base.own_measured;
     return { ...base, beacons, own_measured: ownMeasured, candidates, test_seconds: base.test_seconds || 8, tested: test || base.tested || null,
       corrects: S.beaconCorrects ?? base.corrects, auto: S.beaconAuto ?? base.auto, level_db: S.beaconLevel ?? base.level_db, running, last: run || base.last,
       // Its hiss played louder by itself when a run did not hear it clearly (stagebeacon.StageBeacon.run): the demonstration's
       // cameras all hear it as it comes, so no run is made once more, and the level it is played at is the one chosen.
       level_auto: S.beaconLevelAuto ?? base.level_auto ?? true, level_now_db: S.beaconLevel ?? base.level_db, level_found: null,
-      network: S.beaconNetwork ?? base.network ?? true, network_minutes: S.beaconNetworkMinutes ?? base.network_minutes ?? 15, mix: mixFacts(beacons) };
+      network: S.beaconNetwork ?? base.network ?? true, network_minutes: S.beaconNetworkMinutes ?? base.network_minutes ?? 15, mix: mixFacts(beacons),
+      clock_running: beacons.find(b => b.clock)?.name || null, reading_minutes: S.beaconReadingMinutes ?? base.reading_minutes ?? 15, reading_choices: base.reading_choices || [0, 5, 10, 15, 30] };
   }
   function stopBeacon() {
     if (S.beaconRun?.state === 'running') { mixOffAir(S.beaconRun); Object.assign(S.beaconRun, { state: 'stopped', ended: now() }); }
@@ -1349,6 +1366,84 @@
     }
     // waiting: only waiting for an answer, so it can be picked up or ended (the demo's one visitor's own: never abandoned).
     return { ...base, phone: 'https://calibrate.mcvsaid.local/calibrate', run: run ? { ...run, waiting: run.state === 'running' && !!run.ask, abandoned: false } : (base.run ? { ...base.run, yours: false, waiting: false, abandoned: false } : null) };
+  }
+  // Get ready (getready.py), as the manager runs it: OBS, the scenes, this computer, every phone armed and started, the
+  // stage beacon's run (the same one the Calibrate page starts), then what is left. Each step takes a second or two here,
+  // and the wait before the beacon sounds is ten seconds in place of the manager's three minutes.
+  const READY_STEPS = [['obs', 'OBS'], ['scenes', 'Scenes in OBS'], ['awake', 'This computer stays awake'], ['cameras', 'Cameras armed and streaming'], ['timing', 'Sound and timing lined up'], ['check', 'Last check']];
+  function getReadyRead() {
+    const run = S.getReady, t = now(), lit = standing();
+    if (run?.state === 'running') {
+      const step = id => run.steps.find(s => s.id === id), turn = (id, state, said, notes = []) => {
+        Object.assign(step(id), { state, said, notes });
+        const next = run.steps[run.steps.findIndex(s => s.id === id) + 1];
+        if (next) Object.assign(next, { state: 'running' });
+        run.at = t;
+      };
+      const on = run.steps.find(s => s.state === 'running'), past = t - run.at;
+      const cameras = (cams()?.cameras || []).filter(c => c.id && !c.telemetry?.beacon?.on), phones = cameras.filter(c => c.kind !== 'network');
+      const by_hand = 'On a phone, the Pre-show calibration check walks you through them';
+      const todo = () => preshowRead().groups.flatMap(g => g.items).filter(i => i.state === 'todo');
+      const due = () => todo().filter(i => /^(lip-sync:|timed:|mix-trim$|desk-timing$)/.test(i.id)).map(i => i.label);
+      if (on.id === 'obs' && past > 1.5) turn('obs', 'done', 'Open, and answering');
+      else if (on.id === 'scenes' && past > 1) turn('scenes', 'done', 'Every camera in use has its source and scene');
+      else if (on.id === 'awake' && past > 0.5) turn('awake', 'done', 'Kept awake while the cameras stream and OBS records or streams');
+      else if (on.id === 'cameras') {
+        on.said = 'Arming and starting the cameras';
+        if (past > 2.5) {
+          const before = phones.filter(c => c.telemetry?.streaming).length;
+          for (const c of phones) if (c.online && !c.telemetry?.streaming) command(c.id, { command: 'stream.start' });
+          const off = cameras.filter(c => !c.online).map(c => `${c.name}: not connected: switch it on, and see that it is on the camera network`), there = cameras.length - off.length;
+          turn('cameras', off.length ? 'attention' : 'done', `${there} of ${cameras.length} cameras ${there === 1 ? 'has' : 'have'} a picture in OBS${before ? `, ${before} already streaming before` : ''}`, off);
+          run.sounds_at = null;
+        }
+      } else if (on.id === 'timing') {
+        if (run.calibration) {
+          const made = calibrateRead().run;
+          if (made?.id === run.calibration && made.state === 'running') on.said = made.ask ? 'Waiting for an answer to its question' : made.said;
+          else {
+            const left = Object.entries(made?.result?.left || {}).map(([what, why]) => `${what}: ${why}`), done = made?.id === run.calibration && made.state === 'done';
+            const still = due(), got = (on.notes || []).filter(label => !still.includes(label));
+            run.calibration = null;
+            turn('timing', done && !left.length ? 'done' : 'attention', !done ? made?.problem || 'The stage beacon did not finish' : left.length ? got.length ? `Measured: ${got.join(', ')}. Not the rest` : 'Nothing was measured' : 'Measured from the stage beacon', left);
+          }
+        } else if (!due().length) turn('timing', 'done', 'Nothing is due: what was measured before still holds');
+        else if (!run.beacon || !lit) { run.sounds_at = null; turn('timing', 'attention', `${run.beacon ? 'No stage beacon stands ready' : 'The stage beacon was left out'}, so this is still to be measured. ${by_hand}`, due()); }
+        else if (!run.sounds_at) Object.assign(run, { sounds_at: t + 10 });
+        else if (t < run.sounds_at) Object.assign(on, { said: `Waiting for the timing to settle (a stream began anew). Then the stage beacon (${lit.name}) sounds, for about half a minute at a time`, notes: due() });
+        else { run.sounds_at = null; S.calRun = walkStart(false, true); run.calibration = S.calRun.id; }
+      } else if (on.id === 'check' && past > 1) {
+        const count = todo().length + startCheck('record').problems.length;
+        Object.assign(on, { state: count ? 'attention' : 'done', said: count ? `${count} thing${count === 1 ? '' : 's'} left for you` : 'Nothing found to do' });
+        Object.assign(run, { state: 'done', ended: t });
+      }
+      save();
+    }
+    const going = run?.state === 'running', asked = going && run.calibration ? calibrateRead().run : null;
+    const items = going || !run ? [] : preshowRead().groups.flatMap(g => g.items.map(i => ({ ...i, group: g.id })));
+    return { offer: { beacon: lit && { name: lit.name, cannot: lit.cannot }, cannot: null },
+      run: run ? { ...run, sounds_in: run.sounds_at ? Math.max(0, Math.round(run.sounds_at - t)) : null } : null,
+      calibration: asked ? { id: asked.id, said: asked.said, ask: asked.ask || null, yours: true, waiting: !!asked.ask } : null,
+      left: run && !going ? { problems: startCheck('record').problems, cannot_check: null, todo: items.filter(i => i.state === 'todo'), unknown: items.filter(i => i.state === 'unknown'),
+        measured: items.filter(i => i.state === 'ready' && ['lip-sync', 'programme', 'network', 'colour'].includes(i.group)) } : null };
+  }
+  function getReadyPost(body) {
+    const run = S.getReady, going = run?.state === 'running', refuse = detail => answer({ detail }, 409);
+    if (!['start', 'stop', 'skip', 'clear'].includes(body?.do)) return answer({ detail: 'do is start (with beacon, true or false), stop, skip or clear' }, 400);
+    if (body.do === 'start') {
+      if (going) return refuse(`Get ready is already going on, started by ${run.by}`);
+      if (S.calRun?.state === 'running') return refuse(`A calibration is going on (${S.calRun.said}): start this when it has finished`);
+      S.getReady = { id: Math.random().toString(16).slice(2, 14), state: 'running', by: S.answers['/api/session']?.name || 'Morgan', started: now(), ended: null, problem: null, beacon: body.beacon === true, sounds_at: null, at: now(),
+        steps: READY_STEPS.map(([id, label], index) => ({ id, label, state: index ? 'pending' : 'running', said: index ? '' : 'Looking whether OBS is open', notes: [] })) };
+    } else if (body.do === 'stop' && going) {
+      if (run.calibration && S.calRun?.state === 'running') Object.assign(S.calRun, { state: 'stopped', problem: 'Stopped', show: null, ask: null, ended: now() });
+      Object.assign(run, { state: 'stopped', problem: 'Stopped. What was started is left as it is', ended: now(), sounds_at: null, calibration: null });
+      for (const s of run.steps) if (s.state === 'running') Object.assign(s, { state: 'attention', said: run.problem }); else if (s.state === 'pending') Object.assign(s, { state: 'skipped', said: 'Not reached' });
+    } else if (body.do === 'skip') {
+      if (!going || run.calibration) return refuse(going ? 'The stage beacon has begun already: Stop ends it' : 'Get ready is not going on');
+      Object.assign(run, { beacon: false, sounds_at: null });
+    } else if (body.do === 'clear') { if (going) return refuse('Get ready is still going on'); S.getReady = null; }
+    save(); return answer(getReadyRead());
   }
   // The camera-by-camera run (calibrate.py's walk), as the manager drives it: a question at each camera, a few seconds
   // of flashing while it "measures" that camera alone and then, at the same stop, the chart for that camera's colours
@@ -3411,7 +3506,7 @@
   }
   // The Users page: accounts added, renamed, given another role or a new password, or removed, as the manager answers.
   function usersPost(path, body) {
-    const state = S.answers['/api/users'] || (S.answers['/api/users'] = { users: [], roles: { admin: 'administrator', operator: 'operator', stage: 'Stage Shots' } });
+    const state = S.answers['/api/users'] || (S.answers['/api/users'] = { users: [], roles: { admin: 'administrator', operator: 'operator', tester: 'tester', stage: 'Stage Shots' } });
     const list = state.users, roles = Object.keys(state.roles), made = () => `demo-${Math.random().toString(36).slice(2, 10)}`;
     const admins = list.filter(u => u.role === 'admin').length;
     // An administrator's authenticator code, for administering from the camera network: nothing to scan in a demo.
@@ -3432,6 +3527,14 @@
     if (body.name) user.name = String(body.name).trim();
     save();
     return answer({ ...state, ...(body.password === 'new' ? { password_once: made() } : {}) });
+  }
+  // Testing allowed for a time, or ended, as POST /api/testing answers.
+  function testingPost(body) {
+    const state = S.answers['/api/users'] || { users: [], roles: {} };
+    if (typeof body.hours !== 'number' || body.hours < 0 || body.hours > 12) return answer({ detail: 'hours is 0 to 12' }, 400);
+    state.testing = { ...state.testing, until: body.hours ? now() + body.hours * 3600 : null, run: !!(body.hours && body.run) }; save();
+    if (S.answers['/api/cameras']) { S.answers['/api/cameras'].testing = body.hours ? { until: state.testing.until, run: state.testing.run } : null; save(); }
+    return answer(state);
   }
   // What the demo cannot do, answered as the manager refuses a request, in words the page shows: each needs real
   // cameras, phones, files or OBS. (A setting it can show is merged below instead, and "shown but not kept".)
@@ -3511,6 +3614,8 @@
     let body = {}; try { body = init.body ? JSON.parse(init.body) : {}; } catch (error) { body = {}; }
     if (path === '/api/login') return answer(S.answers['/api/session']);
     if (path.startsWith('/api/users')) return usersPost(path, body);
+    if (path === '/api/testing') return testingPost(body);
+    if (path === '/api/testing/key') return answer({ detail: 'In the demo there is no computer to keep a key on: on a real manager this writes one to a private file there.' }, 409);
     if (path === '/api/logout') { note('This is a demo: there is nobody to log out.'); return answer({ logged_out: false }); }
     if (path === '/api/power/switch') {
       // A charger plug (plug.py), switched as the manager would: there are no plugs here.
@@ -3535,6 +3640,7 @@
     }
     if (path === '/api/director') return directorPost(body);
     if (path === '/api/start-check') return startFixPost(body);
+    if (path === '/api/get-ready') return getReadyPost(body);
     if (path === '/api/remote') return remotePost(body);
     if (path === '/api/remote/press') return remotePress(body);
     if (path === '/api/event-mode') return kindPost(body);
@@ -3705,7 +3811,8 @@
       const state = beaconRead();
       if (state.running) return answer({ detail: 'The stage beacon is measuring already' }, 409);
       if (!state.beacons.some(b => b.online && b.open)) return answer({ detail: 'No stage beacon is connected with its beacon screen up: open the camera app on the beacon phone and choose Stage beacon' }, 409);
-      const purpose = ['set', 'own', 'network', 'mix'].includes(body?.purpose) ? body.purpose : 'check';
+      const purpose = ['set', 'own', 'network', 'mix', 'reading'].includes(body?.purpose) ? body.purpose : 'check';
+      if (state.clock_running && purpose !== 'reading') return answer({ detail: `${state.clock_running} is showing its stopwatch, and nothing is set or timed while it runs: measure every camera without changing anything, or stop the stopwatch first` }, 409);
       if (purpose === 'network' && !(state.network_cameras || []).length) return answer({ detail: 'No network camera is showing a picture in OBS' }, 409);
       // The programme mix's timing (StageBeacon.start): a 'mix' run's whole purpose, refused with why it cannot be; a
       // 'set' run's by the way while Programme sound is the mix, and said with the run when it could not. For it the
@@ -3736,12 +3843,24 @@
       return answer({ ...beaconRead(), switched: { name: phone.name, on: body.on, open: body.on, screen: body.on ? 'the beacon screen is up' : 'back to the camera app’s own screen' } });
     }
     if (path === '/api/beacon/stop') { stopBeacon(); save(); return answer(beaconRead()); }
+    // The beacon's stopwatch (StageBeacon.clock): started or stopped, its tick on or off while it runs.
+    if (path === '/api/beacon/clock') {
+      const state = beaconRead(), phone = state.beacons.find(b => b.id === body?.camera_id);
+      if (!phone) return answer({ detail: 'No such phone' }, 404);
+      if (typeof body.on !== 'boolean') return answer({ detail: 'Send on, true or false, and tick, true or false' }, 400);
+      const clocks = { ...(S.beaconClock || {}) }, was = clocks[phone.id];
+      if (!body.on) delete clocks[phone.id];
+      else clocks[phone.id] = { at: was?.at ?? now(), tick: body.tick ? (was?.tick ?? now()) : null };
+      S.beaconClock = clocks; save();
+      return answer({ ...beaconRead(), clock_said: { name: phone.name, on: body.on, open: true } });
+    }
     if (path === '/api/beacon/settings') {
       if (typeof body.corrects === 'boolean') S.beaconCorrects = body.corrects;
       if (typeof body.auto === 'boolean') S.beaconAuto = body.auto;
       if (typeof body.network === 'boolean') S.beaconNetwork = body.network;
       if (typeof body.level_auto === 'boolean') S.beaconLevelAuto = body.level_auto;
       if ((beaconRead().network_choices || []).includes(body.network_minutes)) S.beaconNetworkMinutes = body.network_minutes;
+      if ((beaconRead().reading_choices || []).includes(body.reading_minutes)) S.beaconReadingMinutes = body.reading_minutes;
       if ((beaconRead().levels || []).includes(body.level_db)) S.beaconLevel = body.level_db;
       save(); return answer(beaconRead());
     }

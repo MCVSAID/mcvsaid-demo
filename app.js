@@ -32,7 +32,7 @@ async function api(path, options = {}) {
 }
 // Which part of the main page is showing, and which sections belong to it.
 const PARTS = {
-  '/': ['#ready', '#recording-alerts', '#awake-alert', '#program', '#recipe-now', '#fleet', '#heat-plan'],
+  '/': ['#ready', '#get-ready', '#recording-alerts', '#awake-alert', '#program', '#recipe-now', '#fleet', '#heat-plan'],
   '/recipe': ['#recipe'],
   '/cameras': ['#studio', '#bands', '#plug-switch', '#cameras'],
   '/colour': ['#colour'],
@@ -1653,10 +1653,10 @@ async function drawAll() {
     // Keeping the feeds aligned in OBS: the switch, what it is aiming for, and what it last corrected.
     // How the phones find the manager: by its address alone, or by a name that follows it to whatever address it has.
     // An operator sees what runs a show. What only the administrator may change is left off their page altogether.
-    const operator = role === 'operator';
+    const operator = role !== 'admin';               // a tester (users.py) sees what an operator does
     document.body.classList.toggle('operator', operator);
     const who = document.querySelector('#who') || (() => { const made = node('p', ''); made.id = 'who'; document.querySelector('header').append(made); return made; })();
-    who.textContent = operator ? `Logged in as an operator${away ? ' from the camera network' : ''}: cameras, streams, recording and shots. Updating, pairing, deleting from the phones and passwords are for the administrator, at the manager PC.` : '';
+    who.textContent = role === 'tester' ? 'Logged in as a tester: look at anything here; change it only while an administrator has testing allowed (Users page) and OBS is neither recording nor streaming, or only recording a test run they confirmed.' : operator ? `Logged in as an operator${away ? ' from the camera network' : ''}: cameras, streams, recording and shots. Updating, pairing, deleting from the phones and passwords are for the administrator, at the manager PC.` : '';
     // Locations: sets of cameras and settings for different places, switching between them, and going back.
     const placesPanel = document.querySelector('#locations');
     await paint(placesPanel, !operator, async (placesPanel) => {

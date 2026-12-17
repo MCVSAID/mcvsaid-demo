@@ -247,6 +247,16 @@ body.has-sidebar > header h1 { margin-top:0; }
 .pill.ok { background:#1f4d36; color:#bfe8cf; } .pill.warn { background:#5a4716; color:#ffe2a6; } .pill.fail { background:#7a2a22; color:#ffd9d2; }
 #live-top .swap-pending { flex:1 0 100%; padding:8px 12px; border-radius:8px; background:#7a4d00; color:#fff; font-weight:600; box-shadow:0 0 0 1px #ffe2a6 inset; }
 #live-top .swap-pending button { margin-left:8px; }
+/* The programme standing still on a camera's last picture (nav.js): red while it goes out, plain while nothing does. */
+#live-top .programme-still { box-sizing:border-box; max-width:100%; flex:1 0 100%; padding:8px 12px; border-radius:8px; background:#22303f; color:#e8eef4; font-weight:600; box-shadow:0 0 0 1px #5b7389 inset; }
+#live-top .programme-still.out { background:#b3261e; color:#fff; font-weight:700; box-shadow:0 0 0 1px #ffd9d2 inset; }
+/* The programme's sound on another phone than the one chosen (nav.js). */
+#live-top .sound-backup { box-sizing:border-box; max-width:100%; flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:8px 12px; border-radius:8px; background:#5a4300; color:#ffe9b0; font-weight:600; box-shadow:0 0 0 1px #c99a1e inset; }
+#live-top .sound-backup span { flex:1 1 16em; min-width:0; }
+/* Testing mode: amber and black, striped at the edge, so that it is not taken for the red of a fault or of recording. */
+#live-top .testing-mode { box-sizing:border-box; max-width:100%; flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:8px 12px 8px 26px; border-radius:8px; color:#1b1400; font-weight:700;
+  background:repeating-linear-gradient(-45deg, #1b1400 0 8px, #ffc53d 8px 16px) left / 14px 100% no-repeat, #ffc53d; }
+#live-top .testing-mode span { flex:1 1 16em; min-width:0; } #live-top .testing-mode button { background:#1b1400; color:#ffe9b0; border-color:#1b1400; }
 #live-top .obs-frozen { flex:1 0 100%; padding:8px 12px; border-radius:8px; background:#b3261e; color:#fff; font-weight:700; box-shadow:0 0 0 1px #ffd9d2 inset; }
 .pill.air { background:#1d3a50; color:#fff; font-weight:600; } .pill.off { color:#8aa0b4; }
 .pill.people { background:#3d2f5c; color:#e6dcff; font-weight:600; }
@@ -559,6 +569,13 @@ details.fold .desk-name-row, .desk-name-row { display:grid; grid-template-column
 button.desk-talkback.warn { width:100%; min-height:36px; border-color:#ff9f43; background:#4a2a0e; color:#ffd17a; font-weight:600; }
 @media (max-width: 600px) { .desk-console { --strip-body:180px; } .desk-strip { width:60px; } .desk-master { width:84px; } }
 /* What the cameras see (sees.js), on the Cameras page: a line a camera, its suggestion pressed to accept. */
+#get-ready { margin:0 0 14px; padding:12px 16px; border-radius:12px; background:#1e2c39; } #get-ready h2 { margin:0 0 4px; } #get-ready p { margin:6px 0; } #get-ready small { color:#b7c6d4; }
+#get-ready .get-ready-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } #get-ready .get-ready-row button, #get-ready .get-ready-row a.button { min-height:44px; padding:0 14px; margin:0; display:inline-flex; align-items:center; }
+#get-ready .get-ready-steps { list-style:none; margin:8px 0; padding:0; } #get-ready .get-ready-steps > li { display:flex; gap:10px; padding:6px 0; border-top:1px solid #2c3e4f; color:#b7c6d4; } #get-ready .get-ready-steps strong { color:#eef4f8; }
+#get-ready .mark { flex:0 0 1.4em; text-align:center; font-weight:600; } #get-ready .done .mark { color:#6fcf97; } #get-ready .attention .mark { color:#ffd17a; } #get-ready .running .mark { color:#5fb4ee; }
+#get-ready ul { margin:4px 0; padding-left:18px; } #get-ready li { overflow-wrap:anywhere; } #get-ready summary { min-height:44px; display:list-item; line-height:44px; cursor:pointer; }
+#get-ready .get-ready-ask { margin:10px 0; padding:10px 12px; border-left:3px solid #ffd17a; background:#18232d; border-radius:6px; }
+#get-ready .get-ready-pictures { display:flex; flex-wrap:wrap; gap:12px; } #get-ready .get-ready-pictures figure { margin:0; flex:1 1 280px; max-width:480px; } #get-ready .get-ready-pictures img { width:100%; height:auto; border-radius:4px; background:#000; }
 #camera-sees .sees-list { display:flex; flex-direction:column; gap:6px; margin:6px 0 10px; }
 #camera-sees .sees-row { padding:6px 8px; border:1px solid #2c3e4f; border-radius:6px; background:#101a23; }
 #camera-sees .sees-row button { min-height:44px; padding:0 12px; margin-left:8px; }

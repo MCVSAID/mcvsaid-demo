@@ -59,6 +59,16 @@
         parts.push(node('p', `${c.name} sends no sound in its stream over SRT: its source in OBS is silent. Its sound is heard only in the programme mix (a phone camera chosen, the others “mixed as one sound”), which reads it from the camera itself; or with its picture taken over NDI.`));
       }
     }
+    // Another phone for the sound when its own stops in a show (soundbackup.py).
+    if (state.backup && state.camera) {
+      const line = node('p', ''); line.className = 'recipe-load-row';
+      const on = document.createElement('input'); on.type = 'checkbox'; on.checked = state.backup.on; on.disabled = busy; on.id = 'sound-backup-on';
+      on.onchange = () => send({ backup: on.checked });
+      const label = document.createElement('label'); label.htmlFor = on.id; label.textContent = ' Move the sound to another phone if this one stops during a show';
+      line.append(on, label, node('small', ' While OBS records or streams: a few seconds’ gap in place of silence for as long as the phone is away. It does not move back by itself until the show is over; '
+        + 'the top of every page says so, with a button to go back. A measured lip sync decides which phone takes over first.'));
+      parts.push(line);
+    }
     // Levelling (level.py): each source heard in the programme turned up, or down, by its fader in OBS.
     if (state.level) {
       const line = node('p', ''); line.className = 'recipe-load-row';

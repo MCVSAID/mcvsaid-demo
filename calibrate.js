@@ -16,7 +16,7 @@
     return data;
   }
   const say = text => { $('#said').textContent = text || ''; };
-  const ROLE = { tech: 'setup tech', operator: 'operator', admin: 'administrator' };
+  const ROLE = { tester: 'tester', tech: 'setup tech', operator: 'operator', admin: 'administrator' };
 
   function enter(found) {
     session = found;

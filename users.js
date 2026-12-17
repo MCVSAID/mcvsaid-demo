@@ -111,7 +111,35 @@ document.querySelector('#add').onsubmit = async event => {
 
 function label(user) { return user.name || (user.role === 'admin' ? 'The administrator (no name yet)' : user.role === 'operator' ? 'Operators’ shared password (no name yet)' : 'No name yet'); }
 
+// How long testers may change things (Manager.testing_refusal): until when, and the administrator's say.
+function drawTesting() {
+  const until = state.testing?.until, card = document.querySelector('#testing');
+  card.hidden = !state.users.some(u => u.role === 'tester');
+  document.querySelector('#testing-state').textContent = until ? `Testing is allowed until ${new Date(until * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}, while OBS is ${state.testing.run ? 'not streaming. A test run: OBS recording does not hold a tester back' : 'neither recording nor streaming'}.` : 'Testing is not allowed now: a tester can look, and change nothing.';
+  document.querySelector('#testing-end').hidden = !until;
+  document.querySelector('#testing-run').checked = !!state.testing?.run;
+  const key = state.testing?.key, pick = document.querySelector('#testing-key-user'), chosen = pick.value;
+  pick.replaceChildren(...state.users.filter(u => u.role === 'tester').map(u => { const option = el('option', label(u)); option.value = u.id; option.selected = u.id === chosen; return option; }));
+  document.querySelector('#testing-key').hidden = !until; document.querySelector('#testing-key-cancel').hidden = !key;
+  document.querySelector('#testing-key-make').textContent = key ? 'Make a new key' : 'Make a testing key';
+  document.querySelector('#testing-key-state').textContent = !until ? '' : key ? `There is a testing key for ${key.user}, made ${new Date(key.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It is in a file on this computer, is shown nowhere, and stops working when testing ends.`
+    : 'A testing key lets a program on this computer, such as an AI assistant, work as that tester with no password handed over. It is kept in a file only this computer’s user can read.';
+}
+document.querySelector('#testing-allow').onsubmit = event => {
+  event.preventDefault();
+  act(() => api('/api/testing', { hours: Number(document.querySelector('#testing-hours').value), run: document.querySelector('#testing-run').checked }), 'testers');
+};
+document.querySelector('#testing-end').onclick = () => act(async () => { await api('/api/testing', { hours: 0 }); return api('/api/users'); }, 'testers');
+document.addEventListener('testing-ended', () => { if (state) act(() => api('/api/users')); });       // from the top of the page (nav.js)
+// A testing key (Manager.make_testing_key): written to a file on this computer, and not shown here or anywhere.
+document.querySelector('#testing-key').onsubmit = event => {
+  event.preventDefault();
+  act(() => api('/api/testing/key', { user: document.querySelector('#testing-key-user').value }), 'testers');
+};
+document.querySelector('#testing-key-cancel').onclick = () => act(() => api('/api/testing/key', { cancel: true }), 'testers');
+
 function draw() {
+  drawTesting();
   const table = document.querySelector('#accounts');
   const head = el('tr'); for (const title of ['Name', 'Role', 'Logged in', 'Added', 'From the network', '']) head.append(el('th', title));
   table.replaceChildren(head);
@@ -126,7 +154,7 @@ function draw() {
     if (pick.disabled) pick.title = 'The only administrator: make another administrator first';
     pick.onchange = async () => {
       const word = state.roles[pick.value];
-      const less = ['admin', 'operator', 'tech', 'stage'].indexOf(pick.value) > ['admin', 'operator', 'tech', 'stage'].indexOf(user.role);
+      const less = Object.keys(state.roles).indexOf(pick.value) > Object.keys(state.roles).indexOf(user.role)      // the manager lists them from most rights to least;
       if (!await concert.sure(`Give ${who} the ${word} role?${less ? '\nThis takes away rights at once: wherever they are logged in, they are logged down, or out where the new role does not open that page.' : ''}`, { danger: less })) { pick.value = user.role; return; }
       await act(() => api(`/api/users/${user.id}`, { role: pick.value }), who);
       if (user.you && pick.value !== 'admin') location.reload();

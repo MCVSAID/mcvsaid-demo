@@ -323,7 +323,10 @@
 
   // The stage beacon (stagebeacon.py): the beacon phones, measuring from one now, what it found of each camera, and
   // (the administrator's) whether it puts a camera right and measures by itself.
-  let beaconDrawn = '', beaconNote = '', beaconPick = '', beaconAgainst = '';
+  let beaconDrawn = '', beaconNote = '', beaconPick = '', beaconAgainst = '', beaconTick = true;
+  // The beacon's stopwatch (beaconclock.py), as long as it has run: h:mm:ss.
+  const runFor = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const clocked = answer => { const c = answer.clock_said; if (c) beaconNote = c.screen || `${c.name}’s stopwatch ${c.on ? 'is running' : 'is stopped'}.`; };
   const switched = answer => { beaconNote = `${answer.switched.name} ${answer.switched.on ? 'is a stage beacon now' : 'is a camera again'}: ${answer.switched.screen}.`; };
   const FOUND = { marked: 'its mark taken (lip sync as it is now)', checked: 'unchanged', moved: 'moved', corrected: 'moved, and its lip sync put right', beacon: 'moved with every other camera: the beacon, not the camera' };
   function beacon(state) {
@@ -359,6 +362,26 @@
         const how = (state.own_measured || {})[b.id];
         bits.push(b.own_known ? `its own part ${b.own_ms} ms${how ? ` (measured ${new Date(how.at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${how.how})` : ''}` : 'its own part not measured yet');
         item.append(node('b', b.name), node('span', `: ${bits.join(' · ')}`));
+        // Its stopwatch (StageBeacon.clock, beacon.clock): started and stopped from here, with its tick or without, and
+        // what it has kept of the beacon itself meanwhile (its own stalls, its screen hidden) in its log file.
+        if (b.online && b.clockable) {
+          const c = b.clock, row = node('div', undefined, 'beacon-clock');
+          if (c) {
+            const tick = c.tick ? (c.tick.stopped ? `its tick stopped: ${c.tick.stopped}` : `ticking every ${c.tick.every_s} s (${c.tick.played} so far)`) : 'no tick';
+            row.append(node('span', `Stopwatch running ${runFor(c.running_ms ?? c.running_s * 1000)}, since ${new Date(c.started_at_ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${c.stalls} stall${c.stalls === 1 ? '' : 's'} of its own screen${c.hidden ? ` · hidden ${c.hidden}×` : ''} · ${tick}${c.missed ? ` · ${c.missed} events not seen` : ''}${c.log ? ` · log: ${c.log}` : ''} `));
+            if (c.tick && !c.tick.stopped) { const quiet = button('Stop the tick'); quiet.onclick = act(quiet, '/api/beacon/clock', { camera_id: b.id, on: true, tick: false }, clocked); row.append(quiet, ' '); }
+            else { const loud = button('Tick every 10 s', 'A soft chirp from its speaker on every whole ten seconds, for sound against picture all through the test'); loud.onclick = act(loud, '/api/beacon/clock', { camera_id: b.id, on: true, tick: true }, clocked); row.append(loud, ' '); }
+            const stop = button('Stop the stopwatch'); stop.onclick = act(stop, '/api/beacon/clock', { camera_id: b.id, on: false }, clocked); row.append(stop);
+          } else {
+            const start = button('Start the stopwatch', 'A running time on its screen, figures and a band the recordings can be read by (tools/beacon_clock_read.py), for a long test of the cameras facing it. While it runs nothing is set or timed by the beacon; a reading that changes nothing is made every few minutes');
+            start.disabled = b.running;
+            const box = document.createElement('input'); box.type = 'checkbox'; box.checked = beaconTick; box.onchange = () => { beaconTick = box.checked; };
+            const label = node('label'); label.append(box, node('span', ' with a soft tick every 10 s'));
+            start.onclick = act(start, '/api/beacon/clock', { camera_id: b.id, on: true, get tick() { return beaconTick; } }, clocked);
+            row.append(start, ' ', label);
+          }
+          item.append(row);
+        }
         if (admin) {
           const row = node('span', undefined, 'beacon-actions');
           const test = button(`Test (${state.test_seconds || 8} s)`, 'Its light code and hiss for a few seconds, measuring nothing: look and listen on stage');
@@ -385,7 +408,13 @@
       const words = tested.state === 'running' ? 'testing: look at its screen and listen near it' : tested.state === 'done' ? `it ran as it should${said}` : tested.state === 'stopped' ? 'stopped' : `it did not run as it should: ${tested.why}`;
       body.append(node('p', `${tested.beacon} tested at ${when}, ${tested.by}: ${words}.`, tested.state === 'failed' ? 'bad' : ''));
     }
-    const go = node('button', !state.running ? 'Measure every camera now' : state.tested?.state === 'running' ? 'Testing…' : 'Measuring…'); go.type = 'button'; go.disabled = state.running || !state.beacons.some(b => b.online && b.open);
+    const go = node('button', !state.running ? 'Measure every camera now' : state.tested?.state === 'running' ? 'Testing…' : 'Measuring…'); go.type = 'button'; go.disabled = state.running || !state.beacons.some(b => b.online && b.open) || !!state.clock_running;
+    // A reading (StageBeacon.read_only): every camera read and each phone's clock found, nothing kept or changed; the one
+    // run made while the stopwatch runs.
+    const reading = button('Measure without changing anything', 'Every camera read and each phone’s clock found, said beside what is kept; no lip sync, mark, clock or timing is changed');
+    reading.disabled = state.running || !state.beacons.some(b => b.online && b.open && (!state.clock_running || b.clockable));
+    reading.onclick = act(reading, '/api/beacon/measure', { purpose: 'reading' });
+    if (state.clock_running) body.append(node('p', `${state.clock_running} is showing its stopwatch: nothing is set or timed by the beacon while it runs, but a reading that changes nothing can be made.`, 'hint'));
     go.onclick = async () => { try { beacon(await api('/api/beacon/measure', {})); } catch (error) { concert.fail(error); } };
     // Lip sync from nothing (beacon.from_reading): every phone's set from its reading, then marked.
     // With the programme mix on air and able to be timed (StageBeacon.mix_facts), that run times the mix too, which is
@@ -398,7 +427,7 @@
       if (!await concert.sure('Measure every camera from the beacon and set each phone’s lip sync from what it finds? Each is set from its reading less its distance from the beacon (the room map, Stage layout) and the beacon’s own part, with OBS’s part as last measured.' + mixToo, { ok: 'Set lip sync' })) return;
       try { beacon(await api('/api/beacon/measure', { purpose: 'set' })); } catch (error) { concert.fail(error); }
     };
-    body.append(go, ' ', set);
+    body.append(go, ' ', set, ' ', reading);
     // The programme mix's own timing alone (a 'mix' run): what it is on now and what that rests on (Manager.mix_kept), and
     // the run that sets it, which no camera's lip sync, mark or timing is touched by. Disabled with the reason said.
     if (mix) {
@@ -434,7 +463,8 @@
     const last = state.last;
     if (last) {
       const when = new Date(last.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      const [doing, did, not] = last.light_only ? ['Timing the network cameras', 'Timed the network cameras', 'not timed'] : last.purpose === 'mix' ? ['Timing the programme mix', 'Timed the programme mix', 'not timed'] : ['Measuring', 'Measured', 'not measured'];
+      const [doing, did, not] = last.light_only ? ['Timing the network cameras', 'Timed the network cameras', 'not timed'] : last.purpose === 'mix' ? ['Timing the programme mix', 'Timed the programme mix', 'not timed']
+        : last.purpose === 'reading' ? ['Reading every camera, changing nothing', 'Read every camera, changing nothing', 'not read'] : ['Measuring', 'Measured', 'not measured'];
       // A run that times the mix, its own or a lip sync run's by the way, has a camera on air and OBS recording meanwhile (last.on_air).
       const onAir = last.on_air || (last.purpose === 'mix' ? 'the camera that leads the mix' : null);
       const showing = onAir ? `: OBS is recording the programme, ${onAir} on air, while the beacon shows its code (about 40 seconds)` : ': the beacon is showing its code (about 20 seconds)';
@@ -451,12 +481,18 @@
       if (last.left_muted?.length) body.append(node('p', `${last.left_muted.join(', ')} could not be unmuted in OBS again after this run (OBS did not answer). The manager unmutes ${last.left_muted.length > 1 ? 'them' : 'it'} once OBS answers again: look at OBS’s mixer before the show.`, 'bad'));
       const list = node('ul');
       for (const [name, c] of Object.entries(last.cameras || {})) {
-        const words = c.soundless ? 'sends no sound in its stream, so it has no lip sync to measure (its picture is timed against the phones by the beacon’s light)' : c.why ? `not measured: ${c.why}` : `${c.own_ms} ms (sound after picture in its own stream, the distance included; seen ${c.likeness}, heard ${c.clear_db} dB clear)${c.state ? `: ${FOUND[c.state] || c.state}` : last.purpose === 'own' ? ', the beacon’s own part included' : ''}${c.delta_ms != null && c.state !== 'checked' ? ` by ${c.delta_ms} ms` : c.state === 'checked' ? ` (${c.delta_ms >= 0 ? '+' : ''}${c.delta_ms} ms)` : ''}${c.set_ms != null ? `, to ${c.set_ms} ms` : ''}${c.state === 'moved' && c.waits ? (c.again ? ', as the reading before found' : ': one reading alone moves nothing, and its lip sync is put right if the next finds the same') : c.state === 'moved' && c.again ? ', as the reading before found' : ''}${c.state === 'moved' && c.cannot ? ' (the beacon cannot put this one right by itself: measure it again)' : ''}`;
+        const words = last.purpose === 'reading' && !c.why && !c.soundless ? `${c.own_ms} ms (sound after picture in its own stream; seen ${c.likeness}, heard ${c.clear_db} dB clear)${c.delta_ms != null ? `, ${c.delta_ms >= 0 ? '+' : ''}${c.delta_ms} ms from its mark (${c.mark_ms} ms)` : ', no mark to set it beside'}` : c.soundless ? 'sends no sound in its stream, so it has no lip sync to measure (its picture is timed against the phones by the beacon’s light)' : c.why ? `not measured: ${c.why}` : `${c.own_ms} ms (sound after picture in its own stream, the distance included; seen ${c.likeness}, heard ${c.clear_db} dB clear)${c.state ? `: ${FOUND[c.state] || c.state}` : last.purpose === 'own' ? ', the beacon’s own part included' : ''}${c.delta_ms != null && c.state !== 'checked' ? ` by ${c.delta_ms} ms` : c.state === 'checked' ? ` (${c.delta_ms >= 0 ? '+' : ''}${c.delta_ms} ms)` : ''}${c.set_ms != null ? `, to ${c.set_ms} ms` : ''}${c.state === 'moved' && c.waits ? (c.again ? ', as the reading before found' : ': one reading alone moves nothing, and its lip sync is put right if the next finds the same') : c.state === 'moved' && c.again ? ', as the reading before found' : ''}${c.state === 'moved' && c.cannot ? ' (the beacon cannot put this one right by itself: measure it again)' : ''}`;
         const made = c.from_beacon, item = node('li', `${name}: ${words}`, (c.why && !c.soundless) || c.state === 'moved' || c.state === 'beacon' ? 'bad' : '');
         if (made) item.append(node('div', made.why ? `Lip sync not set from it: ${made.why}.` : `Lip sync set from it to ${made.set_ms} ms (to within about ${made.unsure_ms} ms), resting on ${made.rests_on.join('; ')}.${made.sure ? '' : ' Measure it through OBS when you can (Pre-show calibration check).'}`, 'hint'));
         list.append(item);
       }
       if (list.children.length) body.append(list);
+      // Each phone's clock as the reading found it, beside the one kept for the programme engine (camera_clock_ms).
+      if (last.clocks_read && Object.keys(last.clocks_read).length) {
+        const kept = node('ul');
+        for (const [name, c] of Object.entries(last.clocks_read)) kept.append(node('li', `${name}: its clock ${c.found_ms} ms${c.kept_ms != null ? ` against ${c.kept_ms} ms kept (moved ${c.moved_ms >= 0 ? '+' : ''}${c.moved_ms} ms)` : ', none kept'}`, Math.abs(c.moved_ms || 0) > 33 ? 'bad' : ''));
+        body.append(node('p', 'The phones’ clocks as this reading found them (nothing changed):'), kept);
+      }
       // The programme mix's own timing, as this run read it in OBS's recording of the programme (StageBeacon.mixed): set,
       // checked (as good as right: left), left (not set over a better measurement), or not read, with why.
       const mixed = last.mix;
@@ -517,6 +553,15 @@
       const before = every.value;
       every.onchange = async () => { try { beacon(await api('/api/beacon/settings', { network_minutes: Number(every.value) })); } catch (error) { every.value = before; concert.fail(error); } };
       often.append(node('span', 'Time the network cameras by itself, during a show too (its light only, next to no hiss): '), every); const line = node('p'); line.append(often); body.append(line);
+    }
+    // How often a reading is made by itself while the stopwatch runs (stagebeacon.READING_MINUTES).
+    if (state.reading_choices) {
+      const often = node('label'), every = document.createElement('select'); every.disabled = !admin;
+      for (const minutes of state.reading_choices) { const o = document.createElement('option'); o.value = String(minutes); o.textContent = minutes ? `every ${minutes} minutes` : 'never'; every.append(o); }
+      every.value = String(state.reading_minutes);
+      const before = every.value;
+      every.onchange = async () => { try { beacon(await api('/api/beacon/settings', { reading_minutes: Number(every.value) })); } catch (error) { every.value = before; concert.fail(error); } };
+      often.append(node('span', 'While its stopwatch runs, read every camera changing nothing (its hiss is heard): '), every); const line = node('p'); line.append(often); body.append(line);
     }
     if (admin && state.candidates?.length) {
       const make = node('label'), choose = document.createElement('select');

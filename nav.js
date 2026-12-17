@@ -148,7 +148,7 @@ window.concert = {
         drawn = now;
         list.replaceChildren(...check.problems.map(problem => {
           const block = make('div', '', 'start-problem');
-          block.append(make('strong', problem.about === 'sound' ? 'Sound' : 'Picture'), make('p', problem.said));
+          block.append(make('strong', problem.about === 'testing' ? 'Testing mode' : problem.about === 'sound' ? 'Sound' : 'Picture'), make('p', problem.said));
           const fixes = make('p', '', 'start-fixes');
           for (const fix of problem.fixes) {
             if (fix.href) { const link = make('a', `${fix.label} →`, 'button'); link.href = this.at(fix.href); fixes.append(link); continue; }
@@ -158,6 +158,7 @@ window.concert = {
         }));
         const clear = !check.problems.length;
         if (clear) list.append(make('p', check.unknown ? `It can no longer be checked (${check.unknown}).` : 'Nothing is in the way now.', check.unknown ? 'recording-warning' : 'activity done'));
+        if (!clear && check.problems.every(problem => problem.about === 'testing')) lead.textContent = 'Nothing was started yet:';
         lead.hidden = clear; heading.textContent = clear && !check.unknown ? (what === 'record' ? 'Ready to record' : 'Ready to stream') : what === 'record' ? 'Not recording yet' : 'Not streaming yet';
         go.hidden = !clear; anyway.hidden = clear;
         // Where the keyboard was is kept: on the way through once there is one, else on the first remedy left.
@@ -583,6 +584,52 @@ window.concert = {
       };
       swapLine.append(said, keep);
     }
+    // Testing mode (Manager.testing_word): a tester's login can change things now. Said across the top of every page in
+    // full, for whoever is about to run a show, with the way to end it: an administrator's or an operator's.
+    const testing = data.testing, testingLine = testing && document.createElement('strong');
+    if (testingLine) {
+      testingLine.className = 'testing-mode'; testingLine.setAttribute('role', 'status');
+      const said = document.createElement('span'), until = new Date(testing.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      said.textContent = `⚠ TESTING MODE until ${until}. ${testing.run ? 'Test run: a tester can disarm, update and cut cameras, even while OBS records.' : 'A tester can change cameras and settings while OBS is off air.'} Running a show? End it first. `;
+      testingLine.append(said);
+      if (this.role !== 'tester') {
+        const end = document.createElement('button'); end.type = 'button'; end.textContent = 'End testing mode';
+        end.onclick = async () => {
+          if (!await this.sure('End testing mode now?\nNo tester can change anything from then on. What was changed while testing stays: the settings from before are in the restore point Before testing (System › Locations & backups).', { ok: 'End testing mode', danger: true })) return;
+          try {
+            const { response, data: answer } = await this.fetchJson('/api/testing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.session?.csrf || '' }, body: JSON.stringify({ hours: 0 }) });
+            if (!response.ok) throw Error(answer?.detail || `HTTP ${response.status}`);
+            if (this.latest) { this.latest.testing = null; this.show(); }
+            document.dispatchEvent(new Event('testing-ended'));
+          } catch (error) { this.fail(error, 'Testing mode is still on: '); }
+        };
+        testingLine.append(end);
+      }
+    }
+    // The programme is a still: the engine holds the last picture of a camera that has stopped (Manager.programme_still), and
+    // it looks live. In red while OBS records or streams it, quietly otherwise.
+    const stopped = data.still, stillLine = stopped && document.createElement('strong');
+    if (stillLine) {
+      const at = new Date(stopped.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), who = stopped.cameras.map(named).join(' and ');
+      stillLine.className = `programme-still${stopped.out ? ' out' : ''}`; stillLine.setAttribute('role', stopped.out ? 'alert' : 'status');
+      stillLine.textContent = `${stopped.out ? '✖ ' : ''}Not live: OBS is showing the last picture from ${who}, taken at ${at}. ${stopped.out ? 'Put another camera on air, or start its stream.' : 'It moves again once a camera streams and is on air.'}`;
+    }
+    // The programme's sound on another phone than the one chosen, which stopped in the show (soundbackup.py).
+    const backup = data.sound_backup, backupLine = backup && document.createElement('strong');
+    if (backupLine) {
+      backupLine.className = 'sound-backup'; backupLine.setAttribute('role', 'status');
+      const said = document.createElement('span'), at = new Date(backup.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      said.textContent = `The sound moved to ${named(backup.to)} at ${at}: ${named(backup.from)} stopped. ${backup.ready ? `${named(backup.from)} is back; going back to it costs a gap of about 3 s.` : `It stays there until ${named(backup.from)} streams again.`} `;
+      const back = document.createElement('button'); back.type = 'button'; back.textContent = `Go back to ${named(backup.from)}`; back.disabled = !backup.ready;
+      back.onclick = async () => {
+        back.disabled = true;
+        try {
+          const { response, data: answer } = await this.fetchJson('/api/programme-sound', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.session?.csrf || '' }, body: JSON.stringify({ backup: 'back' }) });
+          if (!response.ok) throw Error(answer?.detail || `HTTP ${response.status}`);
+        } catch (error) { this.fail(error, 'The sound was not moved: '); }
+      };
+      backupLine.append(said, back);
+    }
     const standIn = !swap && swapped ? item(`${named(swapped.instead)} stands in for ${named(swapped.camera_id)}`, 'warn', `${named(swapped.camera_id)} was out of step with the other cameras and is being lined up off air. It goes back on air once it is in step, unless you choose another shot first.`) : null;
     // Whether the AI is choosing the shots, on every page: a link to the shot switch on the Show page.
     const ai = this.aiState(director);
@@ -593,7 +640,7 @@ window.concert = {
     }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[frozenLine, swapLine, kind, ...pills, standIn].filter(Boolean));
+    live.replaceChildren(...[frozenLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
     // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).
