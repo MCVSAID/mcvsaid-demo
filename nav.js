@@ -98,6 +98,26 @@ window.concert = {
     await this.ask({ title, text: rest.join('\n').trim(), fields: [], cancel: null });
   },
 
+  /** What the Start stream buttons say and do: while the programme comes from the programme engine, its own stream
+   * (phase 3 step 2: the engine's encode sent over RTMP by a process of its own, streampush.py); else OBS's. {live,
+   * seconds, reconnecting, start, stop, ask, askStop, line: a sentence for beside the button}. */
+  streamWords(director) {
+    const es = director.engine_stream;
+    if (es && es.from_engine) {
+      const where = es.server ? es.server.replace(/^rtmps?:\/\//, '') : (es.server_set ? 'the address set under System' : 'the service set up in OBS');
+      const state = { connecting: 'connecting', connected: 'connected', retrying: `reconnecting${es.retry_in != null ? ` (next try in ${Math.ceil(es.retry_in)} s)` : ''}`, waiting: 'waiting for the engine’s picture' }[es.state] || 'starting';
+      const rate = es.kbps != null ? ` · ${(es.kbps / 1000).toFixed(1)} Mb/s` : '', lowered = es.bitrate_kbps && es.asked_kbps && es.bitrate_kbps < es.asked_kbps ? ` (lowered to ${(es.bitrate_kbps / 1000).toFixed(1)} of ${(es.asked_kbps / 1000).toFixed(0)} Mb/s: the way out is slow)` : '';
+      return { live: es.wanted, seconds: es.connected_seconds || 0, reconnecting: es.wanted && es.state !== 'connected', start: 'Start engine stream', stop: 'Stop engine stream',
+        ask: `Start streaming from the programme engine to ${where}? The programme goes out to its audience.`, askStop: 'Stop the engine’s stream? Viewers lose the programme.',
+        line: es.wanted ? ` Streaming from the engine to ${where}${es.via ? ` through ${es.via}${es.on_backup ? `, the backup${es.backup_why ? ` (${es.backup_why.replace(/^the stream’s adapter /, '')})` : ''}` : es.interface ? '' : ' (the system’s route)'}` : es.interface ? ` through ${es.interface}` : ''}: ${state}${rate}${lowered}${es.reconnects ? ` · ${es.reconnects} reconnect${es.reconnects === 1 ? '' : 's'}` : ''}${es.problem && es.state !== 'connected' ? ` · ${es.problem}` : ''}`
+          : es.encoded ? ' The engine is not streaming out' : ' The engine makes no stream encode: tick Stream encode under System › This computer' };
+    }
+    const live = director.streaming;
+    return { live, seconds: live ? live.seconds : 0, reconnecting: !!(live && live.reconnecting), start: 'Start OBS stream', stop: 'Stop OBS stream',
+      ask: 'Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', askStop: 'Stop OBS streaming? Viewers lose the programme.',
+      line: live ? ` Streaming from OBS · ${live.dropped_frames} dropped frame${live.dropped_frames === 1 ? '' : 's'}` : ' OBS is not streaming out' };
+  },
+
   /** Record programme to file or Start OBS stream, pressed (startcheck.py): the manager is asked first whether what the
    * programme is set to be made of is there (the camera its sound comes from, the camera on air, the mixing desk). When
    * it is, `agreed` (if given) is asked and `start(false)` called. When it is not, nothing is started: startDialog says
@@ -589,7 +609,7 @@ window.concert = {
     const testing = data.testing, testingLine = testing && document.createElement('strong');
     if (testingLine) {
       testingLine.className = 'testing-mode'; testingLine.setAttribute('role', 'status');
-      const said = document.createElement('span'), until = new Date(testing.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const said = document.createElement('span'), until = testing.open ? 'it is ended' : new Date(testing.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       said.textContent = `⚠ TESTING MODE until ${until}. ${testing.run ? 'Test run: a tester can disarm, update and cut cameras, even while OBS records.' : 'A tester can change cameras and settings while OBS is off air.'} Running a show? End it first. `;
       testingLine.append(said);
       if (this.role !== 'tester') {
@@ -613,6 +633,16 @@ window.concert = {
       const at = new Date(stopped.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), who = stopped.cameras.map(named).join(' and ');
       stillLine.className = `programme-still${stopped.out ? ' out' : ''}`; stillLine.setAttribute('role', stopped.out ? 'alert' : 'status');
       stillLine.textContent = `${stopped.out ? '✖ ' : ''}Not live: OBS is showing the last picture from ${who}, taken at ${at}. ${stopped.out ? 'Put another camera on air, or start its stream.' : 'It moves again once a camera streams and is on air.'}`;
+    }
+    // The programme engine lost and being started again, or failing again and again (Manager.engine_down_word): in red
+    // while the programme is recorded or streamed, quietly otherwise.
+    const lost = data.engine_down, lostLine = lost && document.createElement('strong');
+    if (lostLine) {
+      const loud = lost.out || !!lost.alarm;
+      lostLine.className = `programme-still${loud ? ' out' : ''}`; lostLine.setAttribute('role', loud ? 'alert' : 'status');
+      lostLine.textContent = lost.alarm
+        ? `✖ The programme engine keeps failing: ${lost.alarm.failures} times in ${Math.round(lost.alarm.within_seconds / 60)} minutes (${lost.why || lost.alarm.why}). It is started again each time, after a longer wait each time.`
+        : `${loud ? '✖ ' : ''}The programme engine was lost ${Math.round(lost.seconds || 0)} s ago (${lost.why}) and is being started again${lost.out ? ': the recording goes on in a new part of its file once it is back' : ''}.`;
     }
     // The programme's sound on another phone than the one chosen, which stopped in the show (soundbackup.py).
     const backup = data.sound_backup, backupLine = backup && document.createElement('strong');
@@ -640,7 +670,7 @@ window.concert = {
     }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[frozenLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
+    live.replaceChildren(...[frozenLine, lostLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
     // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).

@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=decce0055368"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Operate</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/operate.css">
-<body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Operate</h1><p>The cameras you choose, live (no look-ahead), steered with an Xbox controller or the buttons. Each gimbal camera’s Positions are set up here too. A network PTZ camera is shown as OBS has it, and aimed and zoomed the same way once its card has its control address.</p></header>
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=d3cff62ef7ab"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Operate</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/operate.css">
+<body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Operate</h1><p>The cameras you choose, live (no look-ahead), steered with an Xbox controller or the buttons. Above them, the Monitor: every camera once a second, the programme engine’s picture and how it is doing. Each gimbal camera’s Positions are set up here too. A network PTZ camera is shown as OBS has it, and aimed and zoomed the same way once its card has its control address.</p></header>
 <form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
 <main id="operate" hidden>
 <div id="operate-bar">
@@ -15,10 +15,17 @@
   <label title="Arrows to aim and buttons to zoom under each picture, for steering without a controller"><input type="checkbox" id="onscreen"> On-screen controls</label>
   <label title="How fast the stick and the arrows turn the gimbal, 1 to 10 (kept on this device). Controller: d-pad up / down">Aim <input id="aim-level" type="range" min="1" max="10" step="1" aria-label="Aim sensitivity"> <span id="aim-said"></span></label>
   <label title="How fast the triggers and the zoom buttons zoom, 1 to 10 (kept on this device)">Zoom <input id="zoom-level" type="range" min="1" max="10" step="1" aria-label="Zoom sensitivity"> <span id="zoom-said"></span></label>
+  <label title="Every camera as a small picture once a second, the programme engine’s own picture of the programme, and how the engine is doing (kept on this device)"><input type="checkbox" id="monitor-on" checked> Monitor</label>
   <label class="show-only">Picture <select id="rate" aria-label="Live pictures a second"><option value="12">12 a second (lighter)</option><option value="24">24 a second (smoother)</option></select></label>
   <span class="spacer"></span>
   <span id="programme" aria-live="polite"></span>
 </div>
+<section id="monitor" aria-label="Monitor: the programme and every camera">
+<div id="monitor-top"><figure id="programme-preview" class="glimpse programme"><div class="picture"><img alt="The programme, as the engine makes it" hidden><div class="said">Waiting for the engine’s picture…</div></div><figcaption><span class="name">Programme</span> <small>(the engine’s, twice a second)</small></figcaption>
+<div id="programme-listen"><button type="button" id="listen-button" aria-pressed="false" title="Plays the programme’s sound as the engine makes it, in this browser">Listen</button> <meter id="listen-level" min="-60" max="0" low="-20" high="-6" optimum="-30" value="-60" aria-label="The programme’s sound level">−60 dB</meter> <span id="listen-db" aria-hidden="true"></span> <small id="listen-said" aria-live="polite"></small></div></figure>
+<div id="engine-panel" aria-live="polite"></div></div>
+<div id="multiview" aria-label="Every camera, a picture a second"></div>
+</section>
 <details id="chooser"><summary>Cameras shown</summary><div id="choices"></div></details>
 <div id="feeds" aria-label="Live pictures of the chosen cameras"></div>
 <section id="controllers"><h2>Controllers</h2><div id="pads"></div>
@@ -37,4 +44,4 @@
 <tr><th>Menu (≡) held + left stick press</th><td>Save where it points now and its zoom as a new position (Position N; rename it under the picture)</td></tr>
 </table></details></section>
 </main>
-<pre id="result" aria-live="polite"></pre><script src="/nav.js"></script><script src="/follow.js"></script><script src="/lens.js"></script><script src="/shows.js"></script><script src="/fleet.js"></script><script src="/operate.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>
+<pre id="result" aria-live="polite"></pre><script src="/nav.js"></script><script src="/follow.js"></script><script src="/lens.js"></script><script src="/shows.js"></script><script src="/fleet.js"></script><script src="/operate.js"></script><script src="/monitor.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>

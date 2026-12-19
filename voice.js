@@ -30,11 +30,15 @@ window.speechWords = (v, save, disabled) => {
   return fold;
 };
 
+// What the programme's sound is, said under Listen to: the engine's own with the programme from the engine (enginelisten.py).
+window.programmeSoundNote = (v, who) => `${who} hears them as they speak; the programme’s sound is ${v.programme_from_engine ? 'the programme engine’s own' : 'what OBS sends to BlackHole'}, behind by as much as the programme is.`;
+
 window.listenTo = (v, pick, disabled) => {
   const select = document.createElement('select'); select.className = 'listen-to'; select.setAttribute('aria-label', 'What to listen to'); select.disabled = !!disabled;
   const programme = v.programme_input || '';
   const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.selected = value === (v.device || ''); select.append(o); };
-  option('', `The programme’s sound${programme ? ` (${programme}, what OBS monitors)` : ''}: as far behind as the programme`);
+  option('', v.programme_from_engine ? 'The programme’s sound, from the programme engine: as far behind as the programme'
+    : `The programme’s sound${programme ? ` (${programme}, what OBS monitors)` : ''}: as far behind as the programme`);
   const inputs = (v.inputs || []).filter(name => name !== programme);
   for (const name of inputs) option(name, name);
   // A camera's own microphone, live from the camera relay: heard as the host speaks near it, not behind with the programme.
@@ -95,7 +99,7 @@ window.listenTo = (v, pick, disabled) => {
     if (!v.listening) status.append(node('span', 'Not listening: nothing to act on in this kind of event while shot calls are off.'));
     else if (v.problem || !v.runtime || !v.installed) { status.textContent = `Not listening yet: ${v.problem || (!v.runtime ? 'speech recognition is not installed' : 'the speech model is not downloaded')}. Set it up in AI assistance on the Director page.`; status.className = 'recording-warning'; }
     else status.textContent = `Listening to ${v.source}.`;
-    box.append(where, node('small', 'The microphone the host speaks into hears them as they speak; the programme’s sound is what OBS sends to BlackHole, behind by as much as the programme is.'), status,
+    box.append(where, node('small', window.programmeSoundNote(v, 'The microphone the host speaks into')), status,
                window.speechWords(v, changes => send(changes, changes.words !== undefined ? 'The words are kept: the recogniser is told them from its next phrase.' : ''), busy));
     // Heard from the programme, a voice call is acted on as late as the programme runs behind: say so, loudly.
     if (!v.device && v.programme_behind_ms > 1000) {

@@ -542,7 +542,7 @@
       for (const [name, size] of v.models) { const o = node('option', `Whisper ${name} (${size})${name === 'small.en' ? ', the default' : ', for a smaller computer'}`); o.value = name; o.selected = name === v.model; model.append(o); }
       model.onchange = () => voice({ model: model.value });
       where.append(node('span', 'Listen to '), device, model);
-      box.append(where, node('small', 'The cook’s own microphone hears them as they speak; the programme’s sound is what OBS sends to BlackHole, behind by as much as the programme is.'));
+      box.append(where, node('small', window.programmeSoundNote ? window.programmeSoundNote(v, 'The cook’s own microphone') : 'The cook’s own microphone hears them as they speak; the programme’s sound is behind by as much as the programme is.'));
       const status = node('p', '');
       if (v.problem || !v.runtime || !v.installed) { status.append(node('span', `Not listening yet: ${v.problem || (!v.runtime ? 'speech recognition is not installed' : 'the speech model is not downloaded')}. Set it up in `), toDirector(), node('span', '.')); status.className = 'recording-warning'; }
       else status.append(node('span', v.listening ? `Listening to ${v.source}.` : 'Ready.'));

@@ -219,7 +219,7 @@ function draw() {
     for (const b of pad.querySelectorAll('[data-zoom]')) b.disabled = network ? !steered : !camera.online;
     if (!tech()) buttons.append(...autoButtons(camera, state.auto));
     // Arming, streaming and recording, as on its card: only what fits the camera's state; stopping asks first.
-    if (camera.online && !tech() && !network) buttons.append(...capture(camera, t));      // a network camera is armed and started on itself
+    if (camera.online && !tech()) buttons.append(...(network ? networkCapture(camera, t) : capture(camera, t)));
     if (steered) {
       const stop = node('button', 'Stop camera'); stop.title = 'Stop it turning and zooming. Controller: press B'; stop.onclick = () => stopCamera(camera.id);
       // Its home: where Set home kept it (one of the camera's own presets, with its zoom), else the camera's own.
@@ -358,6 +358,18 @@ function goPosition(cameraId, index) {
 // clock first when it is off, as the card does.
 const WARN = { 'stream.stop': 'This can interrupt capture.', 'recording.stop': 'This can interrupt capture.',
   'camera.disarm': 'Disarm stops the capture service. Remote Arm only works on a phone set up as device owner; otherwise someone must tap Arm on the phone.' };
+// A network camera's: its stream started or stopped only (the manager does it: it is not armed, and does not record).
+function networkCapture(camera, t) {
+  const stopped = !!t.stream_stopped, label = stopped ? 'Start stream' : 'Stop stream', command = stopped ? 'stream.start' : 'stream.stop';
+  const b = node('button', label); if (!stopped) b.className = 'danger';
+  b.onclick = async () => {
+    if (WARN[command] && !await window.concert.sure(`${label} on ${camera.name}?\nNothing of it reaches this computer until it is started again, and the director does not choose it.`, { ok: label, danger: true })) return;
+    b.disabled = true;
+    await send(camera.id, command);
+    refresh();
+  };
+  return [b];
+}
 function capture(camera, t) {
   const streaming = !!(t.streaming || t.capture?.streamRequested), made = [];
   const button = (label, command, danger) => {
@@ -447,10 +459,11 @@ document.querySelector('#record').onclick = async () => {
   await act('/api/director', { record: false }); refresh();
 };
 document.querySelector('#stream').onclick = async () => {
-  const live = state?.director?.streaming;
+  // While the programme comes from the engine, its own stream (phase 3 step 2); else OBS's (concert.streamWords).
+  const said = window.concert.streamWords(state?.director || {}), live = said.live;
   if (!live) return window.concert.startChecked('stream', async anyway => { await act('/api/director', { stream: true, ...(anyway ? { anyway: true } : {}) }); refresh(); },
-    () => window.concert.sure('Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', { ok: 'Start OBS stream' }));
-  if (!await window.concert.sure('Stop OBS streaming? Viewers lose the programme.', { ok: 'Stop OBS stream', danger: true })) return;
+    () => window.concert.sure(said.ask, { ok: said.start }));
+  if (!await window.concert.sure(said.askStop, { ok: said.stop, danger: true })) return;
   await act('/api/director', { stream: false }); refresh();
 };
 // Tracking and the automatic crop zoom (autoswitch.py), as on the camera cards and the Show page: for every camera on
@@ -498,8 +511,9 @@ function drawProgramme(director) {
   const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
   record.textContent = director.recording ? `Stop recording ${clock(director.recording.seconds || 0)}` : 'Record programme';
   record.classList.toggle('danger', !!director.recording);
-  stream.textContent = director.streaming ? `Stop OBS stream ${clock(director.streaming.seconds || 0)}${director.streaming.reconnecting ? ' · reconnecting' : ''}` : 'Start OBS stream';
-  stream.classList.toggle('danger', !!director.streaming);
+  const said = window.concert.streamWords(director);
+  stream.textContent = said.live ? `${said.stop} ${clock(said.seconds || 0)}${said.reconnecting ? ' · reconnecting' : ''}` : said.start;
+  stream.classList.toggle('danger', !!said.live);
 }
 
 // Arm all cameras and Start all camera streams, on every camera in use here and not only those shown: the dashboard's

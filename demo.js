@@ -1088,6 +1088,12 @@
 
   // ---- answers -----------------------------------------------------------------------------------------
   const answer = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+  // The Operate page's Monitor (monitor.js): the engine's state as the demonstration manager made it up, with what is
+  // on air now; its pictures are the cameras' drawn stills (concertDemo.feed), the programme's the on-air camera's.
+  function monitorRead(recorded) {
+    const d = director() || {}, air = new Set([...(d.pair || []), ...(d.on_air ? [d.on_air] : [])]);
+    return { ...recorded, on_air: d.on_air || null, cameras: (recorded.cameras || []).map(c => ({ ...c, on_air: air.has(c.id) })) };
+  }
   function read(path, query) {
     const a = S.answers;
     if (path === '/api/stage') return ptzLive({ ...a['/api/stage'], director: director(), ...(cams().auto ? { auto: cams().auto } : {}), ...(a['/api/stage'].room ? { room: stageRoomNow(a['/api/stage'].room) } : {}) });
@@ -1108,6 +1114,7 @@
     if (path === '/api/programme-sound') return programmeSound();
     if (path === '/api/start-check') return startCheck(new URLSearchParams(query || '').get('what') === 'stream' ? 'stream' : 'record');
     if (path === '/api/desk') return deskRead();
+    if (path === '/api/monitor' && a[path]) return monitorRead(a[path]);
     if (path === '/api/cameras/sees') return seesRead();
     if (path === '/api/cameras') directorSound();
     if (path === '/api/calibrate') return calibrateRead();
@@ -1268,8 +1275,10 @@
     }
     // Each phone's clock as a reading finds it, beside the one kept (made up: within a frame or so of it).
     if (run.purpose === 'reading') run.clocks_read = Object.fromEntries(Object.entries(run.cameras).filter(([name, c]) => !c.why && !c.soundless && !(base.network_cameras || []).includes(name)).map(([name], i) => {
-      const kept = [2.4, 17.2, -21.7, -2.4, -81.8, 7.2][i % 6], moved = Math.round((Math.random() - 0.5) * 120) / 10;
-      return [name, { found_ms: Math.round((kept + moved) * 10) / 10, kept_ms: kept, moved_ms: moved }];
+      // Followed since by the phone's own reports (clockfollow.py), so the engine's figure is within a few ms of the reading.
+      const kept = [2.4, 17.2, -21.7, -2.4, -81.8, 7.2][i % 6], moved = Math.round(([3, -2, -64, 5, -71, 8][i % 6] + (Math.random() - 0.5) * 8) * 10) / 10;
+      const followed = Math.round(([3, -2, -64, 5, -71, 8][i % 6]) * 10) / 10, out = Math.round((moved - followed) * 10) / 10;
+      return [name, { found_ms: Math.round((kept + moved) * 10) / 10, kept_ms: kept, moved_ms: moved, followed_ms: followed, engine_ms: Math.round(kept + followed), out_ms: out }];
     }));
     if (run.purpose === 'set') S.beaconSet = Object.fromEntries(Object.entries(run.cameras).filter(([, c]) => c.from_beacon).map(([name, c]) => [name, c.from_beacon.set_ms]));
     if (run.purpose === 'set') { S.beaconSetAt = now(); S.beaconRests = Object.fromEntries(Object.entries(run.cameras).filter(([, c]) => c.from_beacon).map(([name, c]) => [name, c.from_beacon])); }
@@ -1393,6 +1402,7 @@
         if (past > 2.5) {
           const before = phones.filter(c => c.telemetry?.streaming).length;
           for (const c of phones) if (c.online && !c.telemetry?.streaming) command(c.id, { command: 'stream.start' });
+          for (const c of cameras) if (c.kind === 'network' && c.telemetry?.stream_stopped) command(c.id, { command: 'stream.start' });
           const off = cameras.filter(c => !c.online).map(c => `${c.name}: not connected: switch it on, and see that it is on the camera network`), there = cameras.length - off.length;
           turn('cameras', off.length ? 'attention' : 'done', `${there} of ${cameras.length} cameras ${there === 1 ? 'has' : 'have'} a picture in OBS${before ? `, ${before} already streaming before` : ''}`, off);
           run.sounds_at = null;
@@ -2847,6 +2857,18 @@
     }
     const t = camera.telemetry = camera.telemetry || {}, capture = t.capture = t.capture || {};
     const what = body.command;
+    if (camera.kind === 'network' && ['stream.start', 'stream.stop'].includes(what)) {
+      // A network camera takes no command: the manager starts or stops its stream itself (Manager.network_stream).
+      // Stopped, nothing of it reaches the computer: its readiness says so in place of its checks, kept for Start.
+      const stop = what === 'stream.stop';
+      t.stream_stopped = stop; t.streaming = !stop;
+      if (stop && camera.readiness && !camera.readinessBeforeStop) {
+        camera.readinessBeforeStop = camera.readiness;
+        camera.readiness = { overall: 'warn', checks: [{ id: 'stream', label: 'Stream', status: 'warn', detail: 'stopped (Stop stream): nothing of it reaches this computer, and the director does not choose it. Start stream brings it back; its timing is then measured again' }] };
+      } else if (!stop && camera.readinessBeforeStop) { camera.readiness = camera.readinessBeforeStop; delete camera.readinessBeforeStop; }
+      save();
+      return answer({ id: body.request_id || 'demo', camera_id: id, state: 'SUCCEEDED', result: { accepted: true, state: 'SUCCEEDED', stream_stopped: stop, demo: true }, created: now() });
+    }
     if (what === 'stream.start') { t.streaming = true; capture.streamRequested = true; t.armed = true; }
     else if (what === 'stream.stop') { t.streaming = false; capture.streamRequested = false; }
     else if (what === 'camera.arm') t.armed = true;
@@ -3531,9 +3553,15 @@
   // Testing allowed for a time, or ended, as POST /api/testing answers.
   function testingPost(body) {
     const state = S.answers['/api/users'] || { users: [], roles: {} };
-    if (typeof body.hours !== 'number' || body.hours < 0 || body.hours > 12) return answer({ detail: 'hours is 0 to 12' }, 400);
-    state.testing = { ...state.testing, until: body.hours ? now() + body.hours * 3600 : null, run: !!(body.hours && body.run) }; save();
-    if (S.answers['/api/cameras']) { S.answers['/api/cameras'].testing = body.hours ? { until: state.testing.until, run: state.testing.run } : null; save(); }
+    if ('stream_url' in body) {
+      if (typeof body.stream_url !== 'string' || (body.stream_url.trim() && !/^rtmps?:\/\//i.test(body.stream_url.trim()))) return answer({ detail: 'stream_url is an rtmp:// or rtmps:// address, or "" for none' }, 400);
+      state.testing = { ...state.testing, stream_set: !!body.stream_url.trim(), stream_live: false }; save();
+      return answer(state);
+    }
+    const open = body.hours === 'open';
+    if (!open && (typeof body.hours !== 'number' || body.hours < 0 || body.hours > 12)) return answer({ detail: 'hours is 0 to 12, or "open"' }, 400);
+    state.testing = { ...state.testing, until: open || !body.hours ? null : now() + body.hours * 3600, open, run: !!(body.hours && body.run) }; save();
+    if (S.answers['/api/cameras']) { S.answers['/api/cameras'].testing = body.hours ? { until: state.testing.until, open, run: state.testing.run } : null; save(); }
     return answer(state);
   }
   // What the demo cannot do, answered as the manager refuses a request, in words the page shows: each needs real

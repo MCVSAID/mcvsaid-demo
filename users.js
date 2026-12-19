@@ -113,9 +113,9 @@ function label(user) { return user.name || (user.role === 'admin' ? 'The adminis
 
 // How long testers may change things (Manager.testing_refusal): until when, and the administrator's say.
 function drawTesting() {
-  const until = state.testing?.until, card = document.querySelector('#testing');
+  const open = !!state.testing?.open, until = state.testing?.until || open, card = document.querySelector('#testing');
   card.hidden = !state.users.some(u => u.role === 'tester');
-  document.querySelector('#testing-state').textContent = until ? `Testing is allowed until ${new Date(until * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}, while OBS is ${state.testing.run ? 'not streaming. A test run: OBS recording does not hold a tester back' : 'neither recording nor streaming'}.` : 'Testing is not allowed now: a tester can look, and change nothing.';
+  document.querySelector('#testing-state').textContent = until ? `Testing is allowed ${open ? 'until it is ended' : `until ${new Date(until * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`}, while OBS is ${state.testing.run ? 'not streaming. A test run: OBS recording does not hold a tester back' : 'neither recording nor streaming'}.` : 'Testing is not allowed now: a tester can look, and change nothing.';
   document.querySelector('#testing-end').hidden = !until;
   document.querySelector('#testing-run').checked = !!state.testing?.run;
   const key = state.testing?.key, pick = document.querySelector('#testing-key-user'), chosen = pick.value;
@@ -124,10 +124,21 @@ function drawTesting() {
   document.querySelector('#testing-key-make').textContent = key ? 'Make a new key' : 'Make a testing key';
   document.querySelector('#testing-key-state').textContent = !until ? '' : key ? `There is a testing key for ${key.user}, made ${new Date(key.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It is in a file on this computer, is shown nowhere, and stops working when testing ends.`
     : 'A testing key lets a program on this computer, such as an AI assistant, work as that tester with no password handed over. It is kept in a file only this computer’s user can read.';
+  const stream = state.testing || {};
+  document.querySelector('#testing-stream-clear').hidden = !stream.stream_set;
+  document.querySelector('#testing-stream-state').textContent = stream.stream_live ? 'A tester’s test stream is going there now.'
+    : stream.stream_set ? 'A test stream address is set (not shown). In a test run, with the programme from the engine, a tester’s Start stream goes there and nowhere else.'
+    : 'No test stream address: a tester cannot stream. Give one that is not the show’s (a private or unlisted stream).';
 }
+document.querySelector('#testing-stream').onsubmit = event => {
+  event.preventDefault();
+  const field = document.querySelector('#testing-stream-url');
+  act(async () => { const answer = await api('/api/testing', { stream_url: field.value }); field.value = ''; return answer; }, 'testers');
+};
+document.querySelector('#testing-stream-clear').onclick = () => act(() => api('/api/testing', { stream_url: '' }), 'testers');
 document.querySelector('#testing-allow').onsubmit = event => {
   event.preventDefault();
-  act(() => api('/api/testing', { hours: Number(document.querySelector('#testing-hours').value), run: document.querySelector('#testing-run').checked }), 'testers');
+  act(() => api('/api/testing', { hours: (v => v === 'open' ? v : Number(v))(document.querySelector('#testing-hours').value), run: document.querySelector('#testing-run').checked }), 'testers');
 };
 document.querySelector('#testing-end').onclick = () => act(async () => { await api('/api/testing', { hours: 0 }); return api('/api/users'); }, 'testers');
 document.addEventListener('testing-ended', () => { if (state) act(() => api('/api/users')); });       // from the top of the page (nav.js)
