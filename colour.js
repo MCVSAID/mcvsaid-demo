@@ -31,6 +31,7 @@
 
   // What Match the cameras by themselves did, a camera a line.
   const matched = match => `Matched to ${match.reference}${match.checked ? ', each camera looked at by the AI first' : ' (no AI to look whether they show the same thing: check them yourself)'}. `
+    + (match.left_out?.length ? `Left out of colour matching: ${match.left_out.join(', ')}. ` : '')
     + Object.values(match.cameras).map(c => `${c.name}: ${c.problem ? c.problem : c.own_only ? 'matched by its own settings, with no correction over them (a chart is what would tell one)' : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}, in OBS`}`
       + (c.camera ? `; its own settings ${c.camera.why || (c.camera.changed ? `set to ${c.camera.now}` : `left at ${c.camera.now}`)}${c.camera.left?.length ? ` (${c.camera.left.join('; ')})` : ''}` : '')).join('. ');
 
@@ -129,6 +130,13 @@
       const cal = camera.calibration;
       const calCell = node('td', cal ? `${when(cal.when)} · ${cal.kind === 'chart' ? 'chart' : cal.kind === 'scene' ? 'scene' : 'grey card'} → ${cal.target_name} · ΔE ${cal.delta_e.before.mean} → ${cal.delta_e.after.mean} (worst ${cal.delta_e.after.max})${cal.reference ? ' · reference' : ''}` : camera.other_lenses.length ? `only on ${camera.other_lenses.map(r => r.lens).join(', ')}` : 'not calibrated');
       if (cal?.warnings?.length) { calCell.className = 'recording-warning'; calCell.append(node('div', cal.warnings.join('; '))); }
+      // Left out of colour matching by the view (leftout.py): its view is its own, as Get ready proposed or as set here.
+      const apart = camera.left_out;
+      const leave = node('button', apart ? 'Put it back' : 'Leave it out of colour matching'); leave.disabled = busy;
+      leave.title = apart ? 'Matched with the others by the view again, from the next match on' : 'For a camera whose view is its own (over the drums, facing the other way): the match by the view leaves it alone, and it keeps its own colours. The chart by the beacon may still match it.';
+      leave.onclick = () => ask('/api/colour/left-out', { camera: camera.id, left_out: !apart }, () => apart ? `${camera.name}: back in colour matching.` : `${camera.name}: left out of colour matching; it keeps its own colours.`);
+      const line = node('div', apart ? `Left out of colour matching: its view is its own (by ${apart.by}, ${when(apart.at)}). ` : '');
+      line.append(leave); calCell.append(line);
       row.append(calCell);
       const obs = node('td', camera.in_obs ? (camera.in_obs.for_this_lens ? 'on' : 'on, but not this lens’s latest') : 'off');
       if (camera.in_obs && !camera.in_obs.for_this_lens) obs.className = 'recording-warning';
@@ -235,7 +243,9 @@
 
   // -- the colour chart standing by the stage beacon (chartwatch.py) -------------------------------------------------
   const stops = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
-  const chartMatched = m => m.why ? m.why : `Matched to ${m.reference} on the chart${m.by && m.by.startsWith('by itself') ? ' by itself' : ''}. ` + Object.values(m.cameras).map(c => `${c.name}: ${c.problem ? c.problem : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}${c.in_obs ? ', in OBS' : ''}`}`
+  const chartMatched = m => m.why ? m.why : `Matched to ${m.reference} on the chart${m.by && m.by.startsWith('by itself') ? ' by itself' : ''}. `
+    + (m.released ? `${m.released.name}’s white balance was held where it gave the chart a cast: let go to automatic first. ` : '')
+    + (m.reference_cast ? `${m.reference_cast}. ` : '') + Object.values(m.cameras).map(c => `${c.name}: ${c.problem ? c.problem : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}${c.in_obs ? ', in OBS' : ''}`}`
     + (c.camera ? `; its own settings ${c.camera.why || (c.camera.changed ? `set to ${c.camera.now}` : `left at ${c.camera.now}`)}` : '')).join('. ');
   function paintChart() {
     chart.replaceChildren(node('h3', 'The colour chart by the beacon'));
@@ -287,7 +297,8 @@
     if (c.matched) chart.append(node('p', `Last matched ${when(c.matched.at)}: ${chartMatched(c.matched)}`));
     const read = node('button', c.busy && c.doing === 'check' ? 'Reading…' : 'Read the chart now'); read.disabled = busy || c.busy;
     read.onclick = () => ask('/api/colour/chart/check', { search: true }, () => 'Read.');
-    const all = node('button', c.busy && c.doing === 'match' ? 'Matching…' : `Match every camera to ${last?.reference?.name || 'the reference'} now`); all.disabled = busy || c.busy || !cams.some(e => e.delta_e);
+    // One press: the chart read afresh in every picture, the reference checked for a cast first, every camera matched.
+    const all = node('button', c.busy && c.doing === 'match' ? 'Matching…' : `Fix colours: match every camera to ${last?.reference?.name || 'the reference'} on the chart`); all.disabled = busy || c.busy;
     all.onclick = () => ask('/api/colour/chart/match', { cameras: 'all' }, answer => chartMatched(answer.match));
     chart.append(read, all);
   }

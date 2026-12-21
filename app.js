@@ -41,6 +41,8 @@ const PARTS = {
   '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound', '#desk-audio'],
   // Power in a page of its own (2026-11-06): the plugs the chargers are on, and what each one charges.
   '/power': ['#power', '#keep-awake'],
+  // The live stream's destination and quality, a page of its own (2026-12-21): livestream.js draws it.
+  '/live-stream': ['#live-stream'],
   '/recordings': ['#recordings-tabs', '#pc-recordings', '#relay'],
   // Social cuts and their editor, a page of their own in the Library (2026-12-06).
   '/social-cuts': ['#social-cuts'],
@@ -64,7 +66,7 @@ const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panel
 const SOUND = [['voice', 'Voice shot calls', '#voice-shots'], ['programme', 'Programme sound', '#programme-sound'], ['desk', 'Mixing desk', '#desk-audio']];
 // The tab an older link (/sound#programme-sound) means.
 const soundTabOf = name => SOUND.find(([id, , panel]) => id === name || panel === `#${name}`)?.[0] || 'voice';
-const ADMIN_ONLY = ['/system', '/colour'];
+const ADMIN_ONLY = ['/system', '/colour', '/live-stream'];
 let part = '/', role = 'admin', systemTab = 'devices', soundTab = 'voice';
 const powerOpen = new Set();             // the Power page's folds opened by hand (a plug's id, 'add', 'login'): kept so across refreshes
 let powerDirty = false;                  // something typed or ticked there and not yet saved: the page is not redrawn under it
@@ -1165,6 +1167,7 @@ function failedCard(name, error) {
 // A list or tick box has done its job once it changes; letting go of it lets its panel show the result.
 document.addEventListener('change', event => { if (event.target.matches?.('select, input[type=checkbox], input[type=radio]')) event.target.blur(); });
 // The dashboard's words for the kind of event in use (modes.UI): live music's until the manager has said otherwise.
+let folderDraft = null, folderSaid = null, folderSaving = false;      // the recordings folder's form (Recordings page)
 let studioSummary = null;                           // Creator Studio's framings, as /api/cameras last gave them
 const words = () => window.concert.mode?.words || { profile: 'band', role: 'instrument', roles: 'instruments', anyone: 'anyone performing', crowd: 'crowd', example: 'banjo, harmonica, pedal steel', performer: 'performer' };
 const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
@@ -1942,7 +1945,7 @@ async function drawAll() {
             : engine.on_air_refused ? `The programme cannot come from the engine now: ${engine.on_air_refused}.` : null;
           if (onAir) { const line = node('small', onAir); line.className = engine.on_air_now ? '' : 'recording-warning'; relaySystem.append(line); }
           const how = engine.unavailable ? `It cannot run on this computer: ${engine.unavailable}.` : !engine.running ? `It is switched on but not running${engine.problem ? `: ${engine.problem}` : ''}.`
-            : `It is running: ${engine.frames} frames made${engine.late ? `, ${engine.late} late` : ''}${engine.recording ? `; recording to ${engine.recording.path.split('/').pop()}` : ''}${engine.recording_refused ? `. It is not recording: ${engine.recording_refused}` : ''}.`;
+            : `It is running: ${engine.frames} frames made${engine.late ? `, ${engine.late} late` : ''}${engine.resting ? '; resting (no camera is sending, so nothing is encoded until one does, or Record or Stream is pressed)' : ''}${engine.recording ? `; recording to ${engine.recording.path.split('/').pop()}` : ''}${engine.recording_refused ? `. It is not recording: ${engine.recording_refused}` : ''}.`;
           const line = node('p', how); line.className = engine.running && !engine.problem && !engine.recording_refused ? 'activity done' : 'recording-warning'; relaySystem.append(line);
           // Its supervisor (enginewatch.py): each time it was lost and started again, how long that took, and the alarm.
           const watch = engine.supervisor;
@@ -1956,11 +1959,9 @@ async function drawAll() {
           }
           // Phase 3, step 1: a second, stream encode with the overlay laid on in the engine by capture time (engineoverlay.py),
           // recorded beside each recording to be compared with OBS's overlay by eye. Not yet tried in a show.
-          const streamLabel = node('label', ''), streamBox = document.createElement('input');
-          streamBox.type = 'checkbox'; streamBox.checked = !!engine.stream_wanted;
-          streamBox.onchange = () => switchEngine({ stream: streamBox.checked }, streamBox.checked ? 'The engine makes a stream encode with the overlay, from its next restart.' : 'The engine’s stream encode off, from its next restart.');
-          streamLabel.append(streamBox, node('span', ' Stream encode with the overlay laid on in the engine (trial: not yet tried in a show)'));
-          relaySystem.append(streamLabel);
+          const streamRow = node('p', ''), streamLink = document.createElement('a'); streamLink.href = '/live-stream'; streamLink.textContent = 'Set up under Live stream';
+          streamRow.append(node('strong', `Live stream from the engine: ${engine.stream_wanted ? 'on' : 'off'}. `), streamLink);
+          relaySystem.append(streamRow);
           if (engine.stream_wanted || engine.stream) {
             const s = engine.stream, o = engine.overlay || {};
             const said = engine.stream_restart_waiting ? 'Waiting to restart the engine onto it: it restarts once nothing is recorded and OBS neither records nor streams it.'
@@ -1970,27 +1971,8 @@ async function drawAll() {
                   : `Overlay: ${o.drawn || 0} pictures drawn${o.draw_ms != null ? `, ${o.draw_ms} ms each` : ''}${o.late ? `, ${o.late} after their moment` : ''}${o.problem || s.overlay.problem ? `. Problem: ${o.problem || s.overlay.problem}` : ''}.`);
             const streamLine = node('small', said); if (o.problem || (s && s.overlay.problem)) streamLine.className = 'recording-warning';
             relaySystem.append(streamLine);
-            // Phase 3, step 2: the live stream from the engine. Start stream on the Show and Operate pages sends this encode
-            // over RTMP while the programme comes from the engine, by a process of its own that reconnects as OBS does.
+            // Phase 3, step 2: the live stream from the engine; where it goes and how good it is are set on the Live stream page.
             const out = engine.stream_out || {};
-            const server = document.createElement('input'), key = document.createElement('input'), kbps = document.createElement('input');
-            server.type = 'text'; server.placeholder = out.server_set ? 'set here (type to change)' : 'rtmp://… (empty: the one set up in OBS)'; server.style.width = '20em';
-            key.type = 'password'; key.autocomplete = 'off'; key.placeholder = out.key_set ? 'key kept (type to change)' : 'stream key'; key.style.width = '13em';
-            kbps.type = 'number'; kbps.min = 1000; kbps.max = 60000; kbps.step = 500; kbps.value = out.asked_kbps || 10000; kbps.style.width = '6em';
-            const setOut = async (body, done) => {
-              try { await api('/api/engine', { method: 'POST', body: JSON.stringify(body) }); result.textContent = done; }
-              catch (error) { concert.fail(error); }
-              refresh();
-            };
-            const save = node('button', 'Save stream address');
-            save.onclick = () => { const body = { ...(server.value.trim() ? { stream_server: server.value.trim() } : {}), ...(key.value ? { stream_key: key.value } : {}) };
-              if (Object.keys(body).length) setOut(body, 'Stream address saved: it is used at the next Start stream.'); };
-            kbps.onchange = () => setOut({ stream_kbps: Math.round(Number(kbps.value)) }, `The engine’s stream encode at ${Math.round(Number(kbps.value))} kb/s, from its next restart.`);
-            const row = node('p', ''); row.append(node('strong', 'Live stream from the engine (not yet tried on a show): '), node('span', out.server_set ? 'to the address set here ' : 'to the address set up in OBS, or '),
-              server, node('span', ' '), key, node('span', ' '), save, node('span', ' at '), kbps,
-              node('span', (out.single ? ' kb/s. One encode for both the stream and the recording: never lowered, so the recording keeps this quality; on a slow link the stream stutters or reconnects instead.' : ' kb/s, lowered by itself while the way out cannot keep up.')
-                + ` It goes out through ${out.interface_set ? `${out.interface_set}${out.backup_set ? `, or ${out.backup_set} while that is down` : ' alone'}` : 'the system’s own route'} (chosen above, under How the phones find this manager).`));
-            relaySystem.append(row);
             if (out.wanted) { const live = node('small', concert.streamWords({ engine_stream: { ...out, from_engine: true } }).line.trim()); live.className = out.state === 'connected' ? 'activity running' : 'recording-warning'; relaySystem.append(live); }
           }
           // Its sound: the programme mix placed by the sound camera's own samples (enginesound.py).
@@ -2164,36 +2146,9 @@ async function drawAll() {
         networkPanel.append(portRow, node('small', net.interface
           ? `The manager listens at whatever address ${net.interface} has (now on ${net.networks.join(', ')}), and accepts recordings from that range. A replacement router handing out another range is followed within about 10 seconds.`
           : 'Pick the adapter the camera switch is plugged into, so that a replacement router handing out another range does not strand the manager. Phones paired by name follow it.'));
-        // The programme engine's live stream: out through an adapter of its own (the venue's internet line, say), apart
-        // from the camera network (streamrelay.py), and through a backup chosen here while that one is down
-        // (streampush.Failover). Never through any adapter not chosen here.
-        const streamAt = net.stream_interface, backupAt = streamAt && streamAt.backup;
-        const adapterChoices = (select, first, chosen) => {
-          const choices = [first, ...Object.entries(net.adapters || {}).map(([name, at]) => [name, `${name} (${at.join(', ')})${name === net.interface ? ': the camera network' : ''}`])];
-          if (chosen && !(chosen in (net.adapters || {}))) choices.push([chosen, `${chosen} (no address now)`]);
-          for (const [value, text] of choices) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = value === (chosen || ''); select.append(option); }
-        };
-        const outPort = document.createElement('select'); outPort.setAttribute('aria-label', 'Live stream adapter');
-        adapterChoices(outPort, ['', 'the system’s own route'], streamAt && streamAt.name);
-        const outBackup = document.createElement('select'); outBackup.setAttribute('aria-label', 'Live stream backup adapter');
-        adapterChoices(outBackup, ['', 'no other: keep trying it'], backupAt && backupAt.name);
-        const backupPart = node('span', ' and, while it is down, through '); backupPart.append(outBackup);
-        const showBackup = () => { backupPart.hidden = !outPort.value; }; outPort.onchange = showBackup; showBackup();
-        const outUse = node('button', 'Use this');
-        outUse.onclick = () => {
-          if (outPort.value && outBackup.value === outPort.value) { result.textContent = 'The backup has to be another adapter.'; return; }
-          outUse.disabled = true; outUse.textContent = 'Setting…'; change({ stream_interface: outPort.value || null, stream_backup: (outPort.value && outBackup.value) || null });
-        };
-        const outRow = node('label', 'The engine’s live stream goes out through '); outRow.append(outPort, backupPart, node('span', ' '), outUse);
-        const adapterState = a => !a.addresses.length ? `${a.name} is ${a.link === false ? 'down (no link)' : a.link === null ? 'not on this computer now' : 'up but has no address'}` : `${a.name} has ${a.addresses.join(', ')}`;
-        const outSaid = node('small', !streamAt ? ' Whichever adapter the computer’s default route takes. Choose the venue’s internet line here to keep the stream off the camera network.'
-          : (backupAt
-            ? ` ${adapterState(streamAt)}; ${adapterState(backupAt)}. The stream goes out through ${streamAt.name}, and moves to ${backupAt.name} while ${streamAt.name} has no address or cannot reach the service three tries in a row; it says so, tries ${streamAt.name} every 30 s and goes back once it reaches the service (a reconnect of a few seconds for viewers).`
-            : !streamAt.addresses.length ? ` ${adapterState(streamAt)}: a stream started now says so and keeps trying through ${streamAt.name}, never another adapter.`
-            : ` Through ${streamAt.name} alone (${streamAt.addresses.join(', ')}). If it loses its address the stream says so and keeps trying through it, never another adapter, unless a backup is chosen.`)
-          + (streamAt.camera_network || (backupAt && backupAt.camera_network) ? ' The camera network’s adapter is among them: the stream then shares it with the phones.' : ''));
-        if (streamAt && (!streamAt.addresses.length || streamAt.camera_network || (backupAt && !backupAt.addresses.length))) outSaid.className = 'recording-warning';
-        networkPanel.append(outRow, outSaid);
+        // The adapter the engine's live stream goes out through is chosen on the Live stream page (livestream.js).
+        const outRow = node('small', ' Which connection the live stream goes out through is set under '), outLink = document.createElement('a'); outLink.href = '/live-stream'; outLink.textContent = 'Live stream'; outRow.append(outLink, node('span', '.'));
+        networkPanel.append(outRow);
         // The named adapter has no address while another is on the camera network (2026-12-14: the USB Ethernet adapter
         // pulled, Wi-Fi on the same network). Said, with the other adapter offered; never switched to by itself.
         const standIns = Object.entries(net.stand_ins || {});
@@ -2303,8 +2258,9 @@ async function drawAll() {
         for (const item of shown ? ready.worth_checking : []) { const line = node('p', `! ${item}`); line.className = 'warn'; readyPanel.append(line); }
         if (ready.state !== 'fail') { const more = node('button', readyOpen ? 'Hide' : `See the ${count}`); more.onclick = () => { readyOpen = !readyOpen; refresh(); }; readyPanel.append(more); }
       }
-      // OBS closed on this computer (obsapp.py): started from here.
-      if (obs && obs.state === 'closed' && (obs.can_start || obs.starting)) readyPanel.append(startObsButton(obs));
+      // OBS closed on this computer (obsapp.py): started from here. Not offered while the programme comes from the
+      // programme engine and OBS is not needed (obs.unneeded): a press would open what the show does without.
+      if (obs && obs.state === 'closed' && !obs.unneeded && (obs.can_start || obs.starting)) readyPanel.append(startObsButton(obs));
       // A camera OBS has no source for is put right from here.
       if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) readyPanel.append(scenesButton());
       if (scenesSaid) readyPanel.append(node('p', scenesSaid));
@@ -2347,6 +2303,31 @@ async function drawAll() {
       const clock = seconds => `${Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}:` : ''}${String(Math.floor(seconds / 60) % 60).padStart(Math.floor(seconds / 3600) ? 2 : 1, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
       pcPanel.replaceChildren(node('h2', 'Programme recordings'));
       const where = node('p', `${director.recorder === 'engine' ? 'The programme engine records the programme (OBS stays idle)' : 'OBS records the programme'} into ${director.folder}. Recording is started and stopped on the `); const showLink = document.createElement('a'); showLink.href = window.concert.at('/'); showLink.textContent = 'Show page'; where.append(showLink, node('span', '.')); pcPanel.append(where);
+      if (director.folder_problem) { const lost = node('p', `${director.recording ? 'The programme is no longer being recorded' : 'Nothing can be recorded'}: ${director.folder_problem}. Connect it, or choose another folder below.`); lost.className = 'recording-warning'; pcPanel.append(lost); }
+      // Where the programme is recorded, and the drives connected now, each a press away (POST /api/settings/recordings-folder).
+      if (!operator) {
+        let places = null; try { places = await api('/api/settings/recordings-folder'); } catch (error) { places = null; }
+        if (places) {
+          const form = document.createElement('form'); form.id = 'recordings-folder';
+          const label = node('label', 'Record into '), path = document.createElement('input'); path.type = 'text'; path.size = 48; path.required = true; path.spellcheck = false; path.autocomplete = 'off'; path.setAttribute('aria-label', 'Recordings folder');
+          path.value = folderDraft ?? places.folder; path.oninput = () => { folderDraft = path.value; };
+          const save = node('button', folderSaving ? 'Checking the folder…' : 'Save folder'); save.type = 'submit'; save.disabled = folderSaving || !!director.recording; label.append(path); form.append(label, save);
+          form.onsubmit = async event => {
+            event.preventDefault(); folderSaving = true; save.disabled = true; save.textContent = 'Checking the folder…';
+            try { const saved = await api('/api/settings/recordings-folder', { method: 'POST', body: JSON.stringify({ path: path.value }) }); folderDraft = null; folderSaid = { ok: true, text: `Recording into ${saved.folder}. ${saved.note}` }; }
+            catch (error) { folderSaid = { ok: false, text: error.message }; }
+            folderSaving = false; document.activeElement?.blur(); refresh();
+          };
+          pcPanel.append(form);
+          for (const drive of places.drives.filter(d => places.folder !== d.path && !places.folder.startsWith(`${d.path}/`))) {
+            const use = node('button', `Use ${drive.name}`); use.type = 'button'; use.disabled = folderSaving || !!director.recording;
+            use.onclick = () => { path.value = `${drive.path}/MCVSAID/Program`; folderDraft = path.value; form.requestSubmit(); };
+            const row = node('p', ''); row.append(use, node('span', ` ${(drive.free / 1073741824).toFixed(0)} GB free`)); pcPanel.append(row);
+          }
+          if (director.recording) pcPanel.append(node('small', 'The folder can be changed once the recording is stopped.'));
+          if (folderSaid) { const said = node('p', folderSaid.text); said.className = folderSaid.ok ? 'activity done' : 'recording-warning'; pcPanel.append(said); }
+        }
+      }
       if (director.recording) { const now = node('p', `Recording now: ${clock(director.recording.seconds)} · ${(director.recording.bytes / 1048576).toFixed(0)} MiB · ${director.recording.cuts} shot${director.recording.cuts === 1 ? '' : 's'} logged`); now.className = 'activity running'; pcPanel.append(now); }
       // What the relay still keeps of recordings whose camera files were never made (a restart part way, a full disk):
       // how big, and a press to make the files or let it go (POST /api/relay/kept).
@@ -2525,6 +2506,11 @@ async function drawAll() {
     });
     // A live region: written to only when its words change, a reading moving by a digit being no news to a screen reader.
     await paint(document.querySelector('#recording-alerts'), true, async alerts => {
+    if (director?.folder_problem) {
+      const alert = node('p', `${director.recording ? 'The programme is no longer being recorded' : 'Nothing can be recorded'}: ${director.folder_problem}. Connect it, or `);
+      const link = document.createElement('a'); link.href = window.concert.at('/recordings'); link.textContent = 'choose another folder'; alert.append(link, node('span', '.'));
+      alert.className = 'recording-warning'; alert.id = 'folder-problem'; alerts.append(alert);
+    }
     for (const camera of cameras) {
       if (camera.telemetry?.recording_warning) {
         const alert = node('p', `${camera.name}${camera.online ? '' : ' (last reported)'}: ${camera.telemetry.recording_warning}`);

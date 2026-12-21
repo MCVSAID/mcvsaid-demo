@@ -604,7 +604,7 @@
 
   // ---- Connection: the node's address, port and channels, and how well it is heard (the administrator's) ----
   const on = document.createElement('input'); on.type = 'checkbox'; on.id = 'desk-on';
-  const host = document.createElement('input'); host.placeholder = 'any'; host.size = 18; host.setAttribute('aria-label', 'The audio node’s name or address (empty: take it from any sender)');
+  const host = document.createElement('input'); host.placeholder = 'node name.local'; host.size = 18; host.setAttribute('aria-label', 'The audio node’s name, such as mcvsaid-audio-01.local, followed when its address changes (an address is not followed; empty: take it from any sender)');
   const port = document.createElement('input'); port.type = 'number'; port.min = 1024; port.max = 65534; port.setAttribute('aria-label', 'Port the node sends to');
   const channels = document.createElement('input'); channels.type = 'number'; channels.min = 1; channels.max = 64; channels.setAttribute('aria-label', 'Channels the node should send');
   const save = document.createElement('button'); save.textContent = 'Save'; save.type = 'submit';

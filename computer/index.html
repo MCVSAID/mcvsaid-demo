@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=5f52e6ea1e97"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Computer · MCVSAID</title><link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/temperatures.css"><link rel="stylesheet" href="/computer.css">
+<body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Computer</h1></header>
+<form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
+<main id="history" hidden>
+<p>What the show costs this computer: its processor, graphics chip, memory and heat, now and over each run. A run is a stretch of recording or streaming; a reading is kept every ten seconds through it.</p>
+<section id="now-section"><h2>Now</h2><p id="machine"></p><div id="now"></div><p id="now-said"></p></section>
+<h2>Run by run</h2>
+<div id="controls"><label>Show <select id="view"></select></label><label>Compare with <select id="compare"></select></label></div>
+<p id="empty" hidden></p>
+<div class="viz-root" id="chart" hidden><div id="legend"></div><svg id="plot" role="img" aria-label="Processor, graphics chip, memory, chip temperature and the cameras’ streams arriving, over the run"></svg><div id="tip" hidden></div></div>
+<section id="show-section" hidden><h2>What the show is made of</h2><p>The cameras and how each comes in, the programme made from them and the desk’s sound: what a run’s cost is to be set against.</p><p id="show-now"></p><p id="show-run"></p><div class="scroll"><table id="show-cameras" class="figures"></table></div><p id="counts" hidden></p><p id="show-old" hidden>This run was kept before the log told the ways in, the links and the sound: only its camera count and sizes are known.</p></section>
+<section id="programs-section" hidden><h2>The show’s programs</h2><p>What each took of the processor (in cores: 1.0 is one core kept busy) and holds of memory. Each program is counted with whatever it started.</p><div class="scroll"><table id="programs" class="figures"></table></div></section>
+<section id="runs-section" hidden><h2>Every run kept</h2><p id="runs-said"></p><div class="scroll"><table id="summary"></table></div></section>
+<pre id="result" aria-live="polite"></pre></main><script src="/nav.js"></script><script src="/computer.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>

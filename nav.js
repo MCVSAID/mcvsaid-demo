@@ -14,10 +14,12 @@ window.concert = {
           ['/karaoke', 'Karaoke', 'Karaoke night: the line of singers, guests signing up from their phones, calling up the next', null, 'Show', 'karaoke'],
           ['/teleprompter', 'Teleprompter', 'Scripts for whoever speaks to camera, followed word by word as they are read, on a tablet', null, 'Show', 'prompter'],
           ['/temperatures', 'Temperatures', 'Heat now and run by run', null, 'Show', 'heat'],
+          ['/computer', 'Computer', 'What the show costs this computer: processor, graphics chip, memory and heat, now and run by run', null, 'Show', 'chip'],
           ['/stage-layout', 'Stage layout', 'Where the cameras and performers stand: placed from the wide shot or by hand, the room map, the set', null, 'Set up', 'layout'],
           ['/director', 'Director', 'How shots are chosen, timing', null, 'Set up', 'director'],
           ['/sound', 'Sound', 'Voice shot calls and what is listened to; programme sound, lip sync and Calibrate sync; the mixing desk’s channels', null, 'Set up', 'sound'],
           ['/calibration', 'Calibrate', 'Sound and colour measured from a phone held up on stage: lip sync, a colour chart, the LUTs', 'tech', 'Set up', 'calibrate'],
+          ['/live-stream', 'Live stream', 'Where the show is streamed: YouTube, Twitch and others, the stream key, 1080p or 4K, the internet connection', 'admin', 'Set up', 'broadcast'],
           ['/power', 'Power', 'The smart plugs the chargers are on: switching them, and which gimbals and coolers each one charges', null, 'Set up', 'power'],
           ['/colour', 'Colour', 'White balance, exposure, chart calibration and LUTs', 'admin', 'Set up', 'colour'],
           ['/people', 'People', 'People on stage recognised with their consent (performers, speakers): stars, who each camera follows (Plus AI)', 'admin', 'Set up', 'people'],
@@ -37,7 +39,7 @@ window.concert = {
   at(path) { return path === '/' ? this.showAt : path; },
   // Pages only for one kind of event (modes.py): shown in the side bar only while it is the one in use.
   onlyIn: { '/recipe': 'cooking', '/karaoke': 'karaoke' },
-  inPlace: ['/', '/recipe', '/cameras', '/colour', '/director', '/sound', '/power', '/recordings', '/social-cuts', '/system', '/locations'],   // parts of the one main page: switched without loading anything
+  inPlace: ['/', '/recipe', '/cameras', '/colour', '/director', '/sound', '/live-stream', '/power', '/recordings', '/social-cuts', '/system', '/locations'],   // parts of the one main page: switched without loading anything
   // The tabs within Recordings, the same on its two pages, and System's and Sound's sections: under their page in the side bar.
   recordingTabs: [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']],
   systemTabs: [['/system#devices', 'Cameras'], ['/system#updates', 'Updates'], ['/system#network', 'Network'], ['/system#logins', 'Logins'], ['/system#locations', 'Locations & backups'], ['/system#pc', 'This computer']],
@@ -104,13 +106,13 @@ window.concert = {
   streamWords(director) {
     const es = director.engine_stream;
     if (es && es.from_engine) {
-      const where = es.server ? es.server.replace(/^rtmps?:\/\//, '') : (es.server_set ? 'the address set under System' : 'the service set up in OBS');
+      const where = es.server ? es.server.replace(/^rtmps?:\/\//, '') : (es.server_set ? 'the address set under Live stream' : 'the service set up in OBS');
       const state = { connecting: 'connecting', connected: 'connected', retrying: `reconnecting${es.retry_in != null ? ` (next try in ${Math.ceil(es.retry_in)} s)` : ''}`, waiting: 'waiting for the engine’s picture' }[es.state] || 'starting';
       const rate = es.kbps != null ? ` · ${(es.kbps / 1000).toFixed(1)} Mb/s` : '', lowered = es.bitrate_kbps && es.asked_kbps && es.bitrate_kbps < es.asked_kbps ? ` (lowered to ${(es.bitrate_kbps / 1000).toFixed(1)} of ${(es.asked_kbps / 1000).toFixed(0)} Mb/s: the way out is slow)` : '';
       return { live: es.wanted, seconds: es.connected_seconds || 0, reconnecting: es.wanted && es.state !== 'connected', start: 'Start engine stream', stop: 'Stop engine stream',
         ask: `Start streaming from the programme engine to ${where}? The programme goes out to its audience.`, askStop: 'Stop the engine’s stream? Viewers lose the programme.',
         line: es.wanted ? ` Streaming from the engine to ${where}${es.via ? ` through ${es.via}${es.on_backup ? `, the backup${es.backup_why ? ` (${es.backup_why.replace(/^the stream’s adapter /, '')})` : ''}` : es.interface ? '' : ' (the system’s route)'}` : es.interface ? ` through ${es.interface}` : ''}: ${state}${rate}${lowered}${es.reconnects ? ` · ${es.reconnects} reconnect${es.reconnects === 1 ? '' : 's'}` : ''}${es.problem && es.state !== 'connected' ? ` · ${es.problem}` : ''}`
-          : es.encoded ? ' The engine is not streaming out' : ' The engine makes no stream encode: tick Stream encode under System › This computer' };
+          : es.encoded ? ' The engine is not streaming out' : ' The engine makes no stream encode: switch it on under Live stream (Set up)' };
     }
     const live = director.streaming;
     return { live, seconds: live ? live.seconds : 0, reconnecting: !!(live && live.reconnecting), start: 'Start OBS stream', stop: 'Stop OBS stream',
@@ -580,7 +582,7 @@ window.concert = {
     const pills = [
       state && item(state[0], state[1], ready.state === 'ok' ? 'Ready for a show' : [...(ready.stopping || []), ...(ready.worth_checking || [])].join('\n')),
       onAir ? (said => item(`${said.word}: ${onAir}${said.suffix}`, said.kind, said.blank ? 'This camera is not sending a picture: the programme shows nothing until another camera is put on' : said.word === 'Programme' ? 'What OBS shows; it is neither streaming nor recording' : 'What OBS is streaming or recording'))(this.programme(director)) : item('Nothing on air', 'off'),
-      director.recording && item(`REC ${clock(director.recording.seconds)}`, frozen ? 'warn' : 'rec', frozen ? `OBS says it is recording.${still}` : 'The programme is being recorded'),
+      director.recording && !director.folder_problem && item(`REC ${clock(director.recording.seconds)}`, frozen ? 'warn' : 'rec', frozen ? `OBS says it is recording.${still}` : 'The programme is being recorded'),
       // Whoever is logged in, on every page: performers are being recognised (docs/PRIVACY_PERFORMER_LIBRARY.md).
       data.people_recognition && item('Performer recognition: ON', 'people', 'Consenting performers are being recognised for the show. Nobody else is identified.'),
       director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting || frozen ? 'warn' : 'rec', frozen ? `OBS says it is streaming.${still}` : 'OBS is streaming out'),
@@ -603,6 +605,12 @@ window.concert = {
         swapLine.remove();
       };
       swapLine.append(said, keep);
+    }
+    // The recordings folder's drive unplugged, or not to be written to (recordspace.problem): across the top of every page.
+    const folderLine = director.folder_problem && document.createElement('strong');
+    if (folderLine) {
+      folderLine.className = 'obs-frozen'; folderLine.id = 'folder-lost'; folderLine.setAttribute('role', 'alert');
+      folderLine.textContent = `✖ ${director.recording ? 'The programme is no longer being recorded' : 'Nothing can be recorded'}: ${director.folder_problem}. Connect it, or choose another folder (Recordings page).`;
     }
     // Testing mode (Manager.testing_word): a tester's login can change things now. Said across the top of every page in
     // full, for whoever is about to run a show, with the way to end it: an administrator's or an operator's.
@@ -670,7 +678,7 @@ window.concert = {
     }
     // The kind of event rides with the show's state.
     const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[frozenLine, lostLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
+    live.replaceChildren(...[frozenLine, folderLine, lostLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
     // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).
@@ -681,7 +689,7 @@ window.concert = {
       '/cameras': counted.length ? [`${online}/${counted.length}`, online < counted.length ? 'warn' : 'ok', `${online} of ${counted.length} cameras online`] : null,
       '/recipe': director.recipe?.current ? [`${director.recipe.current}/${director.recipe.count}`, 'ok', `${director.recipe.step?.label || 'Step'} of ${director.recipe.title}`] : null,
       '/director': director.problem ? ['', 'fail', `Programme control is not working: ${director.problem}`] : null,
-      '/offload': director.recording ? ['REC', 'rec', 'The programme is being recorded'] : null,
+      '/offload': director.folder_problem ? ['', 'fail', `Nothing can be recorded: ${director.folder_problem}`] : director.recording ? ['REC', 'rec', 'The programme is being recorded'] : null,
       '/temperatures': hot.length ? ['', hot.some(c => c.thermal.level === 'critical') ? 'fail' : 'warn', `Hot: ${hot.map(c => c.name).join(', ')}`] : null,
     };
     for (const link of document.querySelectorAll('#pages a[data-page], #bottom-bar a[data-page]')) {
@@ -712,6 +720,7 @@ window.concert = {
       scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
       recordings: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13.5" r="2.5" fill="currentColor"/>',
       heat: '<path d="M10 4a2 2 0 0 1 4 0v10.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
+      chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
       people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.4c1.9.8 3 2.8 3 5.6"/>',
       system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
       menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -720,6 +729,7 @@ window.concert = {
       go: '<path d="M5 12h13M13 6l6 6-6 6"/>',
       guide: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 9h6M9 13h6"/>',
       ask: '<path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 1 1 3 1.7c-.6.4-1 .8-1 1.5M12 14.2v.1"/>',
+      broadcast: '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
       power: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
       calibrate: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
       sound: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',

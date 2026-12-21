@@ -263,10 +263,12 @@
       for (const problem of r.problems || []) { const line = node('small', problem); line.className = 'recording-warning'; out.push(line); }
     }
     const p = d.delay, k = d.measured;
-    const timing = node('p', `Its timing: read ${p.ms} ms back on the wall clock from when ${leaderName}’s sound reaches the mix — its picture’s capture to arrival ${p.arrival_ms != null ? `${p.arrival_ms} ms (measured, and kept as it was taken${p.measured_ms != null && p.measured_ms !== p.arrival_ms ? `: it reads ${p.measured_ms} ms this moment, and the desk is not moved by each reading` : ''})` : `${p.usual_arrival_ms} ms (its usual: not measured yet)`}, its lip sync ${p.lip_sync_ms} ms, `
+    const timing = o.by_engine ? node('p', o.placed ? `Its timing: placed by the programme engine, by when ${leaderName}’s sound was taken${p.trim_ms ? `, and its own trim for the engine, ${p.trim_ms} ms` : ''}.`
+      : `Its timing: the programme engine has not placed ${leaderName}’s sound yet, so the desk stays off air.`)
+      : node('p', `Its timing: read ${p.ms} ms back on the wall clock from when ${leaderName}’s sound reaches the mix — its picture’s capture to arrival ${p.arrival_ms != null ? `${p.arrival_ms} ms (measured, and kept as it was taken${p.measured_ms != null && p.measured_ms !== p.arrival_ms ? `: it reads ${p.measured_ms} ms this moment, and the desk is not moved by each reading` : ''})` : `${p.usual_arrival_ms} ms (its usual: not measured yet)`}, its lip sync ${p.lip_sync_ms} ms, `
       + (!k ? 'and no trim: not measured with the desk on air. Measure it on Set up › Calibrate (the stage beacon heard by a desk microphone, or the flashes’ beeps) while the desk is on air.'
         : `and its trim ${k.trim_ms} ms, ${k.by === 'beacon' ? 'set from the stage beacon' : 'measured with the flashes'} at ${at(k.at)}.${(k.stale || []).length ? ` No longer known to hold: ${k.stale.join('; ')}. Measure it again.` : ''}`));
-    if (!k || (k.stale || []).length) timing.className = 'recording-warning';
+    if (o.by_engine ? !o.placed : !k || (k.stale || []).length) timing.className = 'recording-warning';
     out.push(timing);
     // The desk's own mix (faders, mutes, the master, the stereo pair) is on the Mixing desk tab, a strip a channel:
     // said here in a line, with the channels by name, not drawn again.

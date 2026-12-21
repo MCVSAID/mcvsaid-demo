@@ -107,6 +107,7 @@
       lines.push(node('p', m.programme_from === 'engine' ? `On air from the engine, each picture ${m.delay_seconds} s after it was taken.` : `The engine runs off air (the programme is from OBS’s cameras), each picture ${m.delay_seconds} s after it was taken.`));
       const r = m.recent;
       lines.push(node('p', r ? `Last ${r.seconds} s: ${r.frames} frames made, ${r.late} late, ${r.skipped} skipped${r.mixer_dropped ? `, ${r.mixer_dropped} dropped by the mixer` : ''}.` : 'Frames: counting…'));
+      if (m.resting) lines.push(node('p', `Resting for ${time(Math.round(m.resting.seconds || 0))}: no camera is sending, so nothing is encoded. It wakes at once when a camera sends, or Record or Stream is pressed.`));
       const frozen = m.cameras.filter(c => c.state === 'frozen'), other = m.cameras.filter(c => c.state !== 'frozen' && c.state !== 'on_time');
       lines.push(node('p', !m.cameras.length ? 'No cameras yet.' : !frozen.length && !other.length ? `All ${m.cameras.length} cameras on time.`
         : [frozen.length ? `Frozen: ${frozen.map(c => `${c.name}${c.on_air ? ' (on air)' : ''}${c.frozen_seconds ? ` ${c.frozen_seconds} s` : ''}`).join(', ')}` : '',

@@ -1105,6 +1105,8 @@
       const exact = a[`${path}?${query}`]; if (exact) return exact;
       const key = Object.keys(a).find(k => k.startsWith('/api/temperatures?')); return key ? a[key] : { cameras: [] };
     }
+    // The Computer page's runs: the one asked for, as the demonstration manager made it up.
+    if (path.startsWith('/api/host-load/')) { const key = a[path] ? path : Object.keys(a).find(k => k.startsWith('/api/host-load/')); return key ? a[key] : { name: path.slice(15), samples: [] }; }
     if (path === '/api/scene-chat' && a[path]) { chatActive(); return a[path]; }
     if (path === '/api/recipe' && a[path]) return recipeRead();
     // The Recipe page's Host's tablet: the link that sets a tablet up as the host's. A made-up key: there is no tablet here.
@@ -1377,9 +1379,13 @@
     return { ...base, phone: 'https://calibrate.mcvsaid.local/calibrate', run: run ? { ...run, waiting: run.state === 'running' && !!run.ask, abandoned: false } : (base.run ? { ...base.run, yours: false, waiting: false, abandoned: false } : null) };
   }
   // Get ready (getready.py), as the manager runs it: OBS, the scenes, this computer, every phone armed and started, the
-  // stage beacon's run (the same one the Calibrate page starts), then what is left. Each step takes a second or two here,
+  // stage beacon's run (the same one the Calibrate page starts, without its question about the colours), the colours
+  // matched unasked when a match is due, then what is left. Each step takes a second or two here,
   // and the wait before the beacon sounds is ten seconds in place of the manager's three minutes.
-  const READY_STEPS = [['obs', 'OBS'], ['scenes', 'Scenes in OBS'], ['awake', 'This computer stays awake'], ['cameras', 'Cameras armed and streaming'], ['timing', 'Sound and timing lined up'], ['check', 'Last check']];
+  // Cameras left out of colour matching by the view (leftout.py): {camera id: {at, by, why}}.
+  const LEFT_OUT = 'left out of colour matching (its view is its own): it keeps its own colours';
+  function leaveOut(id, why) { (S.leftOut ||= {})[id] = { at: now(), by: `${S.answers['/api/session']?.name || 'Morgan'} (administrator)`, why }; }
+  const READY_STEPS = [['obs', 'OBS'], ['scenes', 'Scenes in OBS'], ['awake', 'This computer stays awake'], ['tests', 'No test run on this computer'], ['cameras', 'Cameras armed and streaming'], ['timing', 'Sound and timing lined up'], ['colours', 'Colours matched'], ['check', 'Last check']];
   function getReadyRead() {
     const run = S.getReady, t = now(), lit = standing();
     if (run?.state === 'running') {
@@ -1397,6 +1403,7 @@
       if (on.id === 'obs' && past > 1.5) turn('obs', 'done', 'Open, and answering');
       else if (on.id === 'scenes' && past > 1) turn('scenes', 'done', 'Every camera in use has its source and scene');
       else if (on.id === 'awake' && past > 0.5) turn('awake', 'done', 'Kept awake while the cameras stream and OBS records or streams');
+      else if (on.id === 'tests' && past > 0.5) turn('tests', 'done', 'None is going');
       else if (on.id === 'cameras') {
         on.said = 'Arming and starting the cameras';
         if (past > 2.5) {
@@ -1421,7 +1428,28 @@
         else if (!run.beacon || !lit) { run.sounds_at = null; turn('timing', 'attention', `${run.beacon ? 'No stage beacon stands ready' : 'The stage beacon was left out'}, so this is still to be measured. ${by_hand}`, due()); }
         else if (!run.sounds_at) Object.assign(run, { sounds_at: t + 10 });
         else if (t < run.sounds_at) Object.assign(on, { said: `Waiting for the timing to settle (a stream began anew). Then the stage beacon (${lit.name}) sounds, for about half a minute at a time`, notes: due() });
-        else { run.sounds_at = null; S.calRun = walkStart(false, true); run.calibration = S.calRun.id; }
+        else { run.sounds_at = null; S.calRun = walkStart(false, true); S.calRun.queue = S.calRun.queue.filter(q => q.kind !== 'colour'); run.calibration = S.calRun.id; }
+      } else if (on.id === 'colours') {
+        // getready.py's do_colours: nothing when no match is due; else every camera matched to the first phone, here by
+        // the view they share (the demo's chart by the beacon is not read by every camera).
+        const colours = todo().filter(i => /^colour(-chart)?(:|$)/.test(i.id)), lead = phones[0];
+        if (!colours.length) turn('colours', 'done', 'Nothing is due: the match made before still holds');
+        else if (!lead || cameras.length < 2) turn('colours', 'attention', 'Fewer than two cameras are streaming with a picture, so there is nothing to match', colours.map(i => i.label));
+        else if (past < 2.5) Object.assign(on, { said: `Matching each camera to ${lead.name} by the view they share`, notes: colours.map(i => i.label) });
+        else {
+          S.colourAt = t;
+          // The Crowd camera faces the audience, the others the stage: the match finds it shows something else, and Get
+          // ready proposes leaving it out of colour matching (leftout.py), as the manager does for a view of its own.
+          const apart = S.leftOut || {}, odd = cameras.filter(c => c !== lead && c.name === 'Crowd' && !apart[c.id]);
+          const names = cameras.filter(c => c !== lead && !odd.includes(c) && !apart[c.id]).map((c, i) => `${c.name} (ΔE ${[2.4, 3.1, 2.8, 3.3][i % 4]})`);
+          const problems = Object.fromEntries(odd.map(c => [c.name, `it does not show what ${lead.name} shows (the audience, seen from the stage): turn it to the same view, or box the view on the Colour page`]));
+          const out = cameras.filter(c => apart[c.id]).map(c => `${c.name}: ${LEFT_OUT}`);
+          const still = todo().filter(i => /^colour(-chart)?(:|$)/.test(i.id)).map(i => i.label).filter(label => !(label.split(':')[0] in problems));
+          turn('colours', odd.length || still.length ? 'attention' : 'done', `Matched to ${lead.name} by the view they share: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}${odd.length ? '. Not the rest' : ''}`,
+            [...Object.entries(problems).map(([name, why]) => `${name}: ${why}`), ...out, ...still]);
+          Object.assign(step('colours'), { proposals: odd.map(c => ({ id: c.id, name: c.name, reference: lead.name, seen: 'the audience, seen from the stage' })), matched: true,
+            left_out_cameras: cameras.filter(c => apart[c.id]).map(c => ({ id: c.id, name: c.name })) });
+        }
       } else if (on.id === 'check' && past > 1) {
         const count = todo().length + startCheck('record').problems.length;
         Object.assign(on, { state: count ? 'attention' : 'done', said: count ? `${count} thing${count === 1 ? '' : 's'} left for you` : 'Nothing found to do' });
@@ -1439,7 +1467,19 @@
   }
   function getReadyPost(body) {
     const run = S.getReady, going = run?.state === 'running', refuse = detail => answer({ detail }, 409);
-    if (!['start', 'stop', 'skip', 'clear'].includes(body?.do)) return answer({ detail: 'do is start (with beacon, true or false), stop, skip or clear' }, 400);
+    if (body?.do === 'leave_out') {
+      // The colours step's proposal accepted (getready.GetReady.accept): kept, and the step says the camera is left out.
+      const step = run?.steps.find(s => s.id === 'colours'), offer = (step?.proposals || []).find(p => p.id === body.camera);
+      if (!offer) return refuse('Get ready proposed no such camera to be left out of colour matching');
+      leaveOut(offer.id, `shows something else than ${offer.reference} (${offer.seen})`);
+      step.proposals = step.proposals.filter(p => p !== offer);
+      step.left_out_cameras = [...(step.left_out_cameras || []), { id: offer.id, name: offer.name }];
+      step.notes = step.notes.map(n => n.startsWith(`${offer.name}: `) ? `${offer.name}: ${LEFT_OUT}` : n);
+      if (!step.proposals.length) step.said = step.said.replace('. Not the rest', '');
+      if (step.state === 'attention' && step.matched && step.notes.every(n => n.endsWith(LEFT_OUT))) step.state = 'done';
+      save(); return answer(getReadyRead());
+    }
+    if (!['start', 'stop', 'skip', 'clear'].includes(body?.do)) return answer({ detail: 'do is start (with beacon, true or false), stop, skip, clear or leave_out' }, 400);
     if (body.do === 'start') {
       if (going) return refuse(`Get ready is already going on, started by ${run.by}`);
       if (S.calRun?.state === 'running') return refuse(`A calibration is going on (${S.calRun.said}): start this when it has finished`);
@@ -1773,7 +1813,10 @@
     return { ...base, on: set.on ?? base.on, auto: set.auto ?? base.auto, minutes: set.minutes ?? base.minutes, reference: 'reference' in set ? set.reference : base.reference, busy: false, doing: null,
       last, matched: c.matched || base.matched };
   }
-  function colourRead() { return { ...(S.answers['/api/colour'] || { cameras: [], job: null, filter: 'Camera colour match' }), chart: chartRead() }; }
+  function colourRead() {
+    const kept = S.answers['/api/colour'] || { cameras: [], job: null, filter: 'Camera colour match' };
+    return { ...kept, cameras: kept.cameras.map(c => ({ ...c, left_out: (S.leftOut || {})[c.id] || null })), chart: chartRead() };
+  }
   // What Before the show makes of it (preshow.chart).
   function chartItems(item, clock) {
     const chart = chartRead(), last = chart.last;
@@ -1881,7 +1924,9 @@
     // or as a colour run from the calibrate page here last did; the network camera with its own white balance held and
     // trimmed; the crowd camera, which faces the other way and never sees the chart, not matched.
     const matchedAt = S.colourAt || began - 600, lead = phones[0];
-    const colour = all.length < 2 || !lead ? [] : all.map(c => c === lead ? item(`colour:${c.id}`, `${c.name}: colour`, 'ready', `The camera the others are matched to, since ${clock(matchedAt)}. Its white balance and exposure are as they were then.`)
+    const apart = S.leftOut || {}, day = at => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    const colour = all.length < 2 || !lead ? [] : all.map(c => apart[c.id] ? item(`colour:${c.id}`, `${c.name}: colour`, 'idle', `Left out of colour matching: its view is its own (by ${apart[c.id].by}, ${day(apart[c.id].at)}). It keeps its own colours. Put it back on the Colour page.`)
+      : c === lead ? item(`colour:${c.id}`, `${c.name}: colour`, 'ready', `The camera the others are matched to, since ${clock(matchedAt)}. Its white balance and exposure are as they were then.`)
       : c.name === 'Crowd' ? item(`colour:${c.id}`, `${c.name}: colour`, 'todo', 'Not matched on the lens it uses now.', 'Calibrate colour from the calibrate page on a phone, held still where every camera sees it')
       : item(`colour:${c.id}`, `${c.name}: colour`, 'ready', `Matched to ${lead.name} at ${clock(matchedAt)} (ΔE ${[2.4, 3.1, 2.8, 3.6][c.slot % 4]} after, worst ${[5.2, 6.4, 5.9, 7.1][c.slot % 4]}), and its LUT is in OBS.${c.kind === 'network' ? ' Its own settings: 5600 K (red −2, blue +2), exposure automatic +1.' : ''} Its white balance and exposure are as they were then.`));
     const version = cams()?.manager_version || 'this release', dropped = phones.length > 2 ? phones[phones.length - 1] : null;
@@ -3653,6 +3698,26 @@
       Object.assign(plug, { on: body.on, checked: now() }); save(); return answer(cams().power);
     }
     if (path === '/api/power/plug' || path === '/api/power/login') { note('This is a demo: the plugs’ settings stay as they are, and no login is kept.'); return answer(cams().power); }
+    if (path === '/api/engine' && S.answers['/api/stream'] && Object.keys(body).some(k => k === 'stream' || k.startsWith('stream_'))) {
+      // The Live stream page (livestream.js): the choices are kept as a manager keeps them, but never a stream key
+      // somebody types here, only that there is one; nothing is streamed.
+      const s = S.answers['/api/stream'], out = s.out;
+      if ('stream_server' in body) {
+        const known = s.services.find(one => one.servers.some(at => at.url === body.stream_server));
+        const next = !body.stream_server ? null : known ? known.id : 'other';
+        if (next !== s.service || next === 'other') out.key_set = false;
+        let host = null; try { host = body.stream_server ? new URL(body.stream_server).host : null; } catch (error) { /* said as unknown */ }
+        Object.assign(s, { service: next, server: host, server_url: known ? body.stream_server : null }); out.server_set = !!next;
+      }
+      if ('stream_key' in body) out.key_set = !!body.stream_key;
+      if ('stream' in body) out.switched_on = !!body.stream;
+      if ('stream_width' in body) s.width = body.stream_width || 1920;
+      if ('stream_kbps' in body) s.kbps = body.stream_kbps;
+      if ('stream_overlay' in body) s.overlay = body.stream_overlay;
+      if ('stream_adapt' in body) out.adapts = body.stream_adapt;
+      if ('stream_single' in body) { s.single = body.stream_single; out.adapts = !s.single; }
+      save(); note('This is a demo: nothing is streamed, and a stream key typed here is not kept.'); return answer({ stream_out: out });
+    }
     if (path === '/api/keep-awake') { note('This is a demo: keeping the Mac awake is only shown, and the schedule stays as it is.'); return answer(cams().keep_awake || {}); }
     if (path === '/api/ai' && (typeof body.model === 'string' || String(body.run || '').startsWith('model:'))) {
       // The model this computer runs for the director (ai.py MODELS, AI assistance on the Director page): chosen as on a
@@ -3665,6 +3730,14 @@
         note(`In the demo no model runs: on a real manager a running model restarts as ${wanted.name}, and the director asks it by that name.`);
       } else { wanted.here = true; note(`In the demo nothing is downloaded: on a real manager ${wanted.name} (about ${wanted.gigabytes} GB) comes from its publisher’s page.`); }
       save(); return answer(report);
+    }
+    if (path === '/api/settings/recordings-folder') {
+      // Where the programme is recorded (routes/director.py): kept in the tab. There is no drive here to try.
+      const folder = typeof body.path === 'string' ? body.path.trim() : '';
+      if (!/^[/~]/.test(folder)) return answer({ detail: 'Use a full path such as /Volumes/My SSD/Programme or ~/Videos/Program' }, 400);
+      if (director().recording) return answer({ detail: 'Not now: the programme is being recorded' }, 409);
+      director().folder = folder; if (S.answers[path]) S.answers[path].folder = folder; save();
+      return answer({ folder, note: 'This is a demo: nothing is recorded. On a real manager new recordings go here.' });
     }
     if (path === '/api/director') return directorPost(body);
     if (path === '/api/start-check') return startFixPost(body);
@@ -3801,6 +3874,19 @@
       save(); return answer(calibrateRead());
     }
     // The colour chart by the beacon (chartwatch.py): read again, matched again, its settings, a camera's spot forgotten.
+    if (path === '/api/colour/left-out') {
+      // routes/colour.py's colour_left_out: left out of colour matching by the view, or put back.
+      const camera = (cams()?.cameras || []).find(c => c.id === body?.camera);
+      if (!camera || typeof body.left_out !== 'boolean') return answer({ detail: 'Expected camera (a paired camera) and left_out, true or false' }, 400);
+      if (body.left_out) { if (!(S.leftOut || {})[camera.id]) leaveOut(camera.id, 'left out on the Colour page'); }
+      else if (S.leftOut?.[camera.id]) {
+        delete S.leftOut[camera.id];
+        // Get ready's colours step no longer says it is left out (getready.GetReady.put_back).
+        const step = S.getReady?.steps.find(s => s.id === 'colours');
+        if (step?.left_out_cameras) { step.left_out_cameras = step.left_out_cameras.filter(c => c.id !== camera.id); step.notes = step.notes.filter(n => n !== `${camera.name}: ${LEFT_OUT}`); }
+      }
+      save(); return answer({ colour: colourRead() });
+    }
     if (path === '/api/colour/chart/check') { const c = chartState(); c.lastAt = now(); c.why = 'asked for on the Colour page'; save(); return answer({ colour: colourRead() }); }
     if (path === '/api/colour/chart/match') {
       const chart = chartRead(), last = chart.last, ids = body?.cameras === 'all' || body?.cameras === undefined ? null : body.cameras;

@@ -1,0 +1,10 @@
+/* Computer page: what the show costs this computer (hostload.py). Its chart, legend, tooltip and run table are styled
+   as the Temperatures page's (temperatures.css, loaded before this); only what that page does not have is here.
+   In a file of its own, not in the page: the manager's content security policy allows styling only from its own files. */
+#now { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin:12px 0; }
+#now .tile { border:1px solid #2c3e4f; border-radius:12px; padding:12px 14px; } #now .tile h3 { margin:0; font-size:14px; font-weight:600; color:#b7c6d4; }
+#now .tile b { display:block; font-size:30px; line-height:1.25; font-variant-numeric:tabular-nums; } #now .tile small { display:block; color:#b7c6d4; }
+#now .tile .held { color:inherit; font-weight:600; margin-top:4px; }
+#machine, #now-said, #runs-said, #show-old { color:#b7c6d4; } #counts { margin-top:12px; }
+.figures { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; } .figures th,.figures td { text-align:left; padding:6px 10px; border-bottom:1px solid #2c3e4f; } .figures th { color:#b7c6d4; font-weight:600; }
+.viz-root .panel-name { fill:var(--text-primary); font-size:13px; font-weight:600; } .viz-root .panel-said { fill:var(--text-secondary); }

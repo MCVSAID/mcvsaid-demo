@@ -1,8 +1,8 @@
 'use strict';
 // Get ready (getready.py), on the Show page under the readiness line: one press that opens OBS, makes the scenes it lacks,
-// arms and starts every phone, lines sound and picture up from the stage beacon, and says what is left. The manager does
-// it, whatever page is looked at meanwhile; this shows its steps, asks before the beacon may sound, and puts the beacon
-// run's questions (the colours) to whoever started it. It never says the show is ready: the readiness line above does.
+// arms and starts every phone, lines sound and picture up from the stage beacon, matches the cameras' colours, and says
+// what is left. The manager does it, whatever page is looked at meanwhile; this shows its steps, asks before the beacon may
+// sound, and puts the beacon run's questions to whoever started it (the colours are matched unasked, in a step of their own). It never says the show is ready: the readiness line above does.
 (() => {
   const panel = document.querySelector('#get-ready');
   if (!panel) return;
@@ -15,7 +15,8 @@
   async function begin() {
     const beacon = state.offer.beacon;
     const got = await window.concert.ask({ title: 'Get ready for the show?', ok: 'Get ready',
-      text: 'This opens OBS if it is closed, adds any camera scenes it lacks, arms every phone, sets its clock and starts its stream, then lines up sound and picture.\n\n'
+      text: (state.offer.without_obs ? 'The programme comes from the programme engine, so OBS is left closed. This arms every phone, sets its clock and starts its stream, then has the stage beacon read the phones’ clocks for the engine and matches the cameras’ colours.\n\n'
+        : 'This opens OBS if it is closed, adds any camera scenes it lacks, arms every phone, sets its clock and starts its stream, then lines up sound and picture and matches the cameras’ colours.\n\n')
         + 'It starts no recording and no live stream.' + (beacon ? '' : '\n\nNo stage beacon stands ready, so sound and picture are left for you to measure.'),
       fields: beacon ? [{ name: 'beacon', type: 'checkbox', value: true, label: `Let the stage beacon (${beacon.name}) sound: a hiss for about half a minute at a time, heard in the room, a few minutes from now` }] : [] });
     if (got) send({ do: 'start', beacon: !!got.beacon });
@@ -98,7 +99,8 @@
     const folds = Object.fromEntries([...panel.querySelectorAll('details')].map(d => [d.dataset.fold, d.open]));
     const focused = panel.contains(document.activeElement) ? document.activeElement.textContent : null;
     const parts = [node('h2', 'Get ready')];
-    if (!run) parts.push(node('p', 'One press before a show: opens OBS, starts every camera, lines up sound and picture, and lists what is left for you. It never starts a recording or a live stream.'));
+    if (!run) parts.push(node('p', offer.without_obs ? 'One press before a show: starts every camera, has the stage beacon read the phones’ clocks for the programme engine, matches the cameras’ colours, and lists what is left for you. OBS is left closed. It never starts a recording or a live stream.'
+      : 'One press before a show: opens OBS, starts every camera, lines up sound and picture, matches the cameras’ colours, and lists what is left for you. It never starts a recording or a live stream.'));
     const row = node('p', undefined, 'get-ready-row');
     if (going) {
       row.append(button('Stop', () => send({ do: 'stop' }), 'danger'));
@@ -119,6 +121,19 @@
         if (step.said) body.append(node('span', ` ${step.said}`));
         if (going && step.id === 'timing' && run.sounds_in !== null) body.append(node('span', `. It sounds in ${clock(run.sounds_in)}`));
         if (step.notes.length) { const notes = node('ul'); for (const note of step.notes) notes.append(node('li', note)); body.append(notes); }
+        // A camera the colour match found showing something else than the reference: proposed, never left out unasked (leftout.py).
+        if (!going) for (const offer of step.proposals || []) {
+          const ask = node('div', undefined, 'get-ready-ask'), choices = node('p', undefined, 'get-ready-row');
+          ask.append(node('p', `${offer.name} shows something else than ${offer.reference}${offer.seen ? ` (${offer.seen})` : ''}. Leave it out of colour matching?`));
+          choices.append(button('Leave it out', () => send({ do: 'leave_out', camera: offer.id }), 'primary'), node('small', ' It keeps its own colours, and later matches leave it alone. Put it back here or on the Colour page.'));
+          ask.append(choices); body.append(ask);
+        }
+        // A camera left out of colour matching can be put back from here too: the Colour page is the administrator's.
+        if (!going && step.left_out_cameras?.length) {
+          const back = node('p', undefined, 'get-ready-row');
+          for (const camera of step.left_out_cameras) back.append(button(`Put ${camera.name} back in colour matching`, () => putBack(camera)));
+          body.append(back);
+        }
         line.append(sign, body); list.append(line);
       }
       parts.push(list);
@@ -130,6 +145,13 @@
     panel.replaceChildren(...parts);
     for (const fold of panel.querySelectorAll('details')) if (fold.dataset.fold in folds) fold.open = folds[fold.dataset.fold];
     if (focused) [...panel.querySelectorAll('button, a, summary')].find(e => e.textContent === focused)?.focus({ preventScroll: true });
+  }
+
+  async function putBack(camera) {
+    busy = true; paint();
+    try { await api('/api/colour/left-out', { method: 'POST', body: JSON.stringify({ camera: camera.id, left_out: false }) }); said = `${camera.name} is back in colour matching: the next match takes it in.`; }
+    catch (error) { said = error.message; }
+    busy = false; refresh();
   }
 
   async function send(body) {

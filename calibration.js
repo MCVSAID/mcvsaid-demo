@@ -525,6 +525,15 @@
         }
         body.append(node('p', `Network cameras, timed by the beacon’s light as OBS shows it (phones watched: ${(net.phones || []).join(', ') || 'none'}):`), timed);
       }
+      // How late each network camera's pictures come to the programme engine, from the relay against the phones' light
+      // (stagebeacon.StageBeacon.late: camera_late_ms): the only timing of them a run makes with OBS closed.
+      const engineLate = last.late;
+      if (engineLate?.why) body.append(node('p', `The network cameras’ lateness for the programme engine was not read: ${engineLate.why}.`, 'bad'));
+      else if (engineLate && Object.keys(engineLate).length) {
+        const lates = node('ul');
+        for (const [name, c] of Object.entries(engineLate)) lates.append(node('li', `${name}: ${c.why ? `${c.late_ms != null ? `kept at ${c.late_ms} ms; ` : 'not read: '}${c.why}` : `${c.late_ms} ms late`}`, c.why && c.late_ms == null ? 'bad' : ''));
+        body.append(node('p', 'Network cameras, how late their pictures come to the programme engine (read from the camera relay):'), lates);
+      }
     }
     for (const [key, words] of [['corrects', 'Put a camera’s lip sync right by itself when its own lateness has moved'], ['auto', 'Measure by itself before the show (its hiss is then heard in the room every quarter of an hour, and after a stream restarts, until OBS records or streams)'],
       ['network', 'Time the network cameras against the phones by its light, with every run'],

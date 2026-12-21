@@ -633,3 +633,9 @@ body.nle-open { overflow:hidden; }
   .nle-main { grid-template-columns:1fr; } .nle-side { max-height:70vh; } .nle-main .nle-screen { aspect-ratio:16/9; flex:none; }
   .nle > .nle-timeline { max-height:none; }
 }
+/* The Live stream page (livestream.js): services and sizes as large choices, one picked. */
+#live-stream article { margin-bottom:1rem; } #live-stream article > label { display:block; margin:10px 0; } #live-stream input.wide { width:min(28em, 100%); box-sizing:border-box; } #live-stream select { max-width:100%; }
+#live-stream .stream-choices { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin:8px 0 12px; }
+#live-stream .stream-choice { display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:8px; min-height:44px; padding:8px 10px; border:1px solid #547087; border-radius:10px; cursor:pointer; }
+#live-stream .stream-choice small { grid-column:2; } #live-stream .stream-choice.chosen { border-color:#5fb4ee; background:#1d3547; } #live-stream .stream-choice.off { opacity:.55; cursor:default; } #live-stream .stream-choice input { margin:0; }
+#live-stream .stream-choice:focus-within { outline:2px solid #5fb4ee; }
