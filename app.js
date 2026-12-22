@@ -1931,7 +1931,7 @@ async function drawAll() {
           relaySystem.append(fromRow);
           // Phase 3: with the programme from the engine, Record records the engine's own programme (a .mov), OBS idle; its codec.
           const codecRow = node('p', ''), codec = document.createElement('select');
-          for (const [value, words] of [['h264', `H.264 at the programme’s own ${Math.round((engine.record_codec === 'h264' ? engine.record_kbps : 80000) / 1000)} Mb/s (as always)`], ['hevc', `HEVC at ${engine.record_codec === 'hevc' ? Math.round(engine.record_kbps / 1000) : 40} Mb/s in its place (half the space)`]]) {
+          for (const [value, words] of [['h264', `H.264 at the programme’s own ${Math.round((engine.record_codec === 'h264' ? engine.record_kbps : 60000) / 1000)} Mb/s`], ['hevc', `HEVC at ${engine.record_codec === 'hevc' ? Math.round(engine.record_kbps / 1000) : 40} Mb/s in its place (half the space)`]]) {
             const option = node('option', words); option.value = value; codec.append(option);
           }
           codec.value = engine.record_codec || 'h264'; codec.setAttribute('aria-label', 'The engine’s recording: codec');
