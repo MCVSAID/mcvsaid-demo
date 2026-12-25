@@ -110,9 +110,10 @@ function stalled(id) {
   const tile = tiles.get(id); if (!tile) return;
   tile.querySelector('img').hidden = true; const line = tile.querySelector('.said'); line.hidden = false; line.textContent = 'Waiting for its picture…';
 }
+// None while the page is hidden (another tab, a locked tablet): the manager then stops decoding them for this page.
 function pictures() {
   if (window.concertDemo?.feed) return;
-  const wanted = () => JSON.stringify({ cameras: [...tiles.keys()] });
+  const wanted = () => JSON.stringify({ cameras: document.hidden ? [] : [...tiles.keys()] });
   if (socket) { if (socketOpen && wanted() !== sent) { sent = wanted(); socket.send(sent); } return; }
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/operate/feeds`);
   socket.binaryType = 'arraybuffer';
@@ -132,6 +133,7 @@ function pictures() {
   };
   socket.onclose = () => { socket = null; socketOpen = false; setTimeout(pictures, 2000); };
 }
+document.addEventListener('visibilitychange', pictures);
 
 // One run at a time; asked again meanwhile, once more when done (concert.single).
 const refresh = window.concert.single(async () => {

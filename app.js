@@ -1469,12 +1469,48 @@ async function drawAll() {
       for (const [value, text] of [['person', 'the whole person (zooms least)'], ['waist', 'head to waist'], ['chest', 'head and chest'], ['face', 'the face (zooms most)'], ['chest_only', 'the chest'], ['hips', 'the waist and hips'], ['hands', 'the hands'], ['face_hands', 'the face and hands together']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.zoom_focus || 'person') === value; focusPick.append(option); }
       focusPick.onchange = () => direct({ zoom_focus: focusPick.value });
       focus.append(focusPick); settings.append(focus);
+      // A list of numbers to choose from, with the one set now among them even when it is not one of the usual.
+      const picker = (label, values, now, said, chosen) => {
+        const pick = document.createElement('select'); pick.setAttribute('aria-label', label);
+        for (const v of [...new Set([...values, ...(now == null ? [] : [Number(now)])])].sort((a, b) => a - b)) { const option = document.createElement('option'); option.value = v; option.textContent = said(v); option.selected = v === Number(now); pick.append(option); }
+        pick.onchange = () => chosen(Number(pick.value)); return pick;
+      };
       // The model and OBS share one graphics chip (modelpace.py): rest the model while OBS draws frames late because of it.
       if (director.pace && director.pace.watching && director.ai_tier !== 'none') {
         const pace = director.pace, paceRow = node('label', ''), paceBox = document.createElement('input'); paceBox.type = 'checkbox'; paceBox.checked = pace.easing;
         paceBox.onchange = () => direct({ ease_for_obs: paceBox.checked });
         const resting = pace.eased ? ` · resting ${pace.rest_per_second_of_work} s for each second it works${pace.at_most ? ' (the most allowed)' : ''}` : '';
         paceRow.append(paceBox, node('span', ` Rest the model while OBS draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); settings.append(paceRow);
+        // How far the easing may go: the share of frames the model's work may make late, and the longest rest.
+        const limits = node('label', 'Allow ');
+        const allowPick = picker('Share of frames the model may make late', [0.5, 1, 2, 5], pace.allowed_percent, v => `${v}%`, v => direct({ ease_late_percent: v }));
+        const mostPick = picker('Longest rest for each second of work', [1, 2, 3, 4, 6], pace.most_rest, v => `${v} s`, v => direct({ ease_most_rest: v }));
+        allowPick.disabled = mostPick.disabled = !pace.easing;
+        limits.append(allowPick, node('span', ' of frames late from the model’s work, resting it at most '), mostPick, node('span', ' for each second it works.')); settings.append(limits);
+      }
+      // The model's pace by hand (modelpace.py): a rest after every answer whatever OBS or the engine is drawing, the two
+      // kinds of question taking turns, and the width of the pictures it is shown (smaller is fewer tokens, less of the chip).
+      if (director.pace && director.ai_tier !== 'none') {
+        const pace = director.pace;
+        const restRow = node('label', 'Rest the model ');
+        restRow.append(picker('Rest after each answer', [0, 0.5, 1, 1.5, 2, 3, 5], pace.rest_seconds, v => v ? `${v} s` : 'not at all', v => direct({ ai_rest_seconds: v })),
+          node('span', ' after each answer, whatever the programme is drawing (each question takes about a second or two).')); settings.append(restRow);
+        const turnsRow = node('label', ''), turnsBox = document.createElement('input'); turnsBox.type = 'checkbox'; turnsBox.checked = pace.one_at_a_time;
+        turnsBox.onchange = () => direct({ ai_one_at_a_time: turnsBox.checked });
+        turnsRow.append(turnsBox, node('span', ' Ask the model one thing at a time (shot ratings and zooms take turns; always so while it rests)')); settings.append(turnsRow);
+        const widthRow = node('label', 'Show the model pictures ');
+        widthRow.append(picker('Width of the pictures the model is shown', [320, 384, 448, 512, 640], pace.frame_width, v => `${v} wide`, v => direct({ ai_frame_width: v })),
+          node('span', ': smaller is quicker and lighter on the graphics chip, but the model sees less.')); settings.append(widthRow);
+        // An empty room (director.py stage_quiet): every camera rated 0 for a while, and the model is asked only now and then.
+        const empty = pace.empty_room;
+        if (empty) {
+          const emptyRow = node('label', 'When every camera has been rated 0 for ');
+          emptyRow.append(picker('How long every camera is rated 0 before the room is taken as empty', [0, 30, 60, 120, 300], empty.after_seconds, v => v ? (v < 120 ? `${v} s` : `${v / 60} min`) : 'off: always full pace', v => direct({ ai_empty_after_seconds: v })),
+            node('span', ', ask the model only every '),
+            picker('Seconds between two ratings in an empty room', [8, 10, 12, 15, 20, 30], empty.every_seconds, v => `${v} s`, v => direct({ ai_empty_every_seconds: v })),
+            node('span', `: the shots still go round, and anything heard or seen of someone brings it back at once.${empty.empty ? ' The room is empty now.' : empty.awake_by ? ` Not empty: ${empty.awake_by}.` : ''}`));
+          settings.append(emptyRow);
+        }
       }
       // Following the performer's eyes: the camera they look into goes on air. Scored on this computer from the phones' pictures.
       if (director.gaze) {
@@ -1624,6 +1660,10 @@ async function drawAll() {
           pressing.className = 'recording-warning'; program.append(pressing);
         } else if (pace && pace.no_help && pace.said) program.append(node('small', `${pace.said}: resting the model would not help, so it is not rested.`));
         else if (pace && pace.rest_seconds > 0) program.append(node('small', `The model rests ${pace.rest_seconds} s after each question (director_ai_rest_seconds).`));
+        // An empty room: said whatever else is said of the model's pace, as is its last waking.
+        const room = pace && pace.empty_room;
+        if (room && room.empty) program.append(node('small', `The room is empty: every camera rated 0 for ${clock(room.nobody_for_seconds || 0)}, so the model is asked only every ${room.every_seconds} s and the shots go round without it.`));
+        else if (room && room.woke && nowSeconds - room.woke.at < 60) program.append(node('small', `The room woke ${Math.round(nowSeconds - room.woke.at)} s ago (${room.woke.why}): the model is asked at full pace again.`));
       }
       // The outgoing stream: OBS's own, to whatever service is set up in OBS, or while the programme comes from the
       // programme engine, the engine's (phase 3 step 2; concert.streamWords).
@@ -2032,7 +2072,7 @@ async function drawAll() {
     // Camera files (PC recordings): each camera's whole stream kept while the programme is recorded, for its own file and the EDL.
     await paint(relayFiles, relay, async (relayFiles) => {
       relayFiles.replaceChildren(node('h2', 'Camera files: each camera’s own file'));
-      relayFiles.append(node('p', 'With this on, the camera relay keeps each camera’s stream while the programme is recorded. When the recording stops, each camera gets its own file of it beside the programme, at the stream’s own quality, with the cuts as an edit (EDL) that a videographer can open, change or re-cut.'));
+      relayFiles.append(node('p', 'With this on, the camera relay keeps each camera’s stream while the programme is recorded. When the recording stops, each camera gets its own file of it beside the programme, at the stream’s own quality, with the cuts as an edit (EDL), and every camera in time on one timeline (multicam) for Final Cut, Premiere or Resolve, that a videographer can open, change or re-cut.'));
       relayFiles.append(node('p', 'It takes disk space: about 3 GB an hour per camera at 1080p, 5 GB at 1440p and 11 GB at 4K, and as much again for one camera at a time while the files are being made. The readiness check counts it when this is on.'));
       const label = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!relay.files;
       box.disabled = !relay.enabled;
@@ -2268,6 +2308,11 @@ async function drawAll() {
       const mixLate = (answer.system?.checks || []).find(check => check.id === 'programme_mix' && check.status !== 'ok' && check.detail.includes('start the mix afresh'));
       if (mixLate) readyPanel.append(mixRestartButton(Boolean(director?.recording || director?.streaming)));
       if (mixRestartSaid && (mixLate || mixRestartSaid.startsWith('The mix was not'))) readyPanel.append(node('p', mixRestartSaid));
+      // The light no longer the one the colour LUTs in use were made in (lightsetups.py): said whether or not the rest
+      // is unfolded, with the way to the Colour page, where every camera is put on another setup with one press.
+      const lightMoved = (answer.system?.checks || []).find(check => check.id === 'colour_light' && check.status !== 'ok');
+      if (lightMoved && !(ready.state === 'fail' || readyOpen)) { const line = node('p', `! ${lightMoved.label}: ${lightMoved.detail} `); line.className = 'warn'; readyPanel.append(line); }
+      if (lightMoved && role === 'admin') { const go = document.createElement('a'); go.href = '/colour'; go.textContent = 'Colour page › Lighting setups'; readyPanel.append(go); }
     }, { loose: true });
     // Actions for every camera at once.
     const fleet = document.querySelector('#fleet');
@@ -2370,7 +2415,7 @@ async function drawAll() {
         if (files) {
           const problems = Object.entries(files.problems || {});
           const line = node('p', files === 'being made' || files.state === 'making' ? 'Each camera’s own file of it, and the edit (EDL), are being made…'
-            : files.state === 'made' ? `Camera files: ${files.cameras} in “${files.folder}”, with the cuts as an edit in ${files.edl}${problems.length ? `. Not made: ${problems.map(([name, why]) => `${name} (${why})`).join('; ')}` : ''}.`
+            : files.state === 'made' ? `Camera files: ${files.cameras} in “${files.folder}”, with the cuts as an edit in ${files.edl}${files.multicam ? `, and every camera on one timeline in ${files.multicam.fcpxml} (Final Cut) and ${files.multicam.xml} (Premiere, Resolve)` : ''}${problems.length ? `. Not made: ${problems.map(([name, why]) => `${name} (${why})`).join('; ')}` : ''}.`
             : `The camera files could not be made: ${files.problem}`);
           if (files.state === 'failed' || problems.length) line.className = 'recording-warning';
           item.append(line);
@@ -2766,7 +2811,10 @@ async function drawAll() {
         picture.append(queueRow, node('small', 'How much the phone keeps waiting while the Wi-Fi stalls (at 4K with sound), before it drops the oldest. With the relay pacing the cameras, 128 lets a stall of up to about 1.5 s arrive late rather than go missing; afterwards the phone sends what it kept in a burst. Stop the stream to change it.' + (queued == null ? ' This phone does not say its queue until camera app 0.9.80: 32 unless changed.' : '')));
         // Stream picture size. Larger pictures cost heat on the phone and Wi-Fi for everyone.
         if (t.capabilities?.video_heights) {
-          const sizes = { 1080: ['1080p · 7 Mbps', 7], 1440: ['1440p · 12 Mbps', 12], 2160: ['4K · 25 Mbps', 25] };
+          // Each size's usual rate in the stream's codec: HEVC needs about 40% fewer bits (docs/HEVC_CAMERAS.md).
+          const hevc = t.video_codec === 'hevc';
+          const sizes = hevc ? { 1080: ['1080p · HEVC 4 Mbps', 4], 1440: ['1440p · HEVC 8 Mbps', 8], 2160: ['4K · HEVC 15 Mbps', 15] }
+            : { 1080: ['1080p · 7 Mbps', 7], 1440: ['1440p · 12 Mbps', 12], 2160: ['4K · 25 Mbps', 25] };
           const size = document.createElement('select'); size.setAttribute('aria-label', 'Stream picture size');
           for (const height of t.capabilities.video_heights) if (sizes[height]) { const option = node('option', sizes[height][0]); option.value = height; option.selected = height === (t.video_height ?? 1080); size.append(option); }
           size.disabled = !camera.online || busy.has(camera.id) || capturing;
@@ -2780,6 +2828,19 @@ async function drawAll() {
           };
           const sizeRow = node('label', 'Stream size '); sizeRow.append(size);
           picture.append(sizeRow, node('small', 'Stream picture size at 30 fps. Stop the stream and recording to change it.'));
+          // The stream's codec, where the phone has a hardware HEVC encoder (camera app 0.9.106 on). Its own recording stays H.264.
+          if (t.capabilities?.video_codecs?.includes('hevc')) {
+            const codec = document.createElement('select'); codec.setAttribute('aria-label', 'Stream codec');
+            for (const [value, label] of [['h264', 'H.264'], ['hevc', 'HEVC (H.265)']]) { const option = node('option', label); option.value = value; option.selected = value === (t.video_codec ?? 'h264'); codec.append(option); }
+            codec.disabled = size.disabled;
+            codec.onchange = async () => {
+              const label = codec.value === 'hevc' ? 'HEVC' : 'H.264';
+              if (!await concert.sure(`${camera.name}: send its stream in ${label}, at that codec's usual rate for its size? It applies the next time the stream starts.`)) { refresh(); return; }
+              send(camera, 'settings.update', { video_codec: codec.value }, `Set stream to ${label}`);
+            };
+            const codecRow = node('label', 'Stream codec '); codecRow.append(codec);
+            picture.append(codecRow, node('small', 'HEVC carries the same picture in about 40% fewer bits, so less Wi-Fi airtime; still on trial. The phone keeps recording its own file in H.264. Stop the stream and recording to change it.'));
+          }
         }
         // The picture turned round, for a phone mounted upside down (with a gimbal or without). Portrait is set on the phone,
         // or by an X3 that rolled it there; a portrait picture is offered the way back to landscape, since a landscape

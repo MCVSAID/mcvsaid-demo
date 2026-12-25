@@ -5,6 +5,8 @@
 // "split Keys and Drum Cam" is a command rather than a wish (chatsplit.py): the manager cuts to that split screen and says so.
 // A wish already sent this show can be sent again: Again under it in the chat sends it as it was, and the up arrow in
 // the empty box brings earlier wishes back into it, to change before sending.
+// A minute after a wish starts moving shots the director asks "Is this better?" under it, once: Better keeps it, Too much
+// halves how far it moves the ratings, Undo clears it (a cycling wish: Better or Undo).
 //
 // Wide screens: a panel down the right, shut to a narrow strip with its button. Tablets: the same panel over the page,
 // opened from a button at the right edge. Phones: a sheet from the bottom, opened from a button above the bottom bar.
@@ -56,6 +58,14 @@
       const id = again.closest('li').dataset.id, text = sent().find(m => m.id === id)?.text;
       if (text && await say(text)) [...box.querySelectorAll('.chat-log button.again')].pop()?.focus({ preventScroll: true });     // the log was redrawn: on to the newest
     });
+    // The answers to "Is this better?".
+    box.querySelector('.chat-log').addEventListener('click', async event => {
+      const choice = event.target.closest('button.answer'); if (!choice || sending) return;
+      sending = true; box.classList.add('sending');
+      try { draw(await call({ answer: { wish: choice.dataset.wish, said: choice.dataset.said } })); }
+      catch (error) { problem = error.message; redraw = true; state ? draw(state) : note(problem, true); }
+      finally { sending = false; box.classList.remove('sending'); }
+    });
     // The chat stays at its newest line while it is there, as the panel opens, the page is resized or the brief is opened.
     const log = box.querySelector('.chat-log');
     log.addEventListener('scroll', () => { pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 40; });
@@ -99,7 +109,7 @@
   }
 
   /** The wishes typed this show, oldest first: not the lines the chat wrote when the brief was changed. */
-  function sent() { return (state?.messages || []).filter(m => m.who === 'you' && !m.brief); }
+  function sent() { return (state?.messages || []).filter(m => m.who === 'you' && !m.brief && !m.feedback); }
 
   /** Sends a wish, typed or sent again. Answers whether the manager took it. */
   async function say(words) {
@@ -163,7 +173,9 @@
     // The chat itself.
     const log = box.querySelector('.chat-log');
     const last = data.messages[data.messages.length - 1]?.id, had = before?.messages?.[before.messages.length - 1]?.id;
-    if (!before || redraw || last !== had || data.show.id !== before.show.id) {
+    const live = new Set(data.wishes.map(w => w.id)), asked = m => m.ask && !m.answered && live.has(m.ask);
+    const waiting = data.messages.filter(asked).map(m => m.id).join(), waited = (before?.messages || []).filter(m => m.ask && !m.answered && (before.wishes || []).some(w => w.id === m.ask)).map(m => m.id).join();
+    if (!before || redraw || last !== had || data.show.id !== before.show.id || waiting !== waited) {
       redraw = false;
       const atFoot = pinned;
       log.replaceChildren();
@@ -172,7 +184,15 @@
         const item = el('li', null, `msg ${message.who}${message.system ? ' system' : ''}${message.brief ? ' brief' : ''}`);
         const time = el('time', clock(message.at)); time.dateTime = new Date(message.at * 1000).toISOString();
         item.append(el('span', message.text, 'text'));
-        if (message.who === 'you' && !message.brief) {
+        if (asked(message)) {
+          const row = el('span', null, 'answers'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Is this better?');
+          const labels = { better: 'Better', too_much: 'Too much', undo: 'Undo' };
+          for (const said of message.choices || Object.keys(labels)) {
+            const choice = el('button', labels[said] || said, 'answer'); choice.type = 'button'; choice.dataset.wish = message.ask; choice.dataset.said = said;
+            row.append(choice);
+          }
+          item.append(row, time);
+        } else if (message.who === 'you' && !message.brief && !message.feedback) {
           const again = el('button', 'Again', 'again'); again.type = 'button'; again.disabled = data.ai_tier === 'none';
           again.title = 'Send this wish again'; again.setAttribute('aria-label', `Send again: “${message.text}”`);
           const foot = el('span', null, 'foot'); foot.append(again, time);

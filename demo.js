@@ -136,7 +136,14 @@
     found.sort((a, b) => b[0].length - a[0].length);
     return found.find(([word]) => has(text, word)) || null;
   }
-  function chatActive() { const c = chat(); c.wishes = c.wishes.filter(w => w.until > now() || (said('director', `Wish expired: “${w.text}”`, { system: true }), false)); return c.wishes.sort((a, b) => b.at - a.at); }
+  function chatActive() { const c = chat(); c.wishes = c.wishes.filter(w => w.until > now() || (said('director', `Wish expired: “${w.text}”`, { system: true }), false)); chatAsk(); return c.wishes.sort((a, b) => b.at - a.at); }
+  // "Is this better?": a minute after a wish first moved a shot, once, one question at a time (SceneChat.asking).
+  function chatAsk() {
+    const c = chat(); if (c.messages.some(m => m.ask && !m.answered && c.wishes.some(w => w.id === m.ask))) return;
+    const w = [...c.wishes].sort((a, b) => b.at - a.at).find(x => x.moved_at && !x.asked && now() - x.moved_at >= 60);
+    if (!w || w.until - now() < 60) return;
+    w.asked = now(); said('director', `Is this better? “${w.text}”`, { ask: w.id, choices: w.topic === 'cycle' ? ['better', 'undo'] : ['better', 'too_much', 'undo'] });
+  }
   // The split command (chatsplit.py): "split Keys and Drum Cam" puts the two on air side by side ("split keys, drums and
   // bass" those three, up to nine), and is no wish.
   function chatCamera(words) {
@@ -212,13 +219,24 @@
     const c = chat(); if (!c || !where) return;
     const latest = [...c.wishes].sort((a, b) => b.at - a.at)[0];
     if (!latest || S.chatNoted === latest.id || now() - latest.at > 180) return;
-    S.chatNoted = latest.id; said('director', `Cut to ${where}: rated best by the model.`, { system: true });
+    S.chatNoted = latest.id; latest.moved_at = latest.moved_at || now(); said('director', `Cut to ${where}: rated best by the model.`, { system: true });
   }
   function chatPost(body) {
     const c = chat(); if (!c) return answer({ detail: 'Not in the demo' }, 404);
     if ('say' in body) return chatSay(String(body.say || ''));
     let reply = null;
-    if ('clear' in body) {
+    if ('answer' in body) {
+      const a = body.answer || {}, w = chatActive().find(x => x.id === a.wish), labels = { better: 'Better', too_much: 'Too much', undo: 'Undo' };
+      if (!labels[a.said]) return answer({ detail: 'The answer is better, too_much or undo' }, 400);
+      if (!w) return answer({ detail: 'That wish is no longer in force' }, 404);
+      c.messages.forEach(m => { if (m.ask === w.id && !m.answered) m.answered = a.said; });
+      const mine = said('you', labels[a.said], { feedback: true, to: w.id });
+      let text;
+      if (a.said === 'better') text = `Good: keeping “${w.text}”.`;
+      else if (a.said === 'too_much') { w.scale = (w.scale || 1) / 2; text = `Halved: “${w.text}” now moves its cameras’ ratings by ${3 * w.scale}.`; }
+      else { c.wishes = c.wishes.filter(x => x !== w); text = `Undone: “${w.text}”.` + (c.wishes.length ? '' : ' Back to the brief.'); }
+      reply = said('director', text, { to: mine.id });
+    } else if ('clear' in body) {
       const active = chatActive(), hit = active.filter(w => body.clear === 'all' || w.id === body.clear);
       c.wishes = active.filter(w => !hit.includes(w));
       reply = said('director', body.clear === 'all' ? (hit.length ? 'Cleared. Back to the brief.' : 'Nothing to clear.') : `Cleared: “${hit[0]?.text || ''}”`);
@@ -1339,7 +1357,7 @@
       // Its hiss played louder by itself when a run did not hear it clearly (stagebeacon.StageBeacon.run): the demonstration's
       // cameras all hear it as it comes, so no run is made once more, and the level it is played at is the one chosen.
       level_auto: S.beaconLevelAuto ?? base.level_auto ?? true, level_now_db: S.beaconLevel ?? base.level_db, level_found: null,
-      network: S.beaconNetwork ?? base.network ?? true, network_minutes: S.beaconNetworkMinutes ?? base.network_minutes ?? 15, mix: mixFacts(beacons),
+      network: S.beaconNetwork ?? base.network ?? true, network_minutes: S.beaconNetworkMinutes ?? base.network_minutes ?? 0, mix: mixFacts(beacons),
       clock_running: beacons.find(b => b.clock)?.name || null, reading_minutes: S.beaconReadingMinutes ?? base.reading_minutes ?? 15, reading_choices: base.reading_choices || [0, 5, 10, 15, 30] };
   }
   function stopBeacon() {
@@ -1815,7 +1833,27 @@
   }
   function colourRead() {
     const kept = S.answers['/api/colour'] || { cameras: [], job: null, filter: 'Camera colour match' };
-    return { ...kept, cameras: kept.cameras.map(c => ({ ...c, left_out: (S.leftOut || {})[c.id] || null })), chart: chartRead() };
+    return { ...kept, cameras: kept.cameras.map(c => ({ ...c, left_out: (S.leftOut || {})[c.id] || null })), chart: chartRead(), ...setupsRead(kept) };
+  }
+  // Lighting setups (lightsetups.py): as recorded, with what has been made, switched, renamed and deleted here since.
+  // The demonstration's light never changes, so nothing warns.
+  function setupsState(kept) {
+    if (!S.setups) {
+      const recorded = (kept || S.answers['/api/colour'] || {}).setups || [];
+      S.setups = { list: recorded.map(s => ({ ...s, cameras: s.cameras.map(c => ({ ...c })) })), limits: (kept?.light || S.answers['/api/colour']?.light || {}).limits || { stops: 1, warmth: 0.3, seconds: 180 } };
+    }
+    return S.setups;
+  }
+  function setupsRead(kept) {
+    const s = setupsState(kept);
+    return { setups: [...s.list].sort((a, b) => (b.in_use - a.in_use) || ((b.used || 0) - (a.used || 0))), light: { latest: null, warning: null, limits: s.limits } };
+  }
+  function setupUse(name) {
+    const s = setupsState(), setup = s.list.find(x => x.name === name);
+    if (!setup) return null;
+    for (const x of s.list) x.in_use = x === setup;
+    setup.used = now();
+    return Object.fromEntries(setup.cameras.map(c => [c.id, c.lut ? { lut: c.lut, lens: c.lens, when: c.when } : { none: c.reference ? 'the camera the others were matched to: no LUT needed' : 'no LUT in this setup: it shows its own colours' }]));
   }
   // What Before the show makes of it (preshow.chart).
   function chartItems(item, clock) {
@@ -2939,6 +2977,11 @@
       // The picture turned round; in the demo the pictures are drawn, so they stay as they are.
       t.rotation = body.parameters.rotation; note('In the demo the pictures are drawn, so they are not turned round.');
     }
+    else if (what === 'settings.update' && ['h264', 'hevc'].includes((body.parameters || {}).video_codec)) {
+      // The stream's codec (docs/HEVC_CAMERAS.md), at that codec's usual rate for the size; kept, as the phone keeps it.
+      t.video_codec = body.parameters.video_codec;
+      t.video_bitrate_mbps = t.video_codec === 'hevc' ? (t.video_height >= 2160 ? 15 : t.video_height >= 1440 ? 8 : 4) : (t.video_height >= 2160 ? 25 : t.video_height >= 1440 ? 12 : 7);
+    }
     else if (what === 'settings.update' && 'latency_ms' in (body.parameters || {})) {
       // The SRT latency the phone asks for: kept, as the phone keeps it; in the demo nothing is sent over Wi-Fi.
       capture.srtLatencyMs = t.srt_latency_ms = Number(body.parameters.latency_ms);
@@ -2993,6 +3036,9 @@
     }
     if (body.nudge === 'quiet') d.nudge_quiet = true;       // "Not this show"
     if (typeof body.ease_for_obs === 'boolean' && d.pace) d.pace.easing = body.ease_for_obs;     // rest the model while OBS draws late (modelpace.py)
+    // An empty room's pace (director.py stage_quiet): how long every camera is rated 0 first, and how often the model is then asked.
+    if (d.pace && d.pace.empty_room && typeof body.ai_empty_after_seconds === 'number') { d.pace.empty_room.after_seconds = body.ai_empty_after_seconds; d.pace.empty_room.on = body.ai_empty_after_seconds > 0; }
+    if (d.pace && d.pace.empty_room && typeof body.ai_empty_every_seconds === 'number') d.pace.empty_room.every_seconds = body.ai_empty_every_seconds;
     if (body.camera_focus && typeof body.camera_focus === 'object') focusPost(body.camera_focus);
     if (typeof body.audio_cues_from_desk === 'boolean') { S.deskCuesOff = !body.audio_cues_from_desk; directorSound(); }
     if (Array.isArray(body.favoured_splits)) d.favoured_splits = body.favoured_splits.filter(p => Array.isArray(p) && p.length === 2).map(p => [...p].sort());
@@ -3886,6 +3932,43 @@
         if (step?.left_out_cameras) { step.left_out_cameras = step.left_out_cameras.filter(c => c.id !== camera.id); step.notes = step.notes.filter(n => n !== `${camera.name}: ${LEFT_OUT}`); }
       }
       save(); return answer({ colour: colourRead() });
+    }
+    if (path === '/api/colour/setups') {
+      // routes/colour.py's colour_setup_make: a new setup, empty, and every camera put on it when asked.
+      const name = typeof body?.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+      if (!name || name.length > 60) return answer({ detail: 'Give the setup a name: “day”, “lamp”, “stage wash”' }, 400);
+      const s = setupsState();
+      if (s.list.some(x => x.name.toLowerCase() === name.toLowerCase())) return answer({ detail: `There is already a setup called ${name}` }, 400);
+      s.list.push({ name, note: '', made: now(), used: null, in_use: false, cameras: (cams()?.cameras || []).map(c => ({ id: c.id, name: c.name, lut: null, lens: null, when: null, reference: false, light: false, none: 'no LUT in this setup' })) });
+      const said = body.use ? setupUse(name) : null; save();
+      return answer({ setup: name, ...(said ? { cameras: said, obs: null } : {}), colour: colourRead() });
+    }
+    if (path === '/api/colour/setups/use') {
+      const said = setupUse(body?.name);
+      if (!said) return answer({ detail: `No setup called ${body?.name}` }, 409);
+      save(); return answer({ setup: body.name, cameras: said, obs: null, colour: colourRead() });
+    }
+    if (path === '/api/colour/setups/rename') {
+      const s = setupsState(), setup = s.list.find(x => x.name === body?.name), to = typeof body?.to === 'string' ? body.to.trim() : '';
+      if (!setup || !to) return answer({ detail: setup ? 'Give the setup a name' : `No setup called ${body?.name}` }, 400);
+      setup.name = to; save(); return answer({ setup: to, colour: colourRead() });
+    }
+    if (path === '/api/colour/setups/delete') {
+      const s = setupsState(), setup = s.list.find(x => x.name === body?.name);
+      if (!setup || setup.in_use) return answer({ detail: setup ? 'The setup in use cannot be deleted: put the cameras on another first' : `No setup called ${body?.name}` }, 400);
+      s.list = s.list.filter(x => x !== setup); save(); return answer({ colour: colourRead() });
+    }
+    if (path === '/api/colour/setups/light') {
+      const setup = setupsState().list.find(x => x.in_use);
+      if (!setup) return answer({ detail: 'No lighting setup yet: match the cameras first' }, 409);
+      const done = setup.cameras.filter(c => c.lut || c.reference).map(c => c.id);
+      for (const c of setup.cameras) if (done.includes(c.id)) c.light = true;
+      save(); return answer({ cameras: done, colour: colourRead() });
+    }
+    if (path === '/api/colour/setups/settings') {
+      const ranges = { stops: [0.2, 5], warmth: [0.05, 2], seconds: [0, 3600] };
+      if (!body || !Object.keys(body).length || Object.keys(body).some(k => !(k in ranges) || typeof body[k] !== 'number' || body[k] < ranges[k][0] || body[k] > ranges[k][1])) return answer({ detail: 'Settings are stops, warmth and seconds' }, 400);
+      Object.assign(setupsState().limits, body); save(); return answer({ colour: colourRead() });
     }
     if (path === '/api/colour/chart/check') { const c = chartState(); c.lastAt = now(); c.why = 'asked for on the Colour page'; save(); return answer({ colour: colourRead() }); }
     if (path === '/api/colour/chart/match') {

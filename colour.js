@@ -12,8 +12,9 @@
   const boxes = {};                    // camera id -> [x0, y0, x1, y1]: the view the cameras share, for matching without a chart
   const boxStart = {};                 // camera id -> the first corner of a box being drawn
   const form = { wb_mode: 'kelvin', wb_kelvin: 5600, wb_preset: 'daylight', ae_mode: 'lock', ae_compensation: 0, exposure_us: 16667, iso: 200, kind: 'scene', reference: 'chart' };
-  const status = node('div', ''), settings = node('div', ''), calibration = node('div', ''), chart = node('div', ''), message = node('p', '');
-  panel.append(node('h2', 'Colour'), settings, status, chart, calibration, message);
+  const status = node('div', ''), settings = node('div', ''), calibration = node('div', ''), chart = node('div', ''), setups = node('div', ''), message = node('p', '');
+  panel.append(node('h2', 'Colour'), setups, settings, status, chart, calibration, message);
+  let newSetup = '';
 
   async function ask(path, body, done) {
     busy = true; said = 'Working…'; paint();
@@ -303,10 +304,64 @@
     chart.append(read, all);
   }
 
+  // -- lighting setups: a set of LUTs for each light, one press to put every camera on one (lightsetups.py) ----------
+  const setupSaid = answer => {
+    const lines = Object.entries(answer.cameras || {}).map(([id, r]) => `${named(id)}: ${r.lut ? `its LUT from ${when(r.when)}` : r.none}`);
+    const obs = answer.obs?.problem ? ` OBS: ${answer.obs.problem}.` : '';
+    return `Every camera on “${answer.setup}”. ${lines.join(' · ')}.${obs}`;
+  };
+  function paintSetups() {
+    setups.replaceChildren(node('h3', 'Lighting setups'));
+    const list = state.setups || [], light = state.light || {}, warning = light.warning, latest = light.latest;
+    setups.append(node('small', 'A colour match is of the light it was made in. Each match is kept in the setup in use; another setup keeps its own LUTs, made in its own light. Putting the cameras on a setup changes every camera’s LUT at once, in the programme engine within a second and in OBS while it is open. A camera with no LUT in a setup shows its own colours.'));
+    if (warning) { const w = node('p', `! ${warning.said}`); w.className = 'recording-warning'; setups.append(w); }
+    if (!list.length) setups.append(node('p', 'None yet: the first colour match makes one, named from the light it was made in.'));
+    for (const setup of list) {
+      const box = node('div', ''); box.className = 'colour-setup';
+      const fit = latest?.setups?.[setup.name];
+      const title = node('p', ''); title.append(node('strong', setup.name), node('span', setup.in_use ? ' · in use' : ` · last used ${when(setup.used || setup.made)}`),
+        node('span', fit ? ` · the light now ${fit.score < 1 ? 'fits it' : 'is not its'} (${fitWords(fit)})` : ''));
+      box.append(title);
+      if (setup.note) box.append(node('small', setup.note));
+      box.append(node('p', setup.cameras.map(c => `${c.name}: ${c.lut ? `LUT from ${when(c.when)}${c.light ? '' : ', its light not kept'}` : c.reference ? 'the reference, no LUT needed' : c.none}`).join(' · ')));
+      const actions = node('p', '');
+      if (!setup.in_use) {
+        const use = node('button', `Put every camera on “${setup.name}”`); use.disabled = busy;
+        use.onclick = () => ask('/api/colour/setups/use', { name: setup.name }, setupSaid);
+        const drop = node('button', 'Delete'); drop.disabled = busy;
+        drop.onclick = async () => { if (await concert.sure(`Delete the setup “${setup.name}” and its colour matches? Its LUT files are removed a week from now.`)) ask('/api/colour/setups/delete', { name: setup.name }, () => `“${setup.name}” deleted.`); };
+        actions.append(use, node('span', ' '), drop, node('span', ' '));
+      } else {
+        const noted = node('button', 'The light now is this setup’s'); noted.disabled = busy;
+        noted.title = 'Keep the light the cameras see now as what this setup’s LUTs are for: for a setup made before its light was kept, or when the LUTs have been judged by eye to suit this light';
+        noted.onclick = () => ask('/api/colour/setups/light', {}, answer => `The light now kept as “${setup.name}”’s, for ${answer.cameras.map(named).join(', ')}.`);
+        actions.append(noted, node('span', ' '));
+      }
+      const rename = node('button', 'Rename'); rename.disabled = busy;
+      rename.onclick = async () => {
+        const got = await concert.ask({ title: `Rename “${setup.name}”`, fields: [{ name: 'to', label: 'New name', value: setup.name }], ok: 'Rename' });
+        if (got && got.to.trim() && got.to.trim() !== setup.name) ask('/api/colour/setups/rename', { name: setup.name, to: got.to.trim() }, answer => `Renamed “${answer.setup}”.`);
+      };
+      actions.append(rename); box.append(actions); setups.append(box);
+    }
+    const make = node('p', 'A new setup, for another light: ');
+    const name = document.createElement('input'); name.type = 'text'; name.maxLength = 60; name.size = 16; name.placeholder = 'day, lamp, stage wash'; name.value = newSetup; name.setAttribute('aria-label', 'The new setup’s name');
+    name.oninput = () => { newSetup = name.value; };
+    const go = node('button', 'Make it and put every camera on it'); go.disabled = busy;
+    go.onclick = async () => {
+      const wanted = name.value.trim(); if (!wanted) return;
+      if (!await concert.sure(`Make “${wanted}” and put every camera on it? Until the cameras are matched in this light (Fix colours, or Calibrate colour), each shows its own colours, with no LUT. The setup in use now keeps its LUTs.`)) return;
+      newSetup = ''; ask('/api/colour/setups', { name: wanted, use: true }, answer => `${setupSaid(answer)} Match the cameras now: the match is kept in “${answer.setup}”.`);
+    };
+    make.append(name, node('span', ' '), go); setups.append(make);
+    if (light.limits) setups.append(node('small', `Said on this page and the Show page when the cameras’ light has moved more than ${light.limits.stops} stop${light.limits.stops === 1 ? "" : "s"} or ${light.limits.warmth} in warmth from the setup in use’s for ${Math.round(light.limits.seconds / 60)} min (the middle of the cameras, read from their telemetry and from a small picture from the relay; never switched by itself).`));
+  }
+  const fitWords = fit => [fit.warmth != null ? `warmth ${stops(fit.warmth)}` : '', fit.stops != null ? `${stops(fit.stops)} stops` : ''].filter(Boolean).join(', ') + `, ${fit.cameras} camera${fit.cameras === 1 ? '' : 's'}`;
+
   function paint(all) {
     if (!state) return;
     if (all || !drawn) { paintSettings(); paintCalibration(); drawn = true; }
-    paintStatus(); paintChart();
+    paintStatus(); paintChart(); if (!editing(setups)) paintSetups();
     message.textContent = said; message.className = /cannot|not |fail|refus|error|No /i.test(said) ? 'recording-warning' : '';
   }
   async function refresh() {
