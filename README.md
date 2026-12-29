@@ -15,7 +15,7 @@ would go on screen. *Prep for the show* makes its long steps concise for the hos
 no AI model), checks which camera covers each step and lists what the host can say for each.
 
 Stop a camera's stream on its card (Cameras) while it is on air, or while *Programme sound* (Sound) comes from it, and
-press *Record programme to file* on the Show page: nothing starts, and a dialog says what is missing, with buttons
+press *Record show* in the bar at the top: nothing starts, and a dialog says what is missing, with buttons
 that put it right at a press.
 
 MCVSAID turns Android phones into managed cameras for live events, streamed to OBS on one production computer, with a

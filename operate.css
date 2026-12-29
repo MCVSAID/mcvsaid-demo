@@ -1,21 +1,53 @@
-#operate-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 12px; }
-#operate-bar .spacer { flex:1; }
-#operate-bar label { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
-#operate-bar input[type=range] { width:110px; margin:0; }
-#operate-bar #aim-said, #operate-bar #zoom-said { min-width:1.2em; text-align:right; font-variant-numeric:tabular-nums; }
-#feeds { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap:12px; }
+/* Every control at least 44 px high (style.css gives buttons and boxes theirs). */
+#operate summary { min-height:44px; padding-block:11px; } #operate label:has(> input[type=checkbox]) { display:inline-flex; align-items:center; min-height:44px; }
+#operate button { margin:0; }
+
+/* The pictures first: the programme, and a small picture of every camera to choose from (monitor.js). */
+#pictures { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:12px; align-items:start; margin:12px 0; }
+#pictures.names-only { grid-template-columns:1fr; }
+@media (max-width: 700px) { #pictures { grid-template-columns:1fr; gap:8px; margin-top:4px; } }
+
+/* What is used while cutting. */
+#operate-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px; }
+/* Kept to one line, so that its words, longer or shorter, move no button under it. */
+#operate-bar #programme { flex:1 1 220px; min-width:0; min-height:1.4em; text-align:right; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width: 700px) { #operate-bar button { flex:1 1 30%; padding-inline:6px; } #operate-bar #programme { flex-basis:100%; text-align:left; } }
+
+/* The groups folded away. */
+#operate > details { margin:8px 0; padding:0 12px; background:#18232d; border-radius:8px; }
+#operate > details[open] { padding-bottom:12px; } #operate > details > summary { font-weight:600; } #operate > details > summary span { font-weight:400; color:#b7c6d4; }
+#operate > details p { max-width:70em; margin:4px 0 8px; }
+.fold-row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+.fold-row > label { display:inline-flex; align-items:center; gap:6px; min-height:44px; }
+.fold-row input[type=range] { width:140px; margin:0; } .fold-row input[type=range] + span { min-width:1.2em; text-align:right; font-variant-numeric:tabular-nums; }
+
+/* The chosen camera large, its controls beside its picture on a wide screen and under it on a narrow one; any others large
+   (another controller's, or every camera shown) follow, side by side. */
+#feeds { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap:12px; margin:0 0 12px; }
+#feeds.none::before { content:'No camera is in use here.'; color:#b7c6d4; }
+.feed.selected { grid-column:1 / -1; }
+.feed:not(.selected) { cursor:pointer; }
+@media (min-width: 1000px) {
+  .feed.selected { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); column-gap:16px; align-items:start; }
+  .feed.selected h2 { grid-column:1 / -1; }
+  .feed.selected .view { position:sticky; top:var(--under-bar, 64px); }      /* the picture stays in view beside a long list of positions */
+}
+.feed h3 { font-size:.95rem; margin:0 0 6px; }
+#operate .feed .follow-rule:has(> input) { display:flex; }
+.feed .controls > :not([hidden]):not(:empty) ~ :not(:empty) { margin-top:10px; padding-top:10px; border-top:1px solid #2b3a48; }
+.feed .cut button { flex:1 1 auto; min-height:52px; font-size:1rem; scroll-margin-bottom:96px; }
+.feed.early .picture img { opacity:.45; }
 .feed { background:#18232d; border-radius:10px; padding:10px; border:3px solid transparent; }
 .feed.driven { border-color:var(--driver, #5fb4ee); }
-.feed.on-air { box-shadow:0 0 0 2px #e5484d inset; }
+.feed.on-air { box-shadow:0 0 0 2px var(--air-line) inset; } .feed.on-air.off { box-shadow:0 0 0 2px var(--programme-line) inset; }
 .feed h2 { font-size:1.05rem; margin:0 0 6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .feed .badge { font-size:.75rem; padding:2px 8px; border-radius:999px; background:#2b3a48; }
-.feed .badge.air { background:#e5484d; color:#fff; }
 .feed .badge.rec { background:transparent; border:1px solid #e5484d; color:#ff8a8e; }
 /* The temperature: quiet while it is fine, louder as it heats. */
 .feed .badge.heat { margin-left:auto; background:transparent; color:#9fb3c6; font-variant-numeric:tabular-nums; }
 .feed .badge.heat.warm { color:#f6c35b; border:1px solid rgba(246,195,91,.5); }
 .feed .badge.heat.hot { background:#b4232a; color:#fff; }
-.feed .badge.heat.critical { background:#e5484d; color:#fff; animation:heat-pulse 1.2s ease-in-out infinite; }
+.feed .badge.heat.critical { background:#c42b31; color:#fff; animation:heat-pulse 1.2s ease-in-out infinite; }
 @keyframes heat-pulse { 50% { opacity:.55; } }
 @media (prefers-reduced-motion: reduce) { .feed .badge.heat.critical { animation:none; } }
 .feed .buttons .danger { border-color:#b4232a; }
@@ -34,10 +66,10 @@
 /* On-screen controls: aim while held, zoom while held. Big enough for a finger. */
 .feed .onscreen { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin:8px 0 2px; touch-action:none; user-select:none; }
 .feed .onscreen[hidden] { display:none; }
-.feed .onscreen .aim { display:grid; grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 40px); gap:4px; }
+.feed .onscreen .aim { display:grid; grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; }
 .feed .onscreen .zoom { display:flex; align-items:center; gap:6px; } .feed .onscreen .zoom span { color:#b7c6d4; }
-.feed .onscreen button { min-width:44px; min-height:40px; padding:0; font-size:1.1rem; }
-#operate-bar .danger { border-color:#b4232a; }
+.feed .onscreen button { min-width:44px; min-height:44px; padding:0; font-size:1.1rem; }
+#whole-show .danger { border-color:#b4232a; }
 
 /* Tracking or the automatic crop zoom switched off (autoswitch.py): in amber, so it is seen at a glance. */
 button.held { border-color:#ffd17a; color:#ffd17a; }
@@ -46,7 +78,6 @@ button.held { border-color:#ffd17a; color:#ffd17a; }
 body.setup-tech .show-only { display:none !important; }
 /* Positions: a gimbal camera's saved aim and zoom (gimbaltargets.py). */
 .feed .positions:empty { display:none; }
-.feed .positions { margin:8px 0 2px; padding-top:6px; border-top:1px solid #2b3a48; }
 .feed .positions h3 { font-size:.95rem; margin:0 0 4px; display:flex; gap:8px; align-items:baseline; }
 .feed .positions h3 .count { color:#9fb3c6; font-weight:normal; font-size:.8rem; }
 .feed .positions ol { margin:0 0 6px; padding-left:22px; }
@@ -60,30 +91,36 @@ body.setup-tech .show-only { display:none !important; }
 .feed .positions > small { display:block; color:#9fb3c6; margin-top:4px; }
 
 /* The Monitor (monitor.js): the programme and every camera, small, once a second; the engine's state beside them. */
-#monitor { margin:0 0 14px; }
 #monitor[hidden] { display:none; }
-#monitor-top { display:grid; grid-template-columns:minmax(0, 480px) minmax(260px, 1fr); gap:12px; align-items:start; margin-bottom:10px; }
-@media (max-width: 800px) { #monitor-top { grid-template-columns:1fr; } }
-#multiview { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap:8px; }
-.glimpse { margin:0; background:#18232d; border-radius:8px; padding:6px; border:2px solid transparent; }
-.glimpse.on-air { border-color:#e5484d; }
-.glimpse.missing { border-color:#f6c35b; }
-.glimpse.on-air.missing { border-color:#e5484d; box-shadow:0 0 0 2px #f6c35b inset; }
-.glimpse .picture { position:relative; aspect-ratio:16/9; background:#0b1117; border-radius:5px; overflow:hidden; }
+#multiview { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap:8px; align-content:start; }
+@media (max-width: 1100px) { #multiview { grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:6px; } }
+.glimpse { display:block; box-sizing:border-box; margin:0; background:#18232d; border-radius:8px; padding:4px; border:2px solid transparent; }
+#multiview button.glimpse { width:100%; min-width:0; border-color:#2b3a48; text-align:left; font-size:.9rem; font-weight:400; }
+#multiview .glimpse > * { pointer-events:none; }     /* a press is the button's, though its words are written again under it */
+#multiview .glimpse[aria-pressed="true"] { background:#1d3a50; outline:3px solid #8fcafa; outline-offset:0; }
+#multiview .glimpse[aria-pressed="true"]:focus-visible { outline-color:#ffd17a; }
+.names-only .glimpse .picture { display:none; }
+#multiview .glimpse.next { border-color:var(--next-line); }
+#multiview .glimpse.missing { border-color:#f6c35b; }
+#multiview .glimpse.on-air { border-color:var(--air-line); } #multiview .glimpse.on-air.off { border-color:var(--programme-line); }
+#multiview .glimpse.on-air.missing { box-shadow:0 0 0 2px #f6c35b inset; }
+.glimpse .picture { display:block; position:relative; aspect-ratio:16/9; background:#0b1117; border-radius:5px; overflow:hidden; }
 .glimpse .picture img { width:100%; height:100%; object-fit:contain; display:block; }
 .glimpse .picture .said { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:8px; color:#b7c6d4; font-size:.85rem; }
-.glimpse figcaption { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; font-size:.9rem; }
+.glimpse figcaption, .glimpse .caption { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; font-size:.9rem; }
+#multiview .glimpse { position:relative; } #multiview .caption { flex-wrap:nowrap; } #multiview .caption .name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#multiview .marks { position:absolute; left:8px; right:8px; top:8px; display:flex; flex-wrap:wrap; gap:4px; } #multiview .names-only .marks, .names-only .marks { position:static; min-height:20px; }
+#multiview .marks .badge.old { background:#101820; }
 .glimpse figcaption small { color:#9fb3c6; }
 .glimpse .badge { font-size:.7rem; padding:1px 7px; border-radius:999px; background:#2b3a48; }
-.glimpse .badge.air { background:#e5484d; color:#fff; }
 .glimpse .badge.warn { background:#f6c35b; color:#101820; }
 .glimpse .badge.old { background:transparent; border:1px solid #9fb3c6; color:#b7c6d4; }
 #programme-listen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
-#programme-listen button[aria-pressed="true"] { background:#46a758; color:#fff; }
+#programme-listen button[aria-pressed="true"] { background:#2b7a3b; color:#fff; }
 #listen-level { width:140px; height:12px; }
 #listen-db { font-variant-numeric:tabular-nums; min-width:4.5em; font-size:.85rem; }
-#engine-panel { background:#18232d; border-radius:8px; padding:8px 12px; border-left:4px solid #2b3a48; font-size:.92rem; }
+#engine-fold { border-left:4px solid #2b3a48; } #engine-panel { font-size:.92rem; }
 #engine-panel p { margin:4px 0; }
-#engine-panel.level-ok { border-left-color:#46a758; }
-#engine-panel.level-warn { border-left-color:#f6c35b; }
-#engine-panel.level-bad { border-left-color:#e5484d; }
+#engine-fold.level-ok { border-left-color:#46a758; }
+#engine-fold.level-warn { border-left-color:#f6c35b; }
+#engine-fold.level-bad { border-left-color:#e5484d; }

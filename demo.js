@@ -1010,6 +1010,128 @@
     }
     return { ...state, live: false, ready: { ...state.ready, speech: true, pillow: true } };
   }
+  // Credits (credits.py): the made-up shows' credits, kept as they are changed; putting them on a recording walks through
+  // in ten seconds and makes nothing, there being no video here. The pictures are of the recorded credits, drawn once.
+  const CREDIT_PARTS = ['performers', 'music', 'production', 'thanks'];
+  const creditState = c => c.none ? 'none' : !CREDIT_PARTS.some(key => (c[key] || []).length) ? 'empty' : c.carried ? 'carried' : 'ready';
+  function creditsRead() {
+    const state = S.answers['/api/credits'], job = state.job, on = !!(director()?.recording || director()?.streaming);
+    if (job?.state === 'making') {
+      job.share = Math.min(1, (now() - job.since) / 10); job.stage = 'in the demo nothing is drawn or joined';
+      if (job.share >= 1) Object.assign(job, { state: 'made', at: now(), result: {} });
+      save();
+    }
+    const shows = state.recordings.filter(r => ['empty', 'carried'].includes(r.state)).map(({ recording, title, modified, state: stands }) => ({ recording, title, modified, state: stands }));
+    return { ...state, live: on, reminder: { on_air: on, next: state.next.state, shows } };
+  }
+  // The shows ahead (showbook.py), planned and loaded in this tab. Their dates move with the day the demo is opened on.
+  const dayNumber = date => Math.round(Date.parse(`${date}T00:00:00Z`) / 86400000), dateOf = n => new Date(n * 86400000).toISOString().slice(0, 10);
+  const minutesOf = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const lastsFor = minutes => [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ');
+  function showsRead() {
+    const state = S.answers['/api/shows'], clock = new Date(), today = dayNumber(`${clock.getFullYear()}-${String(clock.getMonth() + 1).padStart(2, '0')}-${String(clock.getDate()).padStart(2, '0')}`), at = today * 1440 + clock.getHours() * 60 + clock.getMinutes();
+    if (!state.moved) { for (const s of state.shows) s.date = dateOf(today + s.days); state.moved = true; }
+    const event = S.answers['/api/event-mode'], short = id => state.modes.find(m => m.id === id)?.name || id, length = cams().show_minutes || 120, here = state.locations.find(l => l.active);
+    for (const s of state.shows) {
+      const day = dayNumber(s.date), first = s.load_in || s.doors || s.start; s.minutes = (minutesOf(s.end) - minutesOf(s.start) + 1440) % 1440; s.length = lastsFor(s.minutes);
+      const end = day * 1440 + minutesOf(s.start) + s.minutes, people = CREDIT_PARTS.reduce((n, key) => n + s.credits[key].split('\n').filter(line => line.trim()).length, 0);
+      Object.assign(s, { days: day - today, past: end <= at, today: day <= today && at < end, when: first, loaded: state.loaded?.id === s.id, refused: null });
+      const band = state.locations.find(l => l.id === s.location)?.bands.find(b => b.id === s.band);
+      s.changed = s.loaded && s.edited > state.loaded.at;
+      s.missing = s.past ? [] : [...(band ? [] : [{ words: 'No band profile: what each camera shows stays as it is', href: '/cameras' }]), ...(people || s.credits.none ? [] : [{ words: 'Nobody is in its credits', href: null }])];
+      s.changes = s.past ? [] : [...(s.mode !== event?.mode ? [{ what: 'Kind of event', from: short(event?.mode), to: short(s.mode) }] : []), ...(s.minutes !== length ? [{ what: 'Show length', from: lastsFor(length), to: s.length }] : []),
+        ...(band && (!s.loaded || s.changed) ? [{ what: 'Who is where on stage', from: 'as set by hand', to: band.name }] : []), ...(people && (!s.loaded || s.changed) ? [{ what: 'Credits', from: 'the last show’s', to: `${people} name${people === 1 ? '' : 's'}` }] : [])];
+    }
+    state.shows.sort((a, b) => a.past - b.past || (a.past ? -1 : 1) * (a.date + a.start).localeCompare(b.date + b.start));
+    const first = s => dayNumber(s.date) * 1440 + minutesOf(s.load_in || s.doors || s.start), held = state.shows.find(s => !s.past && first(s) - state.hold_hours * 60 <= at);
+    return { ...state, mode: event?.mode || state.mode, live: !!(director()?.recording || director()?.streaming), today: state.shows.find(s => s.today)?.id || null, updates_held: held?.name || null, locations: here ? state.locations : [] };
+  }
+  function showsPost(body) {
+    const state = S.answers['/api/shows']; showsRead();
+    const found = id => state.shows.find(s => s.id === id), length = minutes => { cams().show_minutes = minutes; };
+    if (body?.save) {
+      const given = body.save, was = found(given.id);
+      if (!given.name?.trim() || !given.date || !given.start || !given.end) return answer({ detail: 'Give the show a name, a date, and the times it starts and ends' }, 400);
+      const minutes = (minutesOf(given.end) - minutesOf(given.start) + 1440) % 1440;
+      if (minutes < 5 || minutes > 720) return answer({ detail: 'A show lasts 5 minutes to 12 hours: look at its start and end' }, 400);
+      const kept = { ...was, ...given, id: was?.id || Math.random().toString(16).slice(2, 10), name: given.name.trim(), edited: now() };
+      state.shows = was ? state.shows.map(s => s === was ? kept : s) : [...state.shows, kept];
+      save(); return answer({ saved: kept.id, ...showsRead() });
+    }
+    if (body?.remove) { state.shows = state.shows.filter(s => s.id !== body.remove); save(); return answer(showsRead()); }
+    if (director()?.recording || director()?.streaming) return answer({ detail: 'A show is being recorded or streamed: nothing is loaded under it' }, 409);
+    const credits = S.answers['/api/credits'];
+    if (body?.load) {
+      const show = found(body.load); if (!show) return answer({ detail: 'There is no such show' }, 409);
+      const set = show.changes, before = state.loaded?.id === show.id ? state.loaded.before : { mode: mode(), minutes: cams().show_minutes, credits: copy(credits?.next) };
+      if (show.mode !== mode()) kindPost({ mode: show.mode });
+      length(show.minutes);
+      if (credits && (CREDIT_PARTS.some(key => show.credits[key].trim()) || show.credits.none)) {
+        const people = text => text.split('\n').map(line => line.trim()).filter(Boolean).map(line => { const cut = line.lastIndexOf(':'); return { role: cut < 0 ? '' : line.slice(0, cut).trim(), name: line.slice(cut + 1).trim() }; });
+        const { carried, ...next } = credits.next.credits;
+        credits.next.credits = { ...next, title: show.credits.title || show.name, none: show.credits.none, ...Object.fromEntries(CREDIT_PARTS.map(key => [key, people(show.credits[key])])) }; credits.next.state = creditState(credits.next.credits);
+      }
+      state.loaded = { id: show.id, name: show.name, at: now(), by: 'Morgan', before };
+      save(); return answer({ set, ...showsRead() });
+    }
+    if (!state.loaded) return answer({ detail: 'No show is loaded' }, 409);
+    const { before } = state.loaded; if (before.mode !== mode()) kindPost({ mode: before.mode });
+    length(before.minutes); if (credits && before.credits) credits.next = before.credits;
+    state.loaded = null; save(); return answer({ left: null, ...showsRead() });
+  }
+  // Brand kits (brand.py): settings are kept as they are changed; no file is read or made here, and the pictures are of the
+  // made-up kit as it was recorded.
+  const creditLooks = name => realFetch(`/demo-credits-${encodeURIComponent(name)}.json?v=${VERSION}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  async function brandsPost(path, body, query) {
+    const state = S.answers['/api/brands'], refused = (detail, status = 400) => answer({ detail }, status);
+    if (path === '/api/brands/preview') {
+      const shape = body?.shape || 'wide', drawn = await creditLooks(`kit-${body?.id}-${shape}`) || (S.answers['/api/credits']?.styles ? await creditLooks(`plain-${shape}`) : null);
+      return drawn ? answer({ styles: drawn.styles, advice: ['In the demo these pictures stay as they were recorded: your changes are kept, not drawn.'] }) : refused('In the demo these pictures could not be fetched.', 409);
+    }
+    if (!state) return refused('Not in the demo', 404);
+    const kit = state.kits.find(k => k.id === (body?.id ?? query.get('id'))); state.opened = null;
+    if (path === '/api/brands/load' || (path === '/api/brands/file' && !query.get('remove'))) return refused('In the demo no file is read: on your own manager, the kit is loaded here.', 409);
+    if (path === '/api/brands/usual') state.usual = kit?.id || null;
+    else if (path === '/api/brands/file') { if (kit) delete kit.files[query.get('slot')]; }
+    else if (path === '/api/brands/remove') { state.kits = state.kits.filter(k => k !== kit); if (state.usual === kit?.id) state.usual = null; }
+    else {
+      const given = body?.kit; if (!given?.name?.trim()) return refused('Give the brand kit a name: the organisation it is for');
+      if (state.kits.some(k => k !== kit && k.name.toLowerCase() === given.name.trim().toLowerCase())) return refused(`There is a brand kit called ${given.name.trim()} already`);
+      if (kit) Object.assign(kit, given, { name: given.name.trim() });
+      else {
+        const made = { id: `kit-${Date.now()}`, name: given.name.trim(), colours: { background: null, text: null, accent: null }, logo: { where: 'end', width: 40, clear: 10, smallest: 120 },
+          wording: { performers: '', music: '', production: '', thanks: '', capitals: true, closing: '' }, styles: { allowed: [], usual: null }, files: {}, advice: [], ...(given.colours ? given : {}) };
+        state.kits.push(made); state.opened = made.id;
+      }
+    }
+    const credits = S.answers['/api/credits'];
+    if (credits) credits.brands = { usual: state.usual, kits: state.kits.map(k => ({ id: k.id, name: k.name, colours: Object.values(k.colours).some(Boolean), styles: k.styles })) };
+    save(); return answer(state);
+  }
+  async function creditsPost(path, body) {
+    const state = S.answers['/api/credits'];
+    if (path === '/api/credits/preview') {
+      const worn = body?.credits?.brand || state?.brands?.usual || 'plain', shape = body?.shape || 'wide', drawn = await creditLooks(`${worn}-${shape}`) || await creditLooks(`plain-${shape}`);
+      return drawn ? answer(body.style ? drawn.along[body.style] : { styles: drawn.styles, cannot_draw: [] }) : answer({ detail: 'In the demo these pictures could not be fetched.' }, 409);
+    }
+    if (!state) return answer({ detail: 'Not in the demo' }, 404);
+    if (path === '/api/credits/stop') { if (state.job?.state === 'making') Object.assign(state.job, { state: 'stopped', problem: 'stopped from the dashboard', at: now() }); save(); return answer(state.job || { state: null }); }
+    const held = body?.recording ? state.recordings.find(r => r.recording === body.recording) : state.next;
+    if (!held) return answer({ detail: 'that recording is not in the recordings folder' }, 400);
+    if (path === '/api/credits/make') {
+      if (creditState(held.credits) === 'empty' || held.credits.none) return answer({ detail: 'nobody is in its credits yet: fill them in first' }, 409);
+      state.job = { state: 'making', recording: body.recording, what: body.what || [], stage: 'starting', share: 0, since: now() }; save(); return answer(state.job);
+    }
+    const given = body?.credits;
+    if (!given || typeof given !== 'object') return answer({ detail: 'credits are an object' }, 400);
+    for (const key of CREDIT_PARTS) for (const p of given[key] || []) if (!p.name?.trim() && p.role?.trim()) return answer({ detail: `Who was “${p.role}”? Give a name, or remove the line` }, 400);
+    const { carried, ...rest } = given;
+    held.credits = { ...rest, ...Object.fromEntries(CREDIT_PARTS.map(key => [key, (given[key] || []).filter(p => p.name?.trim())])) };
+    held.state = creditState(held.credits);
+    const inWords = platform => [held.credits.title, ...CREDIT_PARTS.filter(key => held.credits[key].length).map(key => [state.sections.find(s => s.key === key).heading.toUpperCase(), ...held.credits[key].map(p => { const l = p.links || {}, at = platform && platform !== 'web' && l[platform] ? ` @${l[platform].replace(/^@/, '')}` : platform && l.web ? ` https://${l.web}` : ''; return (p.role && key !== 'thanks' ? `${p.role}: ${p.name}` : p.name) + at; })].join('\n')), held.credits.closing].filter(Boolean).join('\n\n');
+    held.text = inWords(null); held.texts = Object.fromEntries(state.platforms.map(p => p.key).filter(k => CREDIT_PARTS.some(part => held.credits[part].some(p => p.links?.[k]))).map(k => [k, inWords(k)]));
+    save(); return answer(creditsRead());
+  }
   function socialReview(query) {
     const view = S.answers['/api/social-cuts/review'];
     if (!view) throw new Error('the social cut’s review was not recorded for the demo');
@@ -1139,6 +1261,7 @@
     if (path === '/api/cameras') directorSound();
     if (path === '/api/calibrate') return calibrateRead();
     if (path === '/api/get-ready') return getReadyRead();
+    if (path === '/api/end-show') return endShowRead();
     if (path === '/api/preshow') return preshowRead();
     if (path === '/api/beacon') return beaconRead();
     if (path === '/api/colour') return colourRead();
@@ -1146,6 +1269,9 @@
     if (path === '/api/karaoke') return karaokeRead();
     if (path === '/api/social-cuts' && a[path]) return socialRead();
     if (path === '/api/social-cuts/review') return socialReview(query);
+    if (path === '/api/credits' && a[path]) return creditsRead();
+    if (path === '/api/shows' && a[path]) return showsRead();
+    if (path === '/api/credits/reminder' && a['/api/credits']) return creditsRead().reminder;
     if (path.startsWith('/api/teleprompter/scripts/')) return promptText(decodeURIComponent(path.slice('/api/teleprompter/scripts/'.length)));
     if (path in a) return a[path];
     if (path.startsWith('/api/commands/')) return { state: 'SUCCEEDED', result: { type: 'ack', ok: true } };
@@ -1395,6 +1521,44 @@
     }
     // waiting: only waiting for an answer, so it can be picked up or ended (the demo's one visitor's own: never abandoned).
     return { ...base, phone: 'https://calibrate.mcvsaid.local/calibrate', run: run ? { ...run, waiting: run.state === 'running' && !!run.ask, abandoned: false } : (base.run ? { ...base.run, yours: false, waiting: false, abandoned: false } : null) };
+  }
+  // End show (endshow.py), as the manager runs it: the stream, the recording, then the cameras, and the camera files made.
+  function endShowRead() {
+    const d = S.answers['/api/director'] || {}, run = S.endShow, phones = (cams()?.cameras || []).filter(c => c.id && !c.telemetry?.beacon?.on && c.kind !== 'network');
+    const offer = { streaming: !!d.streaming, recording: !!d.recording, cameras: (cams()?.cameras || []).filter(c => c.id && c.online && (c.kind === 'network' ? !c.telemetry?.stream_stopped : !c.telemetry?.beacon?.on && (c.telemetry?.armed || c.telemetry?.streaming))).map(c => c.name) };
+    const step = run?.steps.find(s => s.state === 'running');
+    if (run?.state === 'running' && step && now() - run.at > 1.5) {
+      const turn = (state, text) => { Object.assign(step, { state, said: text }); run.at = now(); };
+      if (step.id === 'stream') { if (offer.streaming) { directorPost({ stream: false }); turn('done', 'Viewers no longer get the programme'); } else turn('skipped', 'Nothing was going out live'); }
+      else if (step.id === 'recording') {
+        if (offer.recording) { run.recording = { file: 'demo-programme.mkv', ok: true }; directorPost({ record: false }); turn('done', 'demo-programme.mkv: finished, with picture and sound'); } else turn('skipped', 'Nothing was being recorded');
+      } else if (step.id === 'cameras') {
+        for (const c of cams()?.cameras || []) if (c.id && c.online && c.kind === 'network' && !c.telemetry?.stream_stopped) command(c.id, { command: 'stream.stop' });
+        for (const c of phones) if (offer.cameras.includes(c.name)) command(c.id, { command: 'camera.disarm' });
+        turn(offer.cameras.length ? 'done' : 'skipped', offer.cameras.length ? `${offer.cameras.length} of ${offer.cameras.length} cameras stopped` : 'No camera was running');
+        offer.cameras = [];
+      } else turn(run.recording ? 'done' : 'skipped', run.recording ? `${(cams()?.cameras || []).filter(c => c.id && !c.telemetry?.beacon?.on).length} camera files beside the recording` : 'None to make');
+      const next = run.steps.find(s => s.state === 'pending');
+      if (run.stopped_by || !next) {
+        Object.assign(run, { state: run.stopped_by ? 'stopped' : 'done', problem: run.stopped_by ? 'Stopped. What was still going goes on' : null, ended: now() });
+        for (const s of run.steps) if (s.state === 'pending') Object.assign(s, { state: 'skipped', said: 'Not reached' });
+      } else next.state = 'running';
+      save();
+    }
+    return { offer, run: run || null };
+  }
+  function endShowPost(body) {
+    const refuse = detail => answer({ detail }, 409), run = S.endShow, going = run?.state === 'running', { offer } = endShowRead();
+    if (!['start', 'stop', 'clear'].includes(body?.do)) return answer({ detail: 'do is start (with streaming and recording, true or false), stop or clear' }, 400);
+    if (body.do === 'start') {
+      if (going) return refuse(`The show is already being ended, by ${run.by}`);
+      if (S.getReady?.state === 'running') return refuse('Get ready is going on: stop it first');
+      if (offer.streaming && !body.streaming || offer.recording && !body.recording) return refuse('Something began since you were asked, so nothing was stopped. Press End show again');
+      S.endShow = { id: Math.random().toString(16).slice(2, 14), state: 'running', by: S.answers['/api/session']?.name || 'Morgan', started: now(), ended: null, problem: null, at: now(),
+        steps: [['stream', 'Live stream stopped'], ['recording', 'Recording stopped and checked'], ['cameras', 'Cameras stopped'], ['files', 'Camera files made']].map(([id, label], index) => ({ id, label, state: index ? 'pending' : 'running', said: '', notes: [] })) };
+    } else if (body.do === 'stop') { if (going) run.stopped_by = 'Morgan'; }
+    else { if (going) return refuse('The show is still being ended'); S.endShow = null; }
+    save(); return answer(endShowRead());
   }
   // Get ready (getready.py), as the manager runs it: OBS, the scenes, this computer, every phone armed and started, the
   // stage beacon's run (the same one the Calibrate page starts, without its question about the colours), the colours
@@ -2052,7 +2216,8 @@
     d.tap_says = DESK_TAPS[d.settings.tap]; d.colours = d.colours || DESK_COLOURS;
     // The feed labels' proposals as the manager made them (deskfeeds.proposals), less what was linked or said no to here.
     d.proposals = Object.fromEntries(Object.entries(d.proposals || {}).map(([c, ids]) => [c, ids.filter(id => !(d.settings.strips[c]?.cameras || []).includes(id) && !(d.settings.strips[c]?.declined || []).includes(id))]).filter(([, ids]) => ids.length));
-    const kept = { settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals,
+    d.auto = deskAuto(d);
+    const kept = { auto: d.auto, settings: d.settings, mix: d.mix, leads: d.leads, taps: d.taps, tap_says: d.tap_says, colours: d.colours, cameras: d.cameras || [], proposals: d.proposals,
       identify: identifyRead(d.settings, d.cameras || [], d.mix), roles: d.roles || DESK_ROLES, sees: seesBrief(), pairing: pairRead() };
     if (!d.settings.on) return { ...kept, listening: false, problem: null, problems: [], state: 'off' };
     const began = S.deskBegan || (S.deskBegan = t), ran = t - began;
@@ -2316,8 +2481,19 @@
   // Mixing desk tab's strips (POST /api/desk/mix) and Programme sound ({"desk_mix": ...}). The error's words, or null.
   function deskMixChange(m) {
     const mix = { ...(S.deskMix || {}) };
-    const allowed = ['mode', 'pair', 'gain', 'mute', 'master_db', 'bypass', 'meter_point'];
-    if (!m || typeof m !== 'object' || !Object.keys(m).length || Object.keys(m).some(k => !allowed.includes(k))) return 'give mode, pair, gain, mute, master_db, bypass or meter_point';
+    if (m && m.auto_again === true && Object.keys(m).length === 1) { S.deskAutoAt = now(); save(); return null; }
+    const allowed = ['mode', 'pair', 'gain', 'mute', 'master_db', 'bypass', 'meter_point', 'auto', 'auto_hold', 'room'];
+    if (!m || typeof m !== 'object' || !Object.keys(m).length || Object.keys(m).some(k => !allowed.includes(k))) return 'give mode, pair, gain, mute, master_db, bypass, meter_point, auto, auto_hold or room';
+    for (const key of ['auto', 'auto_hold', 'room']) if (key in m) { if (typeof m[key] !== 'boolean') return `${key} is true or false`; }
+    const before = deskMix(S.answers['/api/desk']?.mix);
+    if ('auto' in m && m.auto !== !!before.auto) {
+      // The hand's faders put by while the channels mix themselves, and back after; a channel left out stays out (deskmix.change).
+      const kept = m.auto ? {} : S.deskByHand?.gains_db || {}, gains = {};
+      for (const c of Object.keys({ ...before.gains_db, ...kept })) gains[c] = before.gains_db[c] === null ? null : kept[c] ?? 0;
+      if (m.auto) { S.deskByHand = { gains_db: before.gains_db, master_db: before.master_db }; S.deskAutoAt = now(); S.loudness = { ...(S.loudness || {}), on: true }; }
+      mix.gains_db = gains; mix.master_db = m.auto ? 0 : S.deskByHand?.master_db ?? 0; mix.auto = m.auto; mix.auto_hold = false;
+    }
+    for (const key of ['auto_hold', 'room']) if (key in m) mix[key] = m[key];
     if ('mode' in m) { if (!['channels', 'pair'].includes(m.mode)) return 'mode is channels (each at its gain) or pair (two channels as left and right)'; mix.mode = m.mode; }
     if ('pair' in m) { if (!Array.isArray(m.pair) || m.pair.length !== 2 || !m.pair.every(c => Number.isInteger(c) && c >= 1 && c <= 64)) return 'pair is two channels, 1 to 64: [left, right]'; mix.pair = m.pair; }
     if ('master_db' in m) { if (typeof m.master_db !== 'number' || m.master_db < -30 || m.master_db > 12) return 'master_db is -30 to 12'; mix.master_db = m.master_db; }
@@ -2338,6 +2514,20 @@
     }
     if ('bypass' in m) { if (typeof m.bypass !== 'boolean') return 'bypass is true or false'; mix.bypass = m.bypass; if (m.bypass) S.deskBypassedAt = now(); else S.deskOnAt = now(); }
     S.deskMix = mix; save(); return null;
+  }
+  // The channels balanced by themselves (deskauto.py), simplified: each brought from its recorded level to its role's
+  // place over a few seconds.
+  const DESK_PLACES = { lead_vocal: 0, speech: 0, vocal: -4, kick: -4, snare: -4, toms: -8, overheads: -13, drums_other: -10, bass: -5, guitar: -7, keys: -10, playback: -8, audience: -14 };
+  function deskAuto(d) {
+    if (!d.mix.auto || d.mix.mode === 'pair') return null;
+    const share = d.leads ? Math.min(1, Math.max(0, (now() - (S.deskAutoAt || 0)) / 8)) : 0, strips = {}, none = [];
+    for (const m of S.answers['/api/desk']?.meters || []) {
+      const strip = d.settings.strips[m.channel] || {}, role = strip.role || (/\b(talk|talkback|tb)\b/i.test(strip.name || '') ? 'talkback' : null);
+      if (!role) none.push(m.channel);
+      const out = ['talkback', 'unused'].includes(role), want = m.rms_db == null ? 0 : Math.max(-24, Math.min(15, -26 + (DESK_PLACES[role] ?? -8) - m.rms_db));
+      strips[m.channel] = { gain_db: out ? null : Math.round(want * share * 10) / 10, role, state: out ? `kept out: ${role}` : m.rms_db == null || !share ? 'not heard playing yet' : share < 1 ? 'finding its level' : 'playing' };
+    }
+    return { on: !!d.leads, going: !!d.leads, frozen: !!d.mix.auto_hold, strips, no_role: none, heard: share ? Object.values(strips).filter(s => s.state === 'playing' || s.state === 'finding its level').length : 0, problem: null, room: { gain_db: 6, in_mix: d.mix.room !== false } };
   }
   // The mixing desk leading the programme's sound (deskmix.py), as the demonstration manager reported it with the desk
   // leading (demo-site/build.py records its block): its health kept going as deskRead keeps the Mixing desk tab, its
@@ -2364,6 +2554,8 @@
       peak_db: Math.round((-11 + Math.sin(t * 2.1) * 3) * 10) / 10, rms_db: Math.round((-21 + Math.sin(t * 1.3) * 2) * 10) / 10 };
     return d;
   }
+  const LOUDNESS = { online: { lufs: -14, dbtp: -1, name: 'Online video (YouTube, Twitch, Facebook)' }, audio: { lufs: -16, dbtp: -1, name: 'Podcasts and audio streaming' },
+    ebu: { lufs: -23, dbtp: -1, name: 'European broadcast (EBU R 128)' }, atsc: { lufs: -24, dbtp: -2, name: 'US broadcast (ATSC A/85)' } };
   function programmeSound() {
     // The chosen camera leads; in the demo every other camera is lined up with it, the third a few milliseconds moved.
     const chosen = S.programmeSound || null, list = (cams()?.cameras || []).filter(c => c.id);
@@ -2389,7 +2581,9 @@
     // every camera's while the mix carries the programme, and every one but the chosen camera's when that one is heard alone.
     const quiet = mixed ? list : chosen && chosen.others === 'muted' ? list.filter(c => c.id !== chosen.camera) : [];
     const monitoring = { on: true, narrowed: Object.fromEntries(quiet.map(c => [c.name, 'Monitor and Output'])), problem: null, refused: {}, unheard: null };
-    return { lip_sync_ms: S.lipSync || 0, level: levelled, monitoring, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
+    // The programme's loudness (mastering.py): in the demo OBS carries the programme, as its manager says, so it is set and not measured.
+    const loudness = { on: false, standard: 'online', ...(S.answers['/api/programme-sound']?.loudness || {}), ...(S.loudness || {}), standards: LOUDNESS, now: null, in_programme: false };
+    return { loudness, lip_sync_ms: S.lipSync || 0, level: levelled, monitoring, camera: chosen?.camera || null, others: chosen?.others || 'muted', inputs,
       desk, desk_others: chosen?.desk || null,
       automix: auto ? { open, heard: open, clarity_db: Object.fromEntries(list.slice(0, 3).map((c, i) => [c.name, [14.5, 4.2, 1.8][i]])), changes: 3 } : null, mix, measured: chosen ? { at: Date.now() / 1000 - 40, readings: {}, moved: list[2] ? { [list[2].name]: -6 } : {} } : null,
       calibration: S.calibration || null, flash_page: '/sync-flash',
@@ -3024,7 +3218,7 @@
     if ('split' in body) {
       const given = body.split;
       if (!Array.isArray(given) || given.length < 2 || given.length > 9 || new Set(given).size !== given.length) return answer({ detail: 'split must be 2 to 9 different camera ids, in their order on screen' }, 400);
-      if (!given.every(id => named(id))) return answer({ detail: 'OBS has no source or scene for one of those cameras: press Refresh OBS scenes on the Show page' }, 409);
+      if (!given.every(id => named(id))) return answer({ detail: 'OBS has no source or scene for one of those cameras: press Refresh OBS scenes on the Live page' }, 409);
       takeSplit(given);
     }
     if ('enabled' in body) { d.enabled = !!body.enabled; S.nextCut = t + 6; }
@@ -3113,7 +3307,7 @@
   }
   function startRefusal(check) {
     const more = check.problems.length > 1 ? ` (and ${check.problems.length - 1} more)` : '';
-    return `Not started. ${check.problems[0].said}${more} Press ${check.start} on the Show page for the ways to put it right.`;
+    return `Not started. ${check.problems[0].said}${more} Press ${check.start} on the Live page for the ways to put it right.`;
   }
   // One of the ways the check offers, done (Manager.start_fix): only one it offers now.
   function startFixPost(body) {
@@ -3150,7 +3344,7 @@
     for (const k of ['on_air', 'pair', 'scene', 'since', 'enabled', 'shots', 'nudge_quiet', 'recording', 'streaming', 'hold_until', 'cuts']) fresh.director[k] = live[k];
     fresh.cameras.forEach(c => { const was = liveCams.find(x => x.id === c.id); if (was) c.telemetry = was.telemetry; });
     fresh.cameras.forEach(c => { const kept = S.targets?.[body.mode]?.[c.id]; if (c.gimbal?.targets && kept) c.gimbal.targets = copy(kept); });
-    fresh.power = cams().power;
+    fresh.power = cams().power; fresh.phone_recording = !!cams().phone_recording;
     if (cams().keep_awake) fresh.keep_awake = cams().keep_awake;
     if (cams().auto) fresh.auto = cams().auto;               // tracking and the zoom stay as switched, whatever the kind of event
     S.answers['/api/cameras'] = fresh;
@@ -3667,6 +3861,7 @@
     [/^\/api\/kitchen\/key$/, 'In the demo there is no host’s tablet to set up again: on a real manager this makes a new link, and tablets set up before need it.'],
     [/^\/api\/locations\/(export|import)$/, 'In the demo there are no location files to save or bring in: on a real manager a location is kept in a file with its passphrase.'],
     [/^\/api\/network\/move$/, 'In the demo the cameras are on no network to move: on a real manager each phone is told to join the new one.'],
+    [/^\/api\/support\/file$/, 'In the demo there is no computer to make a support file of: on a real manager this saves one file with the logs, the checks and the settings, without passwords or names.'],
     [/^\/api\/offload\//, 'In the demo there are no recordings on the cameras to copy, move or delete: on a real manager they come over Wi-Fi to the library folder.'],
     [/^\/api\/people\/picture$/, 'In the demo there is no live picture to take a performer’s from: the pictures shown were drawn by the demonstration manager.'],
     [/^\/api\/stage\/room\/(place|placing\/[^/]+\/corners)$/, 'In the demo the phones are made up and have no AR: on a real manager the phone finds the floor and sends one picture to mark the set’s corners on. The Crowd camera shows what comes of it: a placement to use or leave.'],
@@ -3728,6 +3923,12 @@
       const d = cams().director, shown = d.on_air || (d.pair || [])[0];
       return shown ? realFetch(`/api/colour/preview/${encodeURIComponent(shown)}`) : answer({ detail: 'No picture: nothing is on air' }, 409);
     }
+    // The folder window (folders.js): a made-up drive with one show on it.
+    if (method === 'GET' && path === '/api/folders') {
+      const drive = '/Volumes/Footage', tree = { [drive]: ['Autumn session'], [`${drive}/Autumn session`]: ['Balcony', 'Drums', 'Stage left'] }, at = url.searchParams.get('path') || null, inside = tree[at] || [], show = at === `${drive}/Autumn session`;
+      return answer({ path: at, name: at ? at.split('/').at(-1) : 'This computer', way: at ? at.slice(9).split('/').map((name, n, all) => ({ name, path: `/Volumes/${all.slice(0, n + 1).join('/')}` })) : [], folders: inside.map(name => ({ name, path: `${at}/${name}` })), files: [],
+        holds: at ? { cameras: show ? inside : [], shows: at === drive ? inside : [], videos: 93, sounds: show || at === drive ? 2 : 0 } : null, places: [{ name: 'Footage', path: drive, kind: 'drive', free: 6e11 }] });
+    }
     if (method === 'GET') { const data = read(path, query); return data === null ? answer({ detail: 'Not in the demo' }, 404) : answer(data); }
     if (path === '/api/stage/set/background') return setBackgroundPost(init.body, url.searchParams);
     let body = {}; try { body = init.body ? JSON.parse(init.body) : {}; } catch (error) { body = {}; }
@@ -3785,9 +3986,15 @@
       director().folder = folder; if (S.answers[path]) S.answers[path].folder = folder; save();
       return answer({ folder, note: 'This is a demo: nothing is recorded. On a real manager new recordings go here.' });
     }
+    if (path === '/api/settings/phone-recording') {
+      // Whether the pages offer to start recording on the phones (routes/power.py): kept in the tab, and told to every page.
+      if (typeof body.enabled !== 'boolean') return answer({ detail: 'enabled must be true or false' }, 400);
+      cams().phone_recording = body.enabled; save(); return answer({ phone_recording: body.enabled });
+    }
     if (path === '/api/director') return directorPost(body);
     if (path === '/api/start-check') return startFixPost(body);
     if (path === '/api/get-ready') return getReadyPost(body);
+    if (path === '/api/end-show') return endShowPost(body);
     if (path === '/api/remote') return remotePost(body);
     if (path === '/api/remote/press') return remotePress(body);
     if (path === '/api/event-mode') return kindPost(body);
@@ -3801,6 +4008,11 @@
       return answer({ answer: null, how: 'guide', why: S.help ? S.help.assistant.why : null, sources, places: (body.places || []).slice(0, 6), ms: null });
     }
     if (path.startsWith('/api/social-cuts')) return socialPost(path, body);
+    if (path.startsWith('/api/credits')) return creditsPost(path, body);
+    if (path === '/api/shows' && S.answers[path]) return showsPost(body);
+    if (path.startsWith('/api/brands')) return brandsPost(path, body || {}, url.searchParams);
+    // Imported shows (showimport/): one made-up show to look at; there is no footage behind it.
+    if (path === '/api/imported-shows') return answer({ detail: 'In the demo there is no footage to work on: on your own computer this looks through a folder of it, cuts it and makes the programme.' }, 409);
     if (path === '/api/voice') return voiceShotPost(body);
     if (path === '/api/desk') {
       // The mixing desk's settings (deskaudio.change), checked as the manager checks them and kept in this tab.
@@ -3856,6 +4068,11 @@
       if ('lip_sync_ms' in body) { S.lipSync = Math.max(-400, Math.min(400, Number(body.lip_sync_ms) || 0)); save(); return answer(programmeSound()); }
       if (body.input_guard) { S.inputGuard = { ...(S.inputGuard || {}), [body.input_guard.camera]: !!body.input_guard.on }; save(); return answer(programmeSound()); }
       if (body.input_volume) { S.inputVolume = { ...(S.inputVolume || {}), [body.input_volume.camera]: body.input_volume.value }; save(); return answer(programmeSound()); }
+      if (body.loudness) {
+        if ('on' in body.loudness && typeof body.loudness.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400);
+        if ('standard' in body.loudness && !LOUDNESS[body.loudness.standard]) return answer({ detail: 'standard is one of online, audio, ebu, atsc' }, 400);
+        S.loudness = { ...(S.loudness || {}), ...body.loudness }; save(); return answer(programmeSound());
+      }
       if (body.level) { if (typeof body.level.on !== 'boolean') return answer({ detail: 'on is true or false' }, 400); S.soundLevel = body.level.on; save(); return answer(programmeSound()); }
       if (body.mix_db) { S.mixDb = { ...(S.mixDb || {}), [body.mix_db.camera]: body.mix_db.db }; netSound(); save(); return answer(programmeSound()); }
       if ('mix_late_restart' in body) {
@@ -4168,7 +4385,7 @@
   const css = `
     #demo-bar{position:fixed;right:12px;bottom:12px;z-index:9999;background:#2a1f05;color:#ffe2a6;border:1px solid #8a6a1c;border-radius:999px;padding:5px 8px 5px 14px;font:13px/1.3 system-ui,sans-serif;max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 24px rgba(0,0,0,.45)}
     #demo-bar b{color:#fff} #demo-bar a{color:#ffd27a} #demo-bar button{margin:0 0 0 8px;padding:2px 8px;font-size:12px;background:transparent;color:#ffe2a6;border:1px solid #8a6a1c;border-radius:6px;cursor:pointer}
-    #demo-monitor{position:fixed;right:12px;top:12px;z-index:9998;width:240px;background:#0b1117;border:1px solid #547087;border-radius:10px;overflow:hidden;font:12px system-ui,sans-serif;color:#cfe0ee;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+    #demo-monitor{position:fixed;right:12px;top:76px;z-index:9998;width:240px;background:#0b1117;border:1px solid #547087;border-radius:10px;overflow:hidden;font:12px system-ui,sans-serif;color:#cfe0ee;box-shadow:0 6px 24px rgba(0,0,0,.45)}
     #demo-monitor .pics{display:flex;aspect-ratio:16/9;background:#000} #demo-monitor .pics img{flex:1;min-width:0;object-fit:cover}
     #demo-monitor .row{display:flex;gap:6px;align-items:center;padding:5px 8px} #demo-monitor .what{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     #demo-monitor .tag{background:#1d3a50;color:#fff;border-radius:4px;padding:1px 5px;font-weight:600} #demo-monitor .rec{background:#a3261c} #demo-monitor .live{background:#a3261c}
@@ -4179,7 +4396,8 @@
     #demo-monitor .o-lower{bottom:8px;left:6px;border-left:2px solid #7fc8a9}
     #demo-monitor.small .pics,#demo-monitor.small .ovl{display:none}
     #demo-note{position:fixed;left:50%;transform:translateX(-50%);bottom:70px;z-index:9999;background:#1e2c39;color:#eef4f8;border:1px solid #547087;border-radius:8px;padding:6px 12px;font:13px system-ui,sans-serif}
-    @media (max-width:700px){#demo-monitor{width:132px;top:auto;bottom:108px;right:8px}#demo-bar{right:8px;left:8px;bottom:70px;font-size:12px;white-space:normal;border-radius:12px}}`;
+    body.live-page #demo-monitor{top:auto;bottom:64px}
+    @media (max-width:700px){#demo-monitor, body.live-page #demo-monitor{width:132px;top:auto;bottom:108px;right:8px}#demo-bar{right:8px;left:8px;bottom:70px;font-size:12px;white-space:normal;border-radius:12px}}`;
   function decorate() {
     const style = document.createElement('style'); style.textContent = css; document.head.append(style);
     const bar = document.createElement('div'); bar.id = 'demo-bar'; bar.setAttribute('role', 'note');
@@ -4187,7 +4405,9 @@
     bar.title = 'The real MCVSAID dashboard, running in your browser with simulated cameras. Nothing is connected and nothing you press leaves your browser; the pictures are drawn stills, not video. Visits are counted by Cloudflare Web Analytics, without cookies.';
     const mon = document.createElement('div'); mon.id = 'demo-monitor'; mon.setAttribute('aria-label', 'Programme monitor (simulated)');
     mon.innerHTML = '<div class="pics"></div><div class="ovl" aria-live="polite"></div><div class="row"><span class="tag">PGM</span><span class="what"></span><span class="tag rec" hidden>REC</span><span class="tag live" hidden>LIVE</span></div>';
-    mon.title = 'What the programme shows: a still drawn by the demo for the camera on air'; mon.onclick = () => mon.classList.toggle('small'); if (innerWidth < 700) mon.classList.add('small');
+    mon.title = 'What the programme shows: a still drawn by the demo for the camera on air'; mon.onclick = () => mon.classList.toggle('small'); 
+    // Live's views show the programme themselves, or have camera buttons this would cover: folded there, at the foot.
+    if (innerWidth < 700 || ['/', '/show', '/stage', '/remote', '/operate'].includes(location.pathname.replace(/\/+$/, '') || '/')) mon.classList.add('small');
     const toast = document.createElement('div'); toast.id = 'demo-note'; toast.hidden = true; toast.setAttribute('aria-live', 'polite');
     document.body.append(bar, mon, toast);
     bar.querySelector('#demo-hide').onclick = () => { bar.hidden = true; };

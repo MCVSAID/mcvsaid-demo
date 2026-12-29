@@ -1,5 +1,5 @@
 'use strict';
-// The Remote page: every key on one page, as a remote control's buttons are, each one press (remotekeys.py). A key does
+// The Live page's Keys view: every key on one page, as a remote control's buttons are, each one press (remotekeys.py). A key does
 // one or more steps in turn: a camera on air, a gimbal camera turned and zoomed to a saved target, back from it, home,
 // automatic choosing on or off, a wait. Its icon says what it does (a camera: on air; a target: to a saved angle and
 // zoom; a red camera on its corner: then on air). It is lit while what it does is so (its camera on air, its gimbal
@@ -87,12 +87,23 @@ function capital(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
 
 function show(answer) {
   state = answer;
-  drawKeys();
+  drawNow(); drawKeys();
   editButton.setAttribute('aria-pressed', String(editing)); editButton.textContent = editing ? 'Done' : 'Edit keys';
   document.querySelector('#edit-hint').hidden = !editing;
   document.querySelector('#no-keys').hidden = editing || keys().length > 0;
   document.querySelector('#address').textContent = state.address ? `On a phone or tablet: ${state.address}` : '';
 }
+
+// The programme as every Live view says it (nav.js): what is on air, what is next, and a shot of yours being held.
+function drawNow() {
+  const director = concert.latest?.director, line = document.querySelector('#keys-now'); if (!line) return;
+  const named = id => camera(id)?.name || concert.latest.cameras.find(c => c.id === id)?.name || id;
+  const members = director ? director.pair || (director.on_air ? [director.on_air] : []) : [], next = director?.planned ? director.planned.pair || [director.planned.camera_id] : [];
+  const said = director && concert.programme(director);
+  const text = !said ? '' : [`${said.word}: ${members.length ? members.map(named).join(' + ') : director.scene || 'nothing yet'}${said.suffix}`, next.length ? `next: ${next.map(named).join(' + ')}` : '', concert.held(director)].filter(Boolean).join(' · ');
+  line.textContent = text || '\u00a0';
+}
+document.addEventListener('concert-fed', () => { if (state && !editing && !dragged && !pressing) { drawNow(); drawKeys(); } });
 
 function drawKeys() {
   const drawn = keys().map(drawKey);
@@ -110,6 +121,10 @@ function drawKey(key, index) {
   const b = node('button', undefined, `key c-${key.colour}${editing ? ' editing' : ''}`); b.type = 'button';
   const why = key.steps.map(readiness).find(Boolean), on = lit(key), first = main(key);
   if (why && !editing) b.classList.add('not-ready');
+  // How the camera it puts on air stands, in every Live view's words: on air (lit), next, or no picture from it.
+  const takes = key.steps.find(s => s.do === 'take'), director = concert.latest?.director, stands = takes && director && camera(takes.camera) ? concert.stands(director, takes.camera) : null;
+  const mark = on === 'there' ? { word: 'There', kind: 'there' } : on === 'on' ? { word: 'On', kind: 'auto' } : on === 'live' ? (stands && ['air', 'off'].includes(stands.kind) ? stands : { word: 'On air', kind: 'air' }) : !why && stands && ['next', 'none'].includes(stands.kind) ? stands : null;
+  if (mark && ['off', 'next', 'none'].includes(mark.kind)) b.classList.add(`is-${mark.kind}`);
   if (on) b.classList.add('lit', ...(on === 'there' ? ['on-target'] : on === 'on' ? ['auto-on'] : []));
   // The icon for what it is for, and a badge on its corner for each other kind of step: a red camera for "then on air".
   const icon = node('span', undefined, 'key-icon'); icon.append(svg(first.do));
@@ -122,10 +137,10 @@ function drawKey(key, index) {
   // Under the label, the camera it moves or puts on air, when the label does not say so already.
   const cameraOf = 'camera' in first ? cameraName(first) : '';
   const what = cameraOf && cameraOf !== keyLabel(key) ? cameraOf : '';
-  b.append(icon, node('span', keyLabel(key), 'key-label'), ...(what ? [node('span', what, 'key-what')] : []));
+  b.append(icon, node('span', keyLabel(key), 'key-label'), ...(what ? [node('span', what, 'key-what')] : []), ...(mark ? [node('span', mark.word, `mark ${mark.kind}`)] : []));
   const said = key.steps.map(s => `${DO_NAMES[s.do]}: ${s.do === 'target' ? `${cameraName(s)}, ${stepWords(s)}` : stepWords(s)}`).join('; then ');
   b.title = [said, why ? `Not ready: ${why}` : ''].filter(Boolean).join('\n');
-  b.setAttribute('aria-label', `${keyLabel(key)}${what ? `, ${what}` : ''}${on ? ', on' : ''}${why ? `, not ready: ${why}` : ''}`);
+  b.setAttribute('aria-label', `${keyLabel(key)}${what ? `, ${what}` : ''}${mark ? `, ${mark.word.toLowerCase()}` : ''}${why ? `, not ready: ${why}` : ''}`);
   b.onclick = () => editing ? openEditor(key) : press(key, b);
   if (editing) dragging(b, index);
   return b;

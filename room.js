@@ -343,7 +343,7 @@
   // The camera chosen: where it stands, its aim exactly, what it sees and why, and what Stage Shots takes from it.
   function details() {
     const box = panel.querySelector('.details'), c = chosen && state.cameras.find(o => o.id === chosen), entry = c && spot(c.id);
-    if (!c || !entry) { box.replaceChildren(node('p', 'Press a camera on the map to set it exactly. Stage Shots’ camera marks follow from this map, with the same wedge for what each camera sees.')); box.dataset.key = ''; return; }
+    if (!c || !entry) { box.replaceChildren(node('p', 'Press a camera on the map to set it exactly. The Stage map’s camera marks follow from this map, with the same wedge for what each camera sees.')); box.dataset.key = ''; return; }
     const ptz = room().ptz?.[c.id];
     const view = room().views[c.id] || { fov: 70, lens: 'usual lens', source: 'typical' }, own = ptz?.live ? ptz.saved.fov : room().map[c.id]?.fov, derived = room().derived[c.id], hand = state.layout[c.id]?.cam;
     const key = JSON.stringify([c.id, entry, view, own, derived, hand, !!state.remote, shows(c), room().width_m, room().width_from, expanded, room().stage, room().live?.[c.id] && [Math.round(room().live[c.id].aim / 3), Math.round((room().live[c.id].tilt ?? 0) / 3)], room().knocked?.[c.id], placedOf(c.id), placingOf(c.id), marking?.id === c.id ? marking : null, c.online, ptz]);
@@ -448,7 +448,7 @@
     // What Stage Shots takes from it.
     if (derived) {
       const follows = node('div', undefined, 'field');
-      follows.append(node('p', `In Stage Shots its button’s mark shows the camera ${standsWord(derived.cam.at)}, pointing ${aimWord(derived.cam.aim)}, with this wedge.`));
+      follows.append(node('p', `On the Stage map its button’s mark shows the camera ${standsWord(derived.cam.at)}, pointing ${aimWord(derived.cam.aim)}, with this wedge.`));
       if (derived.w) follows.append(node('small', `It takes in about ${Math.round(derived.w * 100)}% of the ${c.kind === 'crowd' ? words().audience || 'audience' : 'stage'}’s width there: its button below is offered that as its width.`));
       box.append(follows);
     }

@@ -13,9 +13,24 @@ const el = (tag, text, className) => { const made = document.createElement(tag);
 // ---- the search: words, and how well a place or a piece of the guide answers them ---------------------------------------
 const STOP = new Set(('a an and are as at be by can do does for from how i in is it me my of on or so that the there this to was what when where which who why will with ' +
                       'you your get got use using want need find show page button setting settings section').split(' '));
-const stem = word => word.length > 4 ? word.replace(/(ing|ed|es|s)$/, '') : word.length > 3 ? word.replace(/s$/, '') : word;
+// A word without its ending, so that run finds running, update updating and stop stopped.
+const stem = word => {
+  if (word.length < 4) return word;
+  if (/[^e]ies$/.test(word) && word.length > 5) return word.replace(/ies$/, 'y');
+  const cut = word.length > 4 ? word.replace(/(ing|ed)$/, '').replace(/([^s])s$/, '$1') : word.replace(/([^s])s$/, '$1');
+  const short = cut === word || !/(ing|ed)$/.test(word) ? cut : cut.replace(/([bdgmnprt])\1$/, '$1');
+  return short.length > 3 ? short.replace(/e$/, '') : short;
+};
 const words = text => (String(text).toLowerCase().normalize('NFKD').replace(/[̀-ͯ’']/g, '').match(/[a-z0-9]+/g) || []);
 const terms = text => words(text).filter(w => !STOP.has(w)).map(stem);
+// Everyday words for the same thing, each group taken as its first when a question is set beside those a section answers.
+const SAME = new Map([
+  'sound audio hear heard mic microphone voice', 'hot overheating heat warm burning temperature', 'black dark blank', 'frozen froze freeze freezing stuck',
+  'offline dropped disconnected lost vanished gone missing disappeared', 'stream streaming broadcast', 'stop end finish finished off over quit', 'start begin on', 'computer mac pc laptop machine',
+  'tablet ipad', 'password login', 'picture video feed image screen', 'recording file recordings', 'space full room', 'cut switch change choose', 'service youtube twitch facebook vimeo',
+  'first beginner new', 'colour color colours colors', 'battery percent charge charging', 'lip lips mouth mouths', 'wrong broken problem fault', 'dashboard website page',
+].flatMap(group => { const all = group.split(' ').map(stem); return all.map(each => [each, all[0]]); }));
+const alikeTerms = text => new Set(terms(text).map(term => SAME.get(term) || term));
 const bag = text => { const counts = new Map(); for (const term of terms(text)) counts.set(term, (counts.get(term) || 0) + 1); return counts; };
 
 let index = null;            // {places, sections, assistant, common: how many pieces each word is in}
@@ -23,7 +38,7 @@ function prepare(report) {
   const common = new Map();
   const sections = report.sections.map(section => {
     const run = terms(`${section.title} . ${section.text}`);
-    const made = { ...section, head: bag(section.title), above: bag(`${section.doc || ''} ${section.trail.join(' ')}`), body: bag(section.text), run: ` ${run.join(' ')} `, size: run.length };
+    const made = { ...section, head: bag(section.title), above: bag(`${section.doc || ''} ${section.trail.join(' ')} ${section.lead || ''}`), asked: (section.asked || []).map(each => alikeTerms(each)).filter(each => each.size), body: bag(section.text), run: ` ${run.join(' ')} `, size: run.length };
     for (const term of new Set([...made.head.keys(), ...made.body.keys()])) common.set(term, (common.get(term) || 0) + 1);
     return made;
   });
@@ -56,9 +71,23 @@ function search(text) {
     const body = has(section.body, term, open), length = 0.25 + 0.75 * section.size / index.usual;
     return rare(term) * (4 * Math.min(1, has(section.head, term, open)) + 1.5 * Math.min(1, has(section.above, term, open)) + (body ? body * 2.2 / (body + 1.2 * length) : 0));
   }).map(found => ({ ...found, score: found.score * (1 + 1.5 * pairs.filter(pair => found.item.run.includes(pair)).length / Math.max(1, pairs.length)) })).sort((a, b) => b.score - a.score);
+  // A section that says which questions it answers (<!-- asked: --> in the guide) is found by them: by how much of the
+  // question, and of the nearest of its own, are the same words, the rare ones counting for more.
+  const weight = list => list.reduce((sum, term) => sum + rare(term), 0), whole = [...alikeTerms(text)];
+  const alike = section => Math.max(0, ...section.asked.map(own => weight(whole.filter(term => own.has(term))) / weight([...new Set([...whole, ...own])])));
+  const scores = new Map(sections.map(found => [found.item, found]));
+  for (const section of index.sections) {
+    const near = section.asked.length && alike(section); if (!(near > 0.3)) continue;
+    const found = scores.get(section) || { item: section, score: 0, met: 0 };
+    if (!scores.has(section)) { scores.set(section, found); sections.push(found); }
+    found.score += near * weight(whole) * 12; found.near = near;
+  }
+  sections.sort((a, b) => b.score - a.score);
   // One piece of a section is enough in the list: its best.
   const seen = new Set(), pieces = sections.filter(({ item }) => { const key = `${item.file}#${item.anchor}`; if (seen.has(key)) return false; seen.add(key); return true; });
-  return { places: places.map(found => found.item), sections: pieces.map(found => found.item), every: sections.map(found => found.item) };
+  // What the model is given is only what is near the best: the rest leads it to answer something else.
+  const near = (list, part) => list.filter(found => found.score >= list[0].score * part).map(found => found.item);
+  return { answered: pieces[0]?.near >= 0.5, places: places.map(found => found.item), sections: pieces.map(found => found.item), every: near(sections, 0.5), given: near(places.filter(({ item, met }) => met === asked.length || asked.filter(term => item.head.has(term)).length >= asked.length / 2), 0.6) };
 }
 const question = text => /\?\s*$/.test(text) || /^\s*(how|what|why|when|where|which|who|can|could|does|do|is|are|should|will)\b/i.test(text) || words(text).length >= 4;
 
@@ -132,9 +161,7 @@ function markdown(text) {
 // ---- the dialog ---------------------------------------------------------------------------------------------------------
 let dialog, box, list, note, view = 'results', history = [], asking = false, picked = 0, shown = [];
 const pageOf = path => {
-  const [base, tab] = path.split('#'), page = concert.pages.find(p => p[0] === (concert.under[base] || base));
-  const sub = tab ? [...concert.systemTabs, ...concert.soundTabs].find(([href]) => href === path)?.[1] : base === '/recordings' ? 'PC recordings' : null;
-  return `${page ? page[1] : base}${sub ? ` › ${sub}` : ''}`;
+  return concert.nameOf(path);
 };
 const onlyIn = path => {
   const kind = concert.onlyIn[path.split('#')[0]];
@@ -178,6 +205,7 @@ function draw() {
     const tries = el('div', null, 'help-tries');
     for (const example of ['record the programme', 'pair a gimbal', 'shot length', 'How do I add a phone?', 'What does Arm do?']) { const chip = el('button', example); chip.type = 'button'; chip.onclick = () => { box.value = example; box.focus(); draw(); }; tries.append(chip); }
     list.append(tries);
+    const keys = el('p', 'Keys: ', 'help-hint'); keys.append(el('kbd', '/'), ' opens this search. On the Live page’s Pictures ', el('kbd', '1'), '–', el('kbd', '9'), ' put the camera with that number on air, and ', el('kbd', 'S'), ' marks the next recipe step.'); list.append(keys);
     if (history.length) { const back = el('button', 'Back to the conversation', 'help-back'); back.type = 'button'; back.onclick = talk; list.append(back); }
     return;
   }
@@ -187,8 +215,10 @@ function draw() {
   // A question is the assistant's first; anything else is somewhere to go first, and may be asked about as well.
   const askRow = () => list.append(row('ask', ready ? `Ask the assistant: “${text.trim()}”` : `What the guide says about “${text.trim()}”`, ready ? 'Answered from the guide by the model on this computer' : 'The parts of the guide that match, to read here', ask));
   if (asks) askRow();
-  if (found.places.length) { list.append(el('h3', 'Go to')); for (const place of found.places.slice(0, 6)) list.append(row('place', place.title, `${pageOf(place.path)}${onlyIn(place.path)} · ${place.about}`, () => go(place))); }
-  if (found.sections.length) { list.append(el('h3', 'In the guide')); for (const section of found.sections.slice(0, 6)) list.append(row('guide', section.title, above(section), () => read(section))); }
+  const goTo = () => { if (found.places.length) { list.append(el('h3', 'Go to')); for (const place of found.places.slice(0, 6)) list.append(row('place', place.title, `${pageOf(place.path)}${onlyIn(place.path)} · ${place.about}`, () => go(place))); } };
+  const guide = () => { if (found.sections.length) { list.append(el('h3', 'In the guide')); for (const section of found.sections.slice(0, 6)) list.append(row('guide', section.title, above(section), () => read(section))); } };
+  // A question a part of the guide says it answers: that part before the places, which only share its words.
+  if (asks && found.answered) { guide(); goTo(); } else { goTo(); guide(); }
   if (!asks) askRow();
   if (!found.places.length && !found.sections.length) list.append(el('p', 'Nothing on the dashboard or in the guide matches those words. Try others, or fewer.', 'help-hint'));
   picked = Math.min(picked, shown.length - 1); mark();
@@ -217,7 +247,7 @@ function read(section) {
 /** Puts a question to the assistant, with what the search found for it. */
 async function put(text, found) {
   if (asking) return;
-  const asked = text.trim(), sections = (found.every || found.sections).slice(0, 4), places = found.places.slice(0, 5);
+  const asked = text.trim(), sections = (found.every || found.sections).slice(0, 4), places = (found.given || found.places).slice(0, 4);
   const turn = { question: asked, answer: null, why: null, sections, places, waiting: true };
   history.push(turn); box.value = ''; asking = true; talk();
   try {

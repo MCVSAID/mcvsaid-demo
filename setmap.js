@@ -737,7 +737,7 @@
   }
 
   function shapesPart() {
-    const s = set(), box = section('Shapes', 'Drag a shape on the room map to move it, its corner to size it. The main one is where the shots are: Stage Shots’ buttons stand on it and a gimbal is set on its middle. '
+    const s = set(), box = section('Shapes', 'Drag a shape on the room map to move it, its corner to size it. The main one is where the shots are: the Stage map’s buttons stand on it and a gimbal is set on its middle. '
       + 'Heights are in metres above the room’s floor: how high a shape’s top is (a lighting bar: where it hangs), and, where it is not its top, the level someone standing in it stands on. Performers on a stage or a riser stand at its height, and gimbals are tilted to them there. A phone’s Measure the set shows the height of a raised floor it is aimed at.');
     const list = node('div', undefined, 'shapes');
     shapesNow().forEach(shape => {

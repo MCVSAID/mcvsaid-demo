@@ -69,6 +69,21 @@
         + 'the top of every page says so, with a button to go back. A measured lip sync decides which phone takes over first.'));
       parts.push(line);
     }
+    // Loudness (mastering.py): the whole programme brought to a standard, last of all, in the programme engine.
+    if (state.loudness) {
+      const l = state.loudness, now = l.now, line = node('p', ''); line.className = 'recipe-load-row';
+      const on = document.createElement('input'); on.type = 'checkbox'; on.checked = l.on; on.disabled = busy; on.id = 'loudness-on';
+      on.onchange = () => send({ loudness: { on: on.checked } });
+      const label = document.createElement('label'); label.htmlFor = on.id; label.textContent = ' Bring the programme to a standard loudness';
+      const which = document.createElement('select'); which.setAttribute('aria-label', 'Loudness standard'); which.disabled = busy;
+      for (const [key, s] of Object.entries(l.standards)) { const o = node('option', `${s.name}: ${s.lufs} LUFS, peaks under ${s.dbtp} dBTP`); o.value = key; o.selected = key === l.standard; which.append(o); }
+      which.onchange = () => send({ loudness: { standard: which.value } });
+      line.append(on, label, which, node('small', ' Slowly, so the music’s own dynamics stay, with a limiter for the peaks. It is in the stream and the programme recording, not in each camera’s own file.'));
+      parts.push(line);
+      if (!l.in_programme) { if (l.on) { const w = node('p', 'The programme comes from OBS now, which this does not reach: it works with the programme from the programme engine (System page).'); w.className = 'recording-warning'; parts.push(w); } }
+      else if (now) parts.push(node('small', `Going out: ${now.integrated == null ? 'nothing heard yet' : `${now.integrated} LUFS over the last 3 minutes${now.short_term == null ? '' : `, ${now.short_term} now`}`}`
+        + (l.on ? ` · turned ${now.gain_db < 0 ? 'down' : 'up'} ${Math.abs(now.gain_db)} dB${now.limited_db > 0 ? ` · limiter ${now.limited_db} dB` : ''} · ${now.state}` : '') + (now.problem ? ` · ${now.problem}` : '')));
+    }
     // Levelling (level.py): each source heard in the programme turned up, or down, by its fader in OBS.
     if (state.level) {
       const line = node('p', ''); line.className = 'recipe-load-row';

@@ -2,7 +2,7 @@
 // AI directed editing (socialcut.py), on Recordings › PC recordings: a short social cut of a finished recording, made
 // on the operator's press after the show. Every word at normal speed, the quiet stretches between fast-forwarded, the
 // pictures from each camera's own file, captions at each step; a 9:16 cut beside the 16:9 one, and subtitles in an .srt.
-// Uses app.js's api(), node(), editing(), part, role and csrf; nav.js's concert.sure().
+// Uses app.js's api(), node(), editing(), part, role and csrf; nav.js's concert.sure(); timeline.js.
 (() => {
   const panel = document.querySelector('#social-cuts');
   if (!panel) return;
@@ -89,18 +89,19 @@
     busy = true; said = ''; paint();
     try {
       const view = await api(`/api/social-cuts/review?recording=${encodeURIComponent(recording)}`);
-      reviewing = { recording, view, draft: JSON.parse(JSON.stringify(view.review)), all: false, playhead: view.shots[0]?.from || 0, zoom: 1, clip: null,
-        source: { name: view.cameras[0] || null, in: null, out: null, sound: false }, kept: JSON.stringify(view.review) };
+      view.review.must_say ||= [];
+      reviewing = { recording, view, draft: JSON.parse(JSON.stringify(view.review)), undone: [], done: [], all: false, playhead: view.shots[0]?.from || 0, clip: null,
+        source: { name: view.cameras[0] || null, in: null, out: null, sound: false }, kept: JSON.stringify(view.review), last: JSON.stringify(view.review) };
       openEditor();
     } catch (error) { said = error.message; }
     busy = false; drawn = ''; paint();
   }
   async function saveReview(again) {
-    const { recording, draft } = reviewing;
+    const { recording, draft } = reviewing, sent = JSON.stringify(draft);
     busy = true; said = ''; ed && (ed.said.textContent = 'Keeping…');
     try {
       const back = await api('/api/social-cuts/review', { method: 'POST', body: JSON.stringify({ recording, review: draft }) });
-      reviewing.kept = JSON.stringify(draft);
+      if (reviewing) reviewing.kept = sent;
       const learned = back?.learned?.added ? ` ${back.learned.added} correction${back.learned.added === 1 ? '' : 's'} of the cut’s shots kept for later cuts to learn from.` : '';
       if (again) { await api('/api/social-cuts', { method: 'POST', body: JSON.stringify({ recording }) }); closeEditor(); }
       else if (ed) ed.said.textContent = `Kept: the next cut of this recording uses it.${learned}`;
@@ -112,7 +113,21 @@
     if (ed) { cancelAnimationFrame(ed.frame); ed.root.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); ed.root.remove(); document.removeEventListener('keydown', ed.keys); }
     ed = null; reviewing = null; document.body.classList.remove('nle-open'); drawn = ''; paint();
   }
-  const redraw = () => { if (ed) renderEditor(); else { drawn = ''; paint(); } };
+  const redraw = () => { noted(); if (ed) renderEditor(); else { drawn = ''; paint(); } };
+  // Every change to the draft is one step to undo: the draft as it was before it, kept as text.
+  function noted() {
+    if (!reviewing) return;
+    const now = JSON.stringify(reviewing.draft); if (now === reviewing.last) return;
+    reviewing.done.push(reviewing.last); if (reviewing.done.length > 200) reviewing.done.shift();
+    reviewing.undone = []; reviewing.last = now; undoable();
+  }
+  function undoable() { if (ed) { ed.undo.disabled = !reviewing.done.length; ed.redo.disabled = !reviewing.undone.length; } }
+  function stepBack(from, onto) {
+    noted(); if (!reviewing[from].length) return;
+    reviewing[onto].push(reviewing.last); reviewing.last = reviewing[from].pop(); reviewing.draft = JSON.parse(reviewing.last);
+    reviewing.clip = null; reviewing.select = null; undoable(); renderEditor();
+  }
+  const undo = () => stepBack('done', 'undone'), redo = () => stepBack('undone', 'done');
 
   function openEditor() {
     if (ed) closeEditor();
@@ -121,7 +136,8 @@
     const keep = node('button', 'Keep'), again = node('button', 'Keep and make the cut again'), close = node('button', 'Close');
     keep.onclick = () => saveReview(false); again.onclick = () => saveReview(true); close.onclick = () => closeEditor(true);
     const saidLine = node('span', ''); saidLine.className = 'nle-said';
-    head.append(node('strong', `Editing the social cut of ${reviewing.recording}`), saidLine, keep, again, close);
+    const back = node('button', 'Undo'), forth = node('button', 'Redo'); back.onclick = undo; forth.onclick = redo; back.title = '⌘Z'; forth.title = '⇧⌘Z'; back.disabled = forth.disabled = true;
+    head.append(node('strong', `Editing the social cut of ${reviewing.recording}`), saidLine, back, forth, keep, again, close);
     // A workspace that fills the window and never scrolls as a whole (2026-12-06, the owner: "cumbersome jumping down
     // the whole page and losing the timeline"): beside the monitors a panel of tabs (the media bin, what to check, the
     // shots, the short version, the words) that scrolls within itself; the timeline below, always in view.
@@ -138,7 +154,9 @@
     root.append(head, main, timelineBox);
     document.body.append(root); document.body.classList.add('nle-open');
     reviewing.tab = reviewing.tab || 'check';
-    ed = { root, bin, source, program, timelineBox, tabs, panel, said: saidLine, again, cams: {}, frame: 0, playing: false, mode: 'edit' };
+    ed = { root, bin, source, program, timelineBox, tabs, panel, said: saidLine, again, undo: back, redo: forth, cams: {}, frame: 0, playing: false, mode: 'edit' };
+    timelineBox.addEventListener('pointerup', () => buildBin());       // its pictures are of the playhead, let go of
+    ed.line = shared(); ed.peek = node('div', ''); ed.peek.className = 'social-peek'; ed.peek.hidden = true; root.append(ed.peek);
     ed.keys = keys; document.addEventListener('keydown', keys);
     buildProgram(); buildSource(); renderEditor();
   }
@@ -146,9 +164,7 @@
     if (!ed) return;
     ed.again.disabled = busy || state.live || state.job?.state === 'making';
     buildBin();
-    const scroll = ed.timelineBox.querySelector('.nle-scroll')?.scrollLeft || 0;
-    const drawnTimeline = timeline(); ed.timelineBox.replaceChildren(...(drawnTimeline ? [drawnTimeline] : []));
-    const scroller = ed.timelineBox.querySelector('.nle-scroll'); if (scroller) scroller.scrollLeft = scroll;
+    timeline();
     renderSide();
     showSourceMarks(); sync();
   }
@@ -169,9 +185,11 @@
     if (!reviewing.focus && reviewing.flagFocus == null) ed.panel.scrollTop = kept;
   }
   // Keys, as editing programs have them: space plays the edit, I and O mark the source's in and out, the arrows step
-  // (a second, ten with shift), Delete takes the chosen clip out.
+  // (a second, ten with shift), Delete takes the chosen clip out, ⌘Z undoes and ⇧⌘Z redoes.
   function keys(event) {
-    if (!ed || event.target.closest?.('input, select, textarea') || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!ed || event.target.closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === ' ' && event.target.closest?.('video, button')) return;          // the source's own player, or a button pressed
     const k = event.key;
     if (k === ' ') { event.preventDefault(); playPause(); }
@@ -187,7 +205,7 @@
     const m = media(), v = reviewing.view, box = ed.bin;
     // Built again only when something it shows has changed (the page asks for the job every few seconds).
     const key = JSON.stringify([reviewing.source.name, ed.mode, Math.round(reviewing.playhead), state.job?.state, state.job?.task, Math.round((state.job?.share || 0) * 100), busy, state.live,
-      m.programme.preview, m.cameras.map(c => c.parts.map(p => p.preview))]);
+      m.programme.preview, !!m.programme.wave, m.cameras.map(c => c.parts.map(p => p.preview))]);
     if (key === ed.binKey) return;
     ed.binKey = key;
     const list = node('div', ''); list.className = 'nle-items';
@@ -205,14 +223,14 @@
     for (const cut of m.cuts) entry(`${cut.version === 'short' ? 'Short' : 'Full'} version ${cut.shape === 'tall' ? '9:16' : '16:9'}`, `${clock(cut.seconds || 0)} · as made`, null,
       () => { ed.mode = `${cut.version}:${cut.shape}`; buildProgram(); }, ed.mode === `${cut.version}:${cut.shape}`);
     const parts = [node('h4', 'Media')];
-    const missing = !window.concertDemo && (!m.programme.preview || m.cameras.some(c => c.parts.some(p => !p.preview)));
+    const unseen = !m.programme.preview || m.cameras.some(c => c.parts.some(p => !p.preview)), missing = !window.concertDemo && (unseen || !m.programme.wave);
     if (window.concertDemo) parts.push(node('small', 'In the demo the monitors show still pictures.'));
     else if (state.job?.state === 'making' && state.job.recording === reviewing.recording) parts.push(node('small', `Making ${state.job.task === 'previews' ? 'the previews' : 'the cut'}: ${Math.round((state.job.share || 0) * 100)}%`));
     else if (missing) {
-      const make = node('button', 'Make the previews'); make.disabled = busy || state.live || state.job?.state === 'making';
-      make.title = 'Small copies of the programme and each camera file, for the monitors: made at low priority, never during a show.';
+      const make = node('button', unseen ? 'Make the previews' : 'Make the waveform'); make.disabled = busy || state.live || state.job?.state === 'making';
+      make.title = unseen ? 'Small copies of the programme and each camera file, for the monitors, and the sound’s waveform: made at low priority, never during a show.' : 'The programme’s sound drawn on A1: made at low priority, never during a show.';
       make.onclick = async () => { try { await api('/api/social-cuts/previews', { method: 'POST', body: JSON.stringify({ recording: reviewing.recording }) }); reviewing.awaitingPreviews = true; } catch (error) { ed.said.textContent = error.message; } refresh(true); };
-      const line = node('p', 'The monitors play small copies of each file, not made yet. '); line.append(make); parts.push(line);
+      const line = node('p', unseen ? 'The monitors play small copies of each file, not made yet. ' : 'The sound’s waveform for the timeline is not made yet. '); line.append(make); parts.push(line);
     }
     parts.push(list);
     box.replaceChildren(...parts);
@@ -460,7 +478,7 @@
     ed.playButton.textContent = playing ? '❚❚ Pause (space)' : '▶ Play (space)';
     ed.showing.textContent = want.cameras.length ? `${want.clip ? `V${want.clip.track}` : 'V1'}: ${want.cameras.join(' + ')}${want.clip && Math.abs(want.t - t) > 0.05 ? ` (its ${clock(want.t)})` : ''}`
       + `${want.clip?.sound ? ' · A2: its sound' : ''}${reviewing.draft.audio.programme.mute ? ' · A1 muted' : ''}` : 'V1: the programme';
-    const line = ed.root.querySelector('.nle-playhead'); if (line && ed.timelineFraction) line.style.setProperty('--at', String(ed.timelineFraction(t)));
+    ed.line.at(t, playing);
   }
 
   // -- the review's own parts: a shot's cameras, chosen ----------------------------------------------------------------
@@ -499,82 +517,54 @@
     return box;
   }
 
-  // -- the timeline: stacked tracks over the whole show -----------------------------------------------------------------
+  // -- the timeline: stacked tracks over the whole show, on the timeline every editor shares (timeline.js) ---------------
   const COLOURS = ['#5fb4ee', '#f2c14e', '#7fc8a9', '#e58a8a', '#b39ddb', '#ffab70'];
-  const ZOOMS = [1, 2, 4, 8, 16, 32];
+  const colour = name => COLOURS[Math.max(0, reviewing.view.cameras.indexOf(name)) % COLOURS.length];
+  function shared() {
+    return concert.timeline({ seek: t => { seek(t); }, pick: pressed, edge: moveEdge, carry: carried, stretch: (from, to) => { reviewing.select = { from, to }; reviewing.clip = null; redraw(); },
+      rest: (t, x) => { if (t === null) ed.peek.hidden = true; else peekAt(ed.peek, Math.round(t), x); } });
+  }
+  // A press, not a drag: the playhead there, and a clip chosen, or a shot's cameras or what to check shown beside it.
+  function pressed(row, item, t) {
+    const d = reviewing.draft;
+    if (item?.carry) { reviewing.clip = item.clip; seek(d.clips[item.clip].at); redraw(); return; }
+    reviewing.clip = null; seek(t);
+    if (item?.shot !== undefined) { reviewing.all = true; reviewing.focus = reviewing.view.shots[item.shot].from; reviewing.tab = 'shots'; }
+    if (item?.flag !== undefined) { reviewing.flagFocus = item.flag; reviewing.tab = 'check'; }
+    redraw();
+  }
+  // A clip let go of somewhere else, or trimmed: what it covers there is overwritten.
+  function carried(row, item, { row: onto, from, to, edge }) {
+    const d = reviewing.draft, clip = { ...d.clips[item.clip] };
+    if (edge === 'start') { clip.from += from - clip.at; clip.at = from; } else if (edge === 'end') clip.to = clip.from + to - from; else { clip.at = from; clip.track = onto.takes; }
+    d.clips.splice(item.clip, 1); place(clip);
+  }
   function timeline() {
-    const { view: v, draft: d } = reviewing;
-    const shots = v.shots, fast = v.fast_forwards || {};
+    const { view: v, draft: d } = reviewing, shots = v.shots, fast = v.fast_forwards || {}, m = media();
     const spans = [...shots.map(s => [s.from, s.to]), ...Object.values(fast).flat().map(f => [f.from, f.to]), ...v.lines.map(l => [l.from, l.to])];
-    if (!spans.length) return null;
-    const first = Math.min(...spans.map(s => s[0])), last = Math.max(...spans.map(s => s[1]), ...d.clips.map(c => c.at + clipLength(c))), length = Math.max(1, last - first);
-    const at = t => `${((t - first) / length * 100).toFixed(4)}%`, wide = (a, b) => `${Math.max(0.05, (b - a) / length * 100).toFixed(4)}%`;
-    const colour = name => COLOURS[Math.max(0, v.cameras.indexOf(name)) % COLOURS.length];
-    ed.timelineFraction = t => (t - first) / length;
-    const box = node('div', ''); box.className = 'social-timeline';
-    // Zoom, and where the playhead is.
-    const tools = node('div', ''); tools.className = 'nle-tools';
-    const zoom = document.createElement('select'); zoom.setAttribute('aria-label', 'Zoom');
-    for (const z of ZOOMS) { const o = node('option', z === 1 ? 'Whole show' : `Zoom ${z}×`); o.value = String(z); zoom.append(o); }
-    zoom.value = String(reviewing.zoom);
-    zoom.onchange = () => { reviewing.zoom = Number(zoom.value); redraw(); const s = ed.timelineBox.querySelector('.nle-scroll'); s.scrollLeft = s.scrollWidth * ed.timelineFraction(reviewing.playhead) - s.clientWidth / 2; };
-    tools.append(node('strong', 'Timeline'), zoom, node('small', ' Space plays · I/O mark the source · ←/→ step · Delete removes the chosen clip'));
-    box.append(tools);
-    const scroll = node('div', ''); scroll.className = 'nle-scroll';
-    const body = node('div', ''); body.className = 'social-timeline-body'; body.style.width = `${reviewing.zoom * 100}%`; scroll.append(body); box.append(scroll);
-    const row = (label, fill, kind, extra) => {
-      const line = node('div', ''); line.className = 'social-row'; if (kind) line.dataset.row = kind;
-      const name = node('span', label); name.className = 'social-row-name'; if (extra) name.append(extra);
-      const track = node('div', ''); track.className = 'social-track'; track.dataset.kind = kind || ''; fill(track); line.append(name, track); body.append(line); return track;
-    };
-    const block = (track, a, b, title, style = {}, data = {}) => {
-      const piece = node('div', ''); piece.className = 'social-block'; piece.title = title;
-      Object.assign(piece.style, { left: at(a), width: wide(a, b), ...style }); Object.assign(piece.dataset, { from: a, to: b, ...data }); track.append(piece); return piece;
-    };
-    row('', track => {
-      track.classList.add('social-axis'); track.title = 'Press or drag to move the playhead';
-      const every = [5, 10, 30, 60, 120, 300].find(e => length / e <= 14 * reviewing.zoom) || 600;
-      for (let t = Math.ceil(first / every) * every; t <= last; t += every) { const tick = node('span', clock(t)); tick.className = 'social-tick'; tick.style.left = at(t); track.append(tick); }
-    }, 'ruler');
-    if (v.steps?.length) row('Steps', track => { for (const s of v.steps) if (s.at >= first && s.at <= last) { const mark = node('span', String(s.number)); mark.className = 'social-step'; mark.style.left = at(s.at); mark.title = `${clock(s.at)} step ${s.number}: ${s.text}`; track.append(mark); } });
+    if (!spans.length) { ed.timelineBox.replaceChildren(); return; }
+    const first = Math.min(...spans.map(s => s[0])), last = Math.max(...spans.map(s => s[1]), ...d.clips.map(c => c.at + clipLength(c)));
+    const span = s => `${clock(s.from)}–${clock(s.to)}`, rows = [];
+    if (v.steps?.length) rows.push({ key: 'steps', label: 'Steps', items: v.steps.filter(s => s.at >= first && s.at <= last).map(s => ({ from: s.at, to: s.at, text: String(s.number), title: `${clock(s.at)} step ${s.number}: ${s.text}` })) });
     // V3 and V2: the operator's clips, the higher over the lower.
-    for (const trackNo of [3, 2]) {
-      row(`V${trackNo}`, track => {
-        track.classList.add('nle-clips');
-        d.clips.forEach((clip, n) => {
-          if (clip.track !== trackNo) return;
-          const inSync = Math.abs(clip.at - clip.from) < 0.02;
-          const piece = block(track, clip.at, clip.at + clipLength(clip), `V${trackNo}: ${clip.camera} ${clock(clip.from)}–${clock(clip.to)}${inSync ? ', at its own time' : `, put at ${clock(clip.at)}`}${clip.sound ? ', with its sound' : ''}. Drag to move it (to the other track too), its edges to trim it; press to choose it.`,
-            { background: colour(clip.camera) }, { clip: n });
-          piece.classList.add('nle-clip'); if (reviewing.clip === n) piece.classList.add('picked');
-          piece.append(node('span', `${clip.camera}${inSync ? '' : ` ${clock(clip.from)}`}`));
-        });
-        track.addEventListener('dragover', event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; track.classList.add('nle-drop'); });
-        track.addEventListener('dragleave', () => track.classList.remove('nle-drop'));
-        track.addEventListener('drop', event => {
-          event.preventDefault(); track.classList.remove('nle-drop');
-          if (event.dataTransfer.getData('text/plain') !== 'social-clip') return;
-          const s = reviewing.source; if (!s.name || s.name === 'programme') return;
-          const from = s.in ?? sourceTime(), to = s.out && s.out > from ? s.out : from + 5;
-          place({ track: trackNo, camera: s.name, at: Math.round(seconds(event) * 10) / 10, from, to, sound: s.sound });
-        });
-      }, `v${trackNo}`);
-    }
+    for (const track of [3, 2]) rows.push({ key: `v${track}`, label: `V${track}`, look: 'clips', takes: track, drop: (event, t) => {
+      if (event.dataTransfer.getData('text/plain') !== 'social-clip') return;
+      const s = reviewing.source; if (!s.name || s.name === 'programme') return;
+      const from = s.in ?? sourceTime(), to = s.out && s.out > from ? s.out : from + 5;
+      place({ track, camera: s.name, at: t, from, to, sound: s.sound });
+    }, items: d.clips.flatMap((clip, n) => {
+      if (clip.track !== track) return [];
+      const inSync = Math.abs(clip.at - clip.from) < 0.02;
+      return [{ from: clip.at, to: clip.at + clipLength(clip), clip: n, carry: { least: 0.2, first: clip.at - clip.from }, colours: [colour(clip.camera)], state: reviewing.clip === n ? 'picked' : '', text: `${clip.camera}${inSync ? '' : ` ${clock(clip.from)}`}`,
+        title: `V${track}: ${clip.camera} ${span(clip)}${inSync ? ', at its own time' : `, put at ${clock(clip.at)}`}${clip.sound ? ', with its sound' : ''}. Drag to move it (to the other track too), its edges to trim it; press to choose it.` }];
+    }) });
     // V1: the cut's own camera at each moment (the editor's, with yours drawn over).
-    row('V1', track => {
-      for (const [n, shot] of shots.entries()) {
-        const chosen = chosenFor(shot), name = chosen || shot.shown[0], split = !chosen && shot.shown.length > 1;
-        const piece = block(track, shot.from, shot.to, `${clock(shot.from)}–${clock(shot.to)}: ${chosen ? `${chosen}, as you chose` : shot.shown.join(' + ')}${shot.why ? ` (${shot.why})` : ''}. Press to see its cameras; drag an edge to move it; drag across to choose a stretch.`,
-          { background: split ? `linear-gradient(${colour(shot.shown[0])} 50%, ${colour(shot.shown[1])} 50%)` : colour(name) }, { shot: n, camera: name });
-        if ((shot.why || '').startsWith('the model')) piece.classList.add('swapped');
-        else if ((shot.why || '').startsWith('the second pass')) piece.classList.add('hindsight');
-      }
-      for (const rule of d.cameras) {
-        const piece = block(track, rule.from, rule.to, `${clock(rule.from)}–${clock(rule.to)}: ${rule.use ? `${rule.use}, as you chose` : `no ${rule.avoid}, as you chose`}`,
-          rule.use ? { background: colour(rule.use) } : {}, { rule: '1' });
-        piece.classList.add(rule.use ? 'chosen' : 'avoided');
-      }
-    }, 'camera');
+    rows.push({ key: 'camera', label: 'V1', items: [...shots.map((shot, n) => {
+      const chosen = chosenFor(shot), why = shot.why || '';
+      return { from: shot.from, to: shot.to, shot: n, camera: chosen || shot.shown[0], edges: true, colours: chosen ? [colour(chosen)] : shot.shown.slice(0, 2).map(colour), text: chosen || shot.shown.join(' + '),
+        state: why.startsWith('the model') ? 'swapped' : why.startsWith('the second pass') ? 'hindsight' : '',
+        title: `${span(shot)}: ${chosen ? `${chosen}, as you chose` : shot.shown.join(' + ')}${why ? ` (${why})` : ''}. Press to see its cameras; drag an edge to move it; drag across to choose a stretch.` };
+    }), ...d.cameras.map(rule => ({ from: rule.from, to: rule.to, colours: rule.use ? [colour(rule.use)] : [], text: rule.use || '', state: rule.use ? 'chosen' : 'avoided', title: `${span(rule)}: ${rule.use ? `${rule.use}, as you chose` : `no ${rule.avoid}, as you chose`}` }))] });
     // A1 and A2, each with its level and a mute.
     const levelControls = track => {
       const a = d.audio[track], wrap = node('span', ''); wrap.className = 'nle-level';
@@ -583,122 +573,32 @@
       gain.onchange = () => { const n = Number(gain.value); if (Number.isFinite(n)) { a.gain_db = Math.max(-60, Math.min(12, n)); redraw(); } };
       wrap.append(mute, gain); return wrap;
     };
-    row('A1', track => {
-      track.classList.add('nle-audio'); if (d.audio.programme.mute) track.classList.add('muted');
-      block(track, first, last, `A1: the programme’s sound, ${d.audio.programme.mute ? 'muted' : `${d.audio.programme.gain_db >= 0 ? '+' : ''}${d.audio.programme.gain_db} dB`}`).classList.add('nle-sound');
-    }, 'a1', levelControls('programme'));
-    row('A2', track => {
-      track.classList.add('nle-audio'); if (d.audio.clips.mute) track.classList.add('muted');
-      d.clips.forEach((clip, n) => { if (clip.sound) block(track, clip.at, clip.at + clipLength(clip), `A2: ${clip.camera}’s own sound with its clip on V${clip.track}`, { background: colour(clip.camera) }, { clip: n }).classList.add('nle-sound', 'nle-clip'); });
-    }, 'a2', levelControls('clips'));
-    for (const [version, list] of Object.entries(fast)) {
-      row(version === 'short' ? 'Short' : 'Full', track => {
-        track.classList.add('social-normal');
-        for (const f of list) {
-          const piece = block(track, f.from, f.to, `${clock(f.from)}–${clock(f.to)} fast-forwarded ${f.speed}× (shown in ${f.shown_seconds} s)${f.label ? `: ${f.label}` : ''}. Drag an edge to move it.`, {}, { version, speed: f.speed });
-          piece.classList.add('fast'); if (f.speed >= 24) piece.classList.add('faster');
-        }
-        for (const c of d.pace.filter(c => c.version === version)) {
-          const piece = block(track, c.from, c.to, `${clock(c.from)}–${clock(c.to)}: ${c.speed === 1 ? 'normal speed' : `fast-forward ${c.speed === 'auto' ? 'at the editor’s speed' : `${c.speed}×`}`}, as you chose`, {}, { paced: '1' });
-          piece.classList.add('paced', c.speed === 1 ? 'normal' : 'fast');
-        }
-      }, `pace:${version}`);
+    const a1 = d.audio.programme, heard = `A1: the programme’s sound, ${a1.mute ? 'muted' : `${a1.gain_db >= 0 ? '+' : ''}${a1.gain_db} dB`}`;
+    rows.push({ key: 'a1', label: 'A1', look: `sound${a1.mute ? ' muted' : ''}`, extra: levelControls('programme'), title: heard, ...(m.programme.wave ? { wave: m.programme.wave, step: m.programme.wave_seconds, items: [] } : { items: [{ from: first, to: last, state: 'heard', title: heard }] }) });
+    rows.push({ key: 'a2', label: 'A2', look: `sound${d.audio.clips.mute ? ' muted' : ''}`, extra: levelControls('clips'),
+      items: d.clips.filter(c => c.sound).map(clip => ({ from: clip.at, to: clip.at + clipLength(clip), colours: [colour(clip.camera)], text: clip.camera, title: `A2: ${clip.camera}’s own sound with its clip on V${clip.track}` })) });
+    for (const [version, list] of Object.entries(fast)) rows.push({ key: `pace:${version}`, label: version === 'short' ? 'Short' : 'Full', look: 'normal', items: [
+      ...list.map(f => ({ from: f.from, to: f.to, version, speed: f.speed, edges: true, state: `fast${f.speed >= 24 ? ' faster' : ''}`, title: `${span(f)} fast-forwarded ${f.speed}× (shown in ${f.shown_seconds} s)${f.label ? `: ${f.label}` : ''}. Drag an edge to move it.` })),
+      ...d.pace.filter(c => c.version === version).map(c => ({ from: c.from, to: c.to, state: `chosen ${c.speed === 1 ? 'normal' : 'fast'}`, title: `${span(c)}: ${c.speed === 1 ? 'normal speed' : `fast-forward ${c.speed === 'auto' ? 'at the editor’s speed' : `${c.speed}×`}`}, as you chose` }))] });
+    if (v.flags.some(f => f.from !== null)) rows.push({ key: 'check', label: 'Check', items: v.flags.flatMap((f, n) => f.from === null ? [] : [{ from: f.from, to: f.to, flag: n, state: 'flag', title: `${span(f)}: ${f.say}. Press to see it in To check.` }]) });
+    const below = [timelineActions(), timelineKey()];
+    if (ed.line.root.parentNode !== ed.timelineBox) {
+      ed.line.tools.append(node('small', 'Space plays · I/O mark the source · ←/→ step · Delete removes the chosen clip · ⌘Z undoes'));
+      ed.below = node('div', ''); ed.timelineBox.replaceChildren(ed.line.root, ed.below);
     }
-    if (v.flags.some(f => f.from !== null)) row('Check', track => { v.flags.forEach((f, n) => { if (f.from !== null) block(track, f.from, f.to, `${clock(f.from)}–${clock(f.to)}: ${f.say}. Press to see it in To check.`, {}, { flag: n }).classList.add('flag'); }); });
-    const marked = node('div', ''); marked.className = 'social-marked'; marked.hidden = true; body.append(marked);
-    const playhead = node('div', ''); playhead.className = 'nle-playhead'; body.append(playhead);
-    const offset = () => body.querySelector('.social-track:not(.social-axis)').offsetLeft;
-    playhead.style.setProperty('--at', String(ed.timelineFraction(reviewing.playhead)));
-    requestAnimationFrame(() => playhead.style.setProperty('--name', `${offset()}px`));
-    const peek = node('div', ''); peek.className = 'social-peek'; peek.hidden = true; box.append(peek);
-    const seconds = event => { const r = body.querySelector('.social-track:not(.social-axis)').getBoundingClientRect(); return Math.min(last, Math.max(first, first + (event.clientX - r.left) / r.width * length)); };
-    const mark = (a, b) => {
-      const o = offset();
-      marked.hidden = false; marked.style.left = `calc(${o}px + (100% - ${o}px) * ${(Math.min(a, b) - first) / length})`; marked.style.width = `calc((100% - ${o}px) * ${Math.abs(b - a) / length})`;
-    };
-    if (reviewing.select) mark(reviewing.select.from, reviewing.select.to);
-    let drag = null, hovering = null;
-    const capture = event => { try { body.setPointerCapture(event.pointerId); } catch (error) { /* a pointer the page did not see begin */ } event.preventDefault(); };
-    body.addEventListener('pointerdown', event => {
-      const track = event.target.closest('.social-track'); if (!track || event.button !== 0) return;
-      const t = seconds(event);
-      if (track.classList.contains('social-axis')) { drag = { kind: 'scrub' }; seek(t); capture(event); return; }
-      const piece = event.target.closest('.social-block');
-      // A clip: moved, or trimmed at an edge.
-      if (piece?.dataset.clip !== undefined && piece.closest('.nle-clips')) {
-        const n = Number(piece.dataset.clip), clip = d.clips[n], r = piece.getBoundingClientRect();
-        const edge = event.clientX - r.left < 7 ? 'start' : r.right - event.clientX < 7 ? 'end' : null;
-        drag = { kind: edge ? 'trim' : 'move', n, clip: { ...clip }, edge, grab: t - clip.at, piece, from: t, moved: false }; capture(event); return;
-      }
-      if (piece && !piece.dataset.rule && !piece.dataset.paced && (piece.dataset.shot !== undefined || piece.dataset.version)) {
-        const r = piece.getBoundingClientRect(), edge = event.clientX - r.left < 7 ? 'start' : r.right - event.clientX < 7 ? 'end' : null;
-        if (edge) { drag = { kind: 'edge', piece, edge, at: t }; capture(event); return; }
-      }
-      drag = { kind: 'select', from: t, to: t, piece }; capture(event);
-    });
-    body.addEventListener('pointermove', event => {
-      const t = seconds(event);
-      if (drag?.kind === 'scrub') { seek(t); return; }
-      if (drag?.kind === 'select') { drag.to = t; mark(drag.from, t); return; }
-      if (drag?.kind === 'edge') { drag.at = t; mark(t, t + length / 400); return; }
-      if (drag?.kind === 'move' || drag?.kind === 'trim') {
-        const c = drag.clip, original = d.clips[drag.n];
-        if (Math.abs(t - drag.from) > length / 2000) drag.moved = true;
-        if (drag.kind === 'move') {
-          c.at = Math.max(0, Math.round((t - drag.grab) * 10) / 10);
-          const over = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-row="v2"], [data-row="v3"]');
-          if (over) c.track = over.dataset.row === 'v3' ? 3 : 2;
-        } else if (drag.edge === 'start') {
-          const shift = Math.min(clipLength(original) - 0.2, Math.max(-original.from, Math.round((t - original.at) * 10) / 10));
-          c.at = original.at + shift; c.from = original.from + shift;
-        } else c.to = Math.max(original.from + 0.2, original.from + Math.round((t - original.at) * 10) / 10);
-        drag.piece.style.left = at(c.at); drag.piece.style.width = wide(c.at, c.at + clipLength(c));
-        return;
-      }
-      const piece = event.target.closest('.social-block');
-      const r = piece?.getBoundingClientRect(), movable = piece && !piece.dataset.rule && !piece.dataset.paced && (piece.dataset.shot !== undefined || piece.dataset.version || (piece.dataset.clip !== undefined && piece.closest('.nle-clips')));
-      body.style.cursor = movable && (event.clientX - r.left < 7 || r.right - event.clientX < 7) ? 'ew-resize' : piece?.dataset.clip !== undefined ? 'grab' : '';
-      clearTimeout(hovering);
-      if (!event.target.closest('.social-axis')) hovering = setTimeout(() => peekAt(peek, Math.round(t), event.clientX - box.getBoundingClientRect().left), 300);
-    });
-    body.addEventListener('pointerleave', () => { if (!drag) { clearTimeout(hovering); peek.hidden = true; } });
-    body.addEventListener('pointerup', event => {
-      const done = drag; drag = null; if (!done) return;
-      if (done.kind === 'scrub') { buildBin(); return; }
-      if (done.kind === 'move' || done.kind === 'trim') {
-        if (!done.moved) { reviewing.clip = done.n; seek(d.clips[done.n].at); redraw(); return; }
-        d.clips.splice(done.n, 1); place(done.clip); return;
-      }
-      if (done.kind === 'select') {
-        const a = Math.min(done.from, done.to), b = Math.max(done.from, done.to);
-        if (b - a < length / (300 * reviewing.zoom)) {                 // a press, not a drag: the playhead there, and a shot's cameras
-          marked.hidden = true; reviewing.clip = null; seek(a);
-          if (done.piece?.dataset.shot !== undefined) { reviewing.all = true; reviewing.focus = shots[Number(done.piece.dataset.shot)].from; reviewing.tab = 'shots'; }
-          if (done.piece?.dataset.flag !== undefined) { reviewing.flagFocus = Number(done.piece.dataset.flag); reviewing.tab = 'check'; }
-          redraw(); return;
-        }
-        reviewing.select = { from: Math.round(a * 10) / 10, to: Math.round(b * 10) / 10 }; reviewing.clip = null; redraw(); return;
-      }
-      moveEdge(done.piece, done.edge, Math.round(done.at * 10) / 10);
-    });
-    box.append(timelineActions(), timelineKey(colour));
-    return box;
+    ed.below.replaceChildren(...below);
+    ed.line.draw({ begins: first, seconds: last, chosen: reviewing.select, rows }); ed.line.at(reviewing.playhead);
   }
   // An edge dragged: the stretch it uncovered or covered goes to the camera (or the speed) on its other side.
-  function moveEdge(piece, edge, t) {
-    const d = reviewing.draft, a = Number(piece.dataset.from), b = Number(piece.dataset.to), was = edge === 'start' ? a : b;
+  function moveEdge(row, item, edge, t) {
+    const d = reviewing.draft, was = edge === 'start' ? item.from : item.to;
     if (Math.abs(t - was) < 0.5) { redraw(); return; }
-    const from = Math.min(t, was), to = Math.max(t, was), shots = reviewing.view.shots;
-    if (piece.dataset.shot !== undefined) {
-      const n = Number(piece.dataset.shot), mine = piece.dataset.camera;
-      const growing = edge === 'start' ? t < was : t > was;
-      const neighbour = shots[edge === 'start' ? n - 1 : n + 1];
-      const camera = growing ? mine : (chosenFor(neighbour || {}) || neighbour?.shown[0]);
+    const from = Math.min(t, was), to = Math.max(t, was), shots = reviewing.view.shots, growing = edge === 'start' ? t < was : t > was;
+    if (item.shot !== undefined) {
+      const neighbour = shots[edge === 'start' ? item.shot - 1 : item.shot + 1];
+      const camera = growing ? item.camera : (chosenFor(neighbour || {}) || neighbour?.shown[0]);
       if (camera) d.cameras.push({ from, to, use: camera });
-    } else {
-      const version = piece.dataset.version, growing = edge === 'start' ? t < was : t > was;
-      d.pace.push({ version, from, to, speed: growing ? Number(piece.dataset.speed) : 1 });
-    }
+    } else d.pace.push({ version: item.version, from, to, speed: growing ? item.speed : 1 });
     redraw();
   }
   // The chosen clip's own settings, or what to do with a stretch dragged out.
@@ -747,13 +647,13 @@
     bar.append(node('span', ' '), lift, node('span', ' '), cancel);
     return bar;
   }
-  function timelineKey(colour) {
+  function timelineKey() {
     const key = node('p', ''); key.className = 'social-key';
     for (const name of reviewing.view.cameras) { const swatch = node('span', ` ${name}`); swatch.style.setProperty('--swatch', colour(name)); swatch.className = 'social-swatch'; key.append(swatch); }
     key.append(node('small', ' · V3 covers V2 covers V1 · A1 and A2 mix · normal speed solid, fast-forwarded hatched (darker: faster) · outlined: your change; dashed: the model’s swap; dotted: the second pass’s'));
     return key;
   }
-  // Every camera's picture at a moment, shown over the timeline where the pointer rests.
+  // Every camera's picture at a moment, shown above the timeline where the pointer rests.
   function peekAt(peek, t, x) {
     const v = reviewing.view;
     peek.replaceChildren(node('strong', clock(t)));
@@ -762,7 +662,8 @@
       img.onerror = () => img.replaceWith(node('span', '(no picture)'));
       figure.append(img, node('small', camera)); peek.append(figure);
     }
-    peek.hidden = false; peek.style.left = `${Math.max(0, x - 120)}px`;
+    // Over the timeline, wherever it stands in the window, and within the window's sides.
+    peek.hidden = false; const wide = peek.offsetWidth; peek.style.left = `${Math.max(8, Math.min(innerWidth - wide - 8, x - 120))}px`; peek.style.bottom = `${Math.max(8, innerHeight - ed.timelineBox.getBoundingClientRect().top + 6)}px`;
   }
 
   // -- below the timeline: what to check, the shots' cameras, the short version's lines, the words ---------------------
@@ -836,7 +737,7 @@
       for (const f of fast) {
         const given = d.labels.find(l => Math.abs(l.from - f.from) < 0.05);
         const input = document.createElement('input'); input.value = given ? given.label : (f.label || ''); input.maxLength = 32; input.setAttribute('aria-label', `Words for ${clock(f.from)}–${clock(f.to)}`);
-        input.onchange = () => { d.labels = d.labels.filter(l => Math.abs(l.from - f.from) >= 0.05); d.labels.push({ from: f.from, to: f.to, label: input.value.trim() }); };
+        input.onchange = () => { d.labels = d.labels.filter(l => Math.abs(l.from - f.from) >= 0.05); d.labels.push({ from: f.from, to: f.to, label: input.value.trim() }); noted(); };
         const line = node('p', `${clock(f.from)}–${clock(f.to)} at ${f.speed}× `); line.append(input); box.append(line);
       }
     }
@@ -845,7 +746,7 @@
       const list = d.captions || v.captions.map(c => ({ at: c.at, text: c.text }));
       list.forEach((c, n) => {
         const input = document.createElement('input'); input.value = c.text; input.maxLength = 60; input.setAttribute('aria-label', `Caption at ${clock(c.at)}`);
-        input.onchange = () => { d.captions = list.map((x, k) => k === n ? { ...x, text: input.value } : x).filter(x => x.text.trim()); };
+        input.onchange = () => { d.captions = list.map((x, k) => k === n ? { ...x, text: input.value } : x).filter(x => x.text.trim()); noted(); };
         const line = node('p', `${clock(c.at)} `); line.append(input); box.append(line);
       });
     }
@@ -903,12 +804,20 @@
       else ask.append(node('span', 'Open in the editor.'));
       card.append(ask);
     }
+    const names = document.createElement('a'); names.href = window.concert.at(`/credits#${encodeURIComponent(recording.recording)}`); names.textContent = 'Credits page';
+    if (recording.credits === 'empty' || recording.credits === 'carried') {
+      const line = node('p', recording.credits === 'empty' ? 'Nobody is in this show’s credits yet: fill them in on the ' : 'This show’s credits were carried over from the show before: check them on the '); line.className = 'recording-warning'; line.append(names, node('span', '.')); card.append(line);
+    } else if (cut?.credits?.problem) { const line = node('p', `The credits could not be put on: ${cut.credits.problem}. Try again on the `); line.className = 'recording-warning'; line.append(names, node('span', '.')); card.append(line); }
     if (recording.why_not) { const line = node('p', `No social cut: ${recording.why_not}.`); line.className = 'recording-warning'; card.append(line); return card; }
     if (!recording.camera_files) { card.append(node('p', 'Its camera files have not been made, so no social cut: they are made when camera files are on (below) while it records.')); return card; }
     const making = state.job?.state === 'making';
     const go = node('button', cut ? 'Make it again' : 'Make a social cut');
     go.disabled = busy || making || state.live || !state.ready.speech || !state.ready.pillow;
     go.onclick = async () => {
+      // Made without credits, it would name nobody who was in it or helped: said before the work, not after.
+      const unnamed = state.settings.credits && (recording.credits === 'empty' || recording.credits === 'carried');
+      if (unnamed && !await concert.sure(recording.credits === 'empty' ? 'Nobody is in this show’s credits yet, so the cut would name no one who performed or helped. Make it without them? You can fill them in on the Credits page and put them on afterwards.'
+        : 'This show’s credits were carried over from the show before, and nobody has checked them. Make the cut with them as they are?', { ok: recording.credits === 'empty' ? 'Make it without credits' : 'Use them as they are' })) return;
       if (!await concert.sure(`Make a social cut of ${recording.recording}? It takes a while (about as long as the show), at low priority, and stops if a show starts.`, { ok: 'Make it' })) return;
       send('/api/social-cuts', { recording: recording.recording, cameras: asked[recording.recording] || [] });
     };
@@ -964,7 +873,7 @@
       tick('short', 'The short version: only what must be said, at normal speed', 'In Cooking each ingredient and step of the recipe, where the cook says it, with the greeting, warnings and the ending; the rest fast-forwarded, filler talk too. As long as that takes.'),
       tick('tall', 'A 9:16 cut as well, for phones (Reels, Shorts, TikTok)', 'Framed on where the action is in each shot; a split screen is stacked.'),
       tick('srt', 'Subtitles beside the video (.srt)', 'What was said, for the viewer to turn on. It writes down what was said; untick to keep no words but the captions.'),
-      tick('burn_subtitles', 'Subtitles in the picture too'), tick('use_model', 'Ask the director’s model for the words and cameras', 'Off: rules alone.'),
+      tick('credits', 'Put the show’s credits on', 'Who performed and who helped, at the end or the start, as set on the Credits page.'), tick('burn_subtitles', 'Subtitles in the picture too'), tick('use_model', 'Ask the director’s model for the words and cameras', 'Off: rules alone.'),
       tick('second_pass', 'Look again for cues the live director missed', 'With the whole show heard: a camera called or a station named (“let’s look at the oven”) shown as it is said, a step given its camera, glances left out. Each change is listed in the review.'),
       tick('judge_cameras', 'Let the model take a better camera for a long shot'),
       tick('learn', 'Show the model your earlier corrections', 'Where the second pass and the long-shot check ask the model, the corrections from your reviews most like that moment are shown it as examples. Each cut lists those it used.'));
@@ -981,7 +890,7 @@
         reviewing.awaitingPreviews = false;
         try {
           reviewing.view.media = (await api(`/api/social-cuts/review?recording=${encodeURIComponent(reviewing.recording)}`)).media;
-          buildProgram(); loadSource(reviewing.source.name);
+          buildProgram(); loadSource(reviewing.source.name); timeline();
         } catch (error) { ed.said.textContent = error.message; }
       }
       ed.again.disabled = busy || state.live || state.job?.state === 'making'; buildBin();

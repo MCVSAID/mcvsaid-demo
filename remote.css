@@ -1,5 +1,5 @@
-/* The Remote page (remote.js): every key on one page, as many across as there is room for, each one press. */
-#edit-hint, #address { color:#b7c6d4; font-size:var(--text-sm); }
+/* The Live page's Keys view (remote.js): every key on one page, as many across as there is room for, each one press. */
+#edit-hint, #address, #keys-now { color:#b7c6d4; font-size:var(--text-sm); }
 #remote-foot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-top:20px; }
 #edit { font-size:var(--text-xs); padding:6px 10px; opacity:.8; }
 #edit[aria-pressed="true"] { background:#5a4a14; border-color:#ffd17a; opacity:1; font-size:var(--text-sm); }
@@ -20,11 +20,12 @@
 .key .key-label { font-weight:700; font-size:clamp(.78rem, 3.4vw, 1.05rem); line-height:1.15; overflow-wrap:anywhere; }
 .key .key-what { font-size:clamp(.62rem, 2.6vw, .78rem); color:#d5e2ec; line-height:1.15; overflow-wrap:anywhere; margin-top:-3px; }
 .key:active, .key.pressing { transform:translateY(3px) scale(.97); box-shadow:none; filter:brightness(1.25); }
-.key.lit { border-color:#ff5d5d; box-shadow:0 0 0 2px #ff5d5d55, 0 0 20px #ff5d5d66; }
-.key.lit::after { content:'LIVE'; position:absolute; top:6px; right:8px; font-size:.6rem; font-weight:700; letter-spacing:.06em; color:#ffb3b3; }
+#keys-now { margin:0 0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.key.lit { border-color:var(--air-line); box-shadow:0 0 0 2px color-mix(in srgb, var(--air-line) 33%, transparent), 0 0 20px color-mix(in srgb, var(--air-line) 40%, transparent); }
+.key .mark { position:absolute; top:6px; right:6px; font-size:.65rem; } .key .mark.there { background:#1f4d36; color:#b9f3c9; } .key .mark.auto { background:#5a4716; color:#ffe6a6; }
+.key.lit.is-off { border-color:var(--programme-line); box-shadow:0 0 0 2px color-mix(in srgb, var(--programme-line) 33%, transparent), 0 0 20px color-mix(in srgb, var(--programme-line) 40%, transparent); }
+.key.is-next { border-color:var(--next-line); } .key.is-none { border-style:dashed; border-color:#7d93a8; }
 .key.lit.on-target { border-color:#6fcf97; box-shadow:0 0 0 2px #6fcf9755, 0 0 20px #6fcf9766; }
-.key.lit.on-target::after { content:'THERE'; color:#b9f3c9; }
-.key.lit.auto-on::after { content:'ON'; color:#ffe6a6; }
 .key.lit.auto-on { border-color:#ffd17a; box-shadow:0 0 0 2px #ffd17a55, 0 0 20px #ffd17a55; }
 .key.not-ready { opacity:.4; }
 .key.add { background:#141f29; border:2px dashed #547087; box-shadow:none; color:#8fcafa; }
@@ -57,7 +58,7 @@
   body { padding:12px; }
   header p { display:none; }
   .key { border-radius:12px; padding:4px; gap:4px; }
-  .key.lit::after { top:3px; right:6px; font-size:.5rem; }
+  .key .mark { top:3px; right:3px; font-size:.55rem; padding:1px 5px; }
   .key .key-badges { right:-10px; bottom:-6px; }
   .key .key-badges span { width:18px; height:18px; } .key .key-badges svg { width:11px; height:11px; }
 }

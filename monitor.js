@@ -1,11 +1,14 @@
 'use strict';
-// The Operate page's Monitor (monitor.py, routes/monitor.py): what OBS's multiview, preview and stats dock gave, without
+// The Live page's Steer view: its Monitor (monitor.py, routes/monitor.py): what OBS's multiview, preview and stats dock gave, without
 // OBS. Every camera in use as a small picture once a second (only its keyframes are decoded), the programme engine's
 // own picture of the programme twice a second, and the engine's state: late frames, frozen cameras, the recording and
-// the stream. Shown or hidden with Monitor on the bar (kept in this browser). It reads the Operate page's `state`
+// the stream. The small pictures are the page's cameras to choose from: pressing one shows it large with its controls
+// (operateView, operate.js) and puts nothing on air. Monitor, in View and controller settings (kept in this browser), off:
+// no pictures and nothing decoded for them, the cameras still there by name. It reads the Operate page's `state`
 // (operate.js) for the cameras and what is on air; the clickable demo (demo-site) gives its drawn stills instead.
 (() => {
   const section = document.querySelector('#monitor'), wall = document.querySelector('#multiview'), panel = document.querySelector('#engine-panel');
+  const fold = document.querySelector('#engine-fold'), foldSaid = document.querySelector('#engine-said');
   const preview = document.querySelector('#programme-preview'), toggle = document.querySelector('#monitor-on');
   const demo = () => window.concertDemo?.feed;
   const PROGRAMME = '*programme', OLD_S = 4, GONE_S = 10;
@@ -50,59 +53,89 @@
   }
 
   function show() {
-    section.hidden = !on;
+    section.hidden = fold.hidden = !on;
+    document.querySelector('#pictures').classList.toggle('names-only', !on);
     if (!on && listening) listen(false);
+    draw();
     if (!on && socket) { socket.close(); return; }
-    draw(); connect();
+    connect();
   }
 
   function draw() {
-    if (!on) return;
-    const all = cameras(), air = onAir(), states = new Map((monitor?.cameras || []).map(c => [c.id, c]));
+    const all = cameras(), air = onAir(), states = new Map((on && monitor?.cameras || []).map(c => [c.id, c]));
+    const view = window.operateView, chosen = view?.selected();
     for (const [id, tile] of tiles) if (!all.some(c => c.id === id)) { tile.remove(); tiles.delete(id); const url = urls.get(id); if (url) URL.revokeObjectURL(url); urls.delete(id); }
     for (const camera of all) {
       let tile = tiles.get(camera.id);
       if (!tile) {
-        tile = node('figure', undefined, 'glimpse'); tile.dataset.id = camera.id;
-        const box = node('div', undefined, 'picture'), img = document.createElement('img'), line = node('div', 'Waiting for its picture…', 'said');
-        img.alt = camera.name; img.hidden = true; img.onload = () => { img.hidden = false; line.hidden = true; };
+        tile = node('button', undefined, 'glimpse'); tile.type = 'button'; tile.dataset.id = camera.id;
+        tile.title = `Show ${camera.name} large, with its controls (does not put it on air)`;
+        tile.onclick = () => view?.select(camera.id, true);
+        const box = node('span', undefined, 'picture'), img = document.createElement('img'), line = node('span', 'Waiting for its picture…', 'said');
+        img.alt = ''; img.hidden = true; img.onload = () => { img.hidden = false; line.hidden = true; };
         if (demo()) { img.onerror = () => { img.hidden = true; line.hidden = false; }; img.src = window.concertDemo.feed(camera.id); }
-        box.append(img, line); tile.append(box, node('figcaption'));
+        box.append(img, line); tile.append(box, node('span', undefined, 'marks'), node('span', undefined, 'caption'));
         wall.append(tile); tiles.set(camera.id, tile);
       }
-      const engine = states.get(camera.id), caption = tile.querySelector('figcaption');
-      caption.replaceChildren(node('span', camera.name, 'name'));
-      if (air.has(camera.id)) caption.append(node('span', 'ON AIR', 'badge air'));
-      if (engine && engine.state !== 'on_time') caption.append(node('span', engine.state === 'frozen' && engine.frozen_seconds ? `frozen ${engine.frozen_seconds} s` : engine.said, 'badge warn'));
+      const engine = states.get(camera.id), marks = tile.querySelector('.marks');
+      // Its name under the picture, and over the picture how it stands: a mark that comes or goes moves no other camera's button.
+      tile.querySelector('.caption').replaceChildren(node('span', camera.name, 'name')); marks.replaceChildren();
+      const stands = typeof state !== 'undefined' && state?.director ? window.concert.stands(state.director, camera.id) : null;
+      if (stands) marks.append(node('span', stands.word, `mark ${stands.kind}`));
+      for (const index of view?.drivers(camera.id) || []) { const badge = node('span', `Controller ${index + 1}`, 'badge'); badge.style.background = view.colour(index); badge.style.color = '#101820'; marks.append(badge); }
+      if (engine && engine.state !== 'on_time') marks.append(node('span', engine.state === 'frozen' && engine.frozen_seconds ? `frozen ${engine.frozen_seconds} s` : engine.said, 'badge warn'));
       const age = seen.has(camera.id) ? (Date.now() - seen.get(camera.id)) / 1000 : null;
-      if (!demo() && age !== null && age > OLD_S) caption.append(node('span', age > GONE_S ? 'no new picture' : `${Math.round(age)} s old`, 'badge old'));
-      tile.classList.toggle('on-air', air.has(camera.id));
+      if (on && !demo() && age !== null && age > OLD_S) marks.append(node('span', age > GONE_S ? 'no new picture' : `${Math.round(age)} s old`, 'badge old'));
+      tile.setAttribute('aria-pressed', String(camera.id === chosen));
+      tile.classList.toggle('on-air', air.has(camera.id)); tile.classList.toggle('off', stands?.kind === 'off'); tile.classList.toggle('next', stands?.kind === 'next');
       tile.classList.toggle('missing', !!engine && engine.state !== 'on_time');
     }
-    drawProgramme(); drawPanel();
+    if (on) { drawProgramme(); drawPanel(); }
   }
+
+  // Which picture of the programme it is, under it.
+  const from = engine => { const words = engine ? '(the engine’s, twice a second)' : '(from OBS, every 2 seconds: the programme engine is not running)', line = document.querySelector('#programme-from'); if (line.textContent !== words) line.textContent = words; preview.querySelector('img').alt = engine ? 'The programme, as the engine makes it' : 'The programme, as OBS shows it'; };
+  let asking = false, askedAt = 0;
+  async function fromObs() {
+    if (asking || document.hidden || Date.now() - askedAt < 1900) return;
+    asking = true; askedAt = Date.now();
+    try {
+      const response = await fetch('/api/programme/picture?width=960');
+      if (!response.ok) { const why = (await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`; if (!monitor?.running) said(PROGRAMME, /^No picture/.test(why) ? why : `No picture: ${why}`); return; }
+      const jpeg = await response.arrayBuffer(); if (!monitor?.running) picture(PROGRAMME, jpeg);
+    } catch (error) { said(PROGRAMME, 'No picture: the manager did not answer'); }
+    finally { asking = false; }
+  }
+  setInterval(() => { if (on && !demo() && monitor && !monitor.running && window.concert.role !== 'tech') fromObs(); }, 1000);
 
   function drawProgramme() {
     const img = preview.querySelector('img'), air = [...onAir()];
     if (demo()) {
       // The demo has no engine: the on-air camera's drawn still stands in for the programme.
-      const want = air.length && monitor?.running ? window.concertDemo.feed(air[0]) : '';
+      const want = air.length ? window.concertDemo.feed(air[0]) : ''; from(monitor?.running);
       if (want && img.dataset.src !== want) { img.dataset.src = want; img.src = want; }
-      if (!want) said(PROGRAMME, monitor?.running ? 'Nothing on air yet' : 'The programme engine is not running: the programme is OBS’s');
+      if (!want) said(PROGRAMME, 'Nothing on air yet');
       return;
     }
-    if (!monitor?.running) { said(PROGRAMME, monitor?.level === 'off' ? 'The programme engine is off: the programme is OBS’s, seen in OBS' : 'The programme engine is not running'); return; }
+    if (!monitor) return;                 // not told yet whether the engine runs: it waits for the picture, and says so
+    if (!monitor.running) {
+      // The engine makes no picture: OBS's is shown instead, the one the Pictures view shows, and said to be that. It is not a setup tech's to see.
+      if (window.concert.role !== 'tech') { from(false); fromObs(); }
+      else said(PROGRAMME, monitor.level === 'off' ? 'The programme engine is off: the programme is OBS’s, seen in OBS' : 'The programme engine is not running');
+      return;
+    }
+    from(true);
     const age = seen.has(PROGRAMME) ? (Date.now() - seen.get(PROGRAMME)) / 1000 : null;
-    if (!monitor.preview && (age === null || age > OLD_S)) said(PROGRAMME, 'Waiting for the engine’s picture…');
+    if (age === null || (!monitor.preview && age > OLD_S)) said(PROGRAMME, 'Waiting for the engine’s picture…');
   }
 
   const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round((bytes || 0) / 1e6)} MB`;
   const time = seconds => seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min` : seconds >= 60 ? `${Math.floor(seconds / 60)} min` : `${seconds} s`;
   function drawPanel() {
     const m = monitor; if (!m) return;
-    panel.className = `level-${m.level}`;
+    panel.className = fold.className = `level-${m.level}`;
     const lines = [];
-    if (!m.running) lines.push(node('p', m.said));
+    if (!m.running) { lines.push(node('p', m.said)); foldSaid.textContent = ' · not running'; }
     else {
       lines.push(node('p', m.programme_from === 'engine' ? `On air from the engine, each picture ${m.delay_seconds} s after it was taken.` : `The engine runs off air (the programme is from OBS’s cameras), each picture ${m.delay_seconds} s after it was taken.`));
       const r = m.recent;
@@ -113,6 +146,8 @@
         : [frozen.length ? `Frozen: ${frozen.map(c => `${c.name}${c.on_air ? ' (on air)' : ''}${c.frozen_seconds ? ` ${c.frozen_seconds} s` : ''}`).join(', ')}` : '',
            other.length ? other.map(c => `${c.name}: ${c.said}`).join(', ') : ''].filter(Boolean).join('. ') + '.'));
       lines.push(node('p', m.recording ? `Recording its own programme: ${time(m.recording.seconds || 0)}, ${size(m.recording.bytes)} so far.` : m.recording_refused ? `Not recording: ${m.recording_refused}.` : 'Not recording.'));
+      // Folded, its state in a few words.
+      foldSaid.textContent = ` · ${m.problem || (frozen.length ? `frozen: ${frozen.map(c => c.name).join(', ')}` : other.length ? `${other.length} camera${other.length > 1 ? 's' : ''} not on time` : m.programme_from === 'engine' ? 'on air' : 'off air')}`;
       const s = m.stream;
       lines.push(node('p', s ? `Stream: ${s.state}${s.bitrate_kbps ? `, ${(s.bitrate_kbps / 1000).toFixed(1)} Mb/s` : ''}${s.reconnects ? `, ${s.reconnects} reconnects` : ''}${s.problem ? ` (${s.problem})` : ''}.` : 'Stream: OBS’s (the engine does not stream yet).'));
       if (m.problem) lines.push(node('p', `Problem: ${m.problem}`));
@@ -187,6 +222,8 @@
     draw(); connect();
   });
   window.concert.every(read, 1000);
-  window.operateMonitor = { draw: () => draw() };
+    // A camera's last small picture, while it is fresh: what its large one shows until the live one comes.
+  const last = id => on && seen.has(id) && Date.now() - seen.get(id) < OLD_S * 1000 ? urls.get(id) : null;
+  window.operateMonitor = { draw, last };
   show();
 })();

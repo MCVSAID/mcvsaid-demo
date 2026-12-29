@@ -25,8 +25,10 @@
 .shot b { display:block; font-size:var(--text-md); line-height:1.2; overflow-wrap:break-word; -webkit-hyphens:auto; hyphens:auto; } .shot > span:not(.cam):not(.corner) { display:block; font-size:var(--text-sm); color:#d6e5f1; margin-top:3px; }
 .shot em { display:block; font-style:normal; font-size:var(--text-xs); font-weight:800; letter-spacing:.08em; margin-top:4px; } .shot em:empty { display:none; }
 /* Programme red, next green, the first of a split amber. Never colour alone: each also says so in words. */
-.shot.on-air { border-color:#ff5c5c; background:#7a1f24; box-shadow:0 0 0 3px #ff5c5c66; } .shot.on-air em { color:#ffd0d0; }
-.shot.next { border-color:#4cd17a; box-shadow:0 0 0 3px #4cd17a55; } .shot.next em { color:#a9f0c0; }
+.shot.on-air { border-color:var(--air-line); background:#7a1f24; box-shadow:0 0 0 3px color-mix(in srgb, var(--air-line) 40%, transparent); } .shot.on-air em { color:#ffd0d0; }
+/* In a programme that is neither recorded nor streamed: blue, as in the Live page's other views. */
+.shot.on-air.off { border-color:var(--programme-line); background:var(--programme); box-shadow:0 0 0 3px color-mix(in srgb, var(--programme-line) 40%, transparent); } .shot.on-air.off em { color:#fff; }
+.shot.next { border-color:var(--next-line); box-shadow:0 0 0 3px color-mix(in srgb, var(--next-line) 33%, transparent); } .shot.next em { color:#a9f0c0; }
 .shot.picked { border-color:#ffd17a; box-shadow:0 0 0 3px #ffd17a66; } .shot.picked em { color:#ffe3a8; }
 .shot.dead { background:#26323d; color:#a9b9c7; border-style:dashed; } .shot.dead > span:not(.cam):not(.corner) { color:#8fa2b3; }
 /* The camera mark: where the camera stands on the button's edge and the way it points. Quiet while shots are chosen. */
@@ -176,6 +178,8 @@ body.room-expanded { overflow:hidden; }
 #set .part { padding:12px 0; border-top:1px solid #2c3e4f; } #set .quiet { color:#b7c6d4; margin:4px 0 8px; } #set .warn { color:#ffb4a8; } #set .step { font-weight:700; color:#ffd166; }
 #set .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:6px 0; } #set label { display:inline-flex; align-items:center; gap:6px; }
 #set input[type=number] { width:6em; } #set input.metres { width:5em; } #set input[type=text] { width:12em; max-width:100%; } #set select { max-width:100%; }
+/* A file to choose, or a camera with a long name, never widens the page on a phone. */
+#set label { min-width:0; max-width:100%; } #set label select, #set label input[type=file] { flex:0 1 auto; min-width:0; max-width:100%; box-sizing:border-box; }
 #set .shapes .row { padding:2px 6px; border-radius:8px; } #set .shapes .row.chosen { outline:2px solid #ffd166; }
 #set .marker canvas { display:block; max-width:100%; max-height:70vh; height:auto; border-radius:8px; margin:8px 0; } #set .marker canvas.pressable { cursor:crosshair; }
 #set .set-photo-pictures { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start; }
@@ -199,3 +203,7 @@ h2.sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overfl
 #set .scan-tape { margin: .6em 0; }
 #set .scan-tape summary { cursor: pointer; }
 #set .scan-keep input[type=text] { flex: 1; min-width: 12em; }
+
+/* On the Live page the line of what is on air keeps its height, whatever it says, so that no camera's button moves with it. */
+body.live-page #now { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; overflow:hidden; height:1.4em; line-height:1.4; margin:4px 0 10px; }
+@media (max-width: 700px) { body.live-page #now { -webkit-line-clamp:2; height:2.8em; font-size:var(--text-sm); } }

@@ -1,5 +1,5 @@
 'use strict';
-// What each camera sees (camerasees.py, routes/sees.py), on the Cameras page above the cameras: a look started here (or
+// What each camera sees (camerasees.py, routes/sees.py), on the Cameras page in a fold below the cameras: a look started here (or
 // by itself when channels are accepted at sound check), and for each camera what the vision model saw and what it would
 // change in its "What it shows", accepted one at a time or every sure one at once. Also the instruments the mixing
 // desk's confirmed channels carry that no camera shows. Nothing changes until a press. GET /api/cameras/sees every few
@@ -7,7 +7,7 @@
 (() => {
   const panel = document.querySelector('#camera-sees');
   if (!panel) return;
-  document.querySelector('#cameras')?.before(panel);
+  const fold = document.querySelector('#sees-fold');
   let state = null, said = '', busy = false, drawn = '', timer = null;
   const node = (tag, text, className) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; };
   const percent = v => `${Math.round(v * 100)}%`;
@@ -20,7 +20,9 @@
     const key = JSON.stringify([state, said, busy]);
     if (key === drawn) return;
     drawn = key;
-    const parts = [node('h2', 'What the cameras see')];
+    const waiting = (state.cameras || []).filter(c => c.proposal).length;
+    foldSaid('#sees-fold', [state.running ? 'looking…' : waiting ? `${waiting} suggestion${waiting === 1 ? '' : 's'} to accept or not` : 'suggests what each camera shows', 'not yet tried on concert pictures'].join(' · '));
+    const parts = [];
     if (!state.supported) {
       parts.push(node('small', 'Suggesting what each camera shows is for live music and worship: elsewhere what a camera shows is a person’s part (a host, a guest), which a picture cannot tell.'));
       panel.replaceChildren(...parts); return;
@@ -87,9 +89,10 @@
 
   async function refresh() {
     const showing = typeof part !== 'undefined' && part === '/cameras' && csrf && !document.hidden;
-    panel.hidden = !showing || (state && !state.supported && !state.band?.length);
+    const show = on => { panel.hidden = !on; if (fold) fold.hidden = !on; };
+    show(showing && !(state && !state.supported && !state.band?.length));
     if (showing && !busy) {
-      try { state = await api('/api/cameras/sees'); panel.hidden = !state.supported && !state.band?.length; paint(); }
+      try { state = await api('/api/cameras/sees'); show(state.supported || !!state.band?.length); paint(); }
       catch (error) { said = error.message; }
     }
     schedule();

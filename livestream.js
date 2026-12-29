@@ -52,7 +52,7 @@
         p.append(button('Switch the live stream on', () => save('/api/engine', { stream: true }, 'Switched on: the engine makes the live stream from its next restart, once nothing is being recorded or streamed.', []), 'primary')); box.append(p);
       } else if (state.restart_waiting) box.append(el('p', 'The picture settings are saved, and the engine takes them up when it next restarts: by itself, once nothing is being recorded or streamed.'));
       if (state.programme_from !== 'engine' && !out.wanted) { const p = el('p', 'The programme comes from OBS now, so Start stream starts OBS’s stream, not this one. '); p.append(link('/system#pc', 'Change it under System › This computer')); box.append(p); }
-      if (state.programme_from === 'engine') { const p = el('p', ''); p.append(link(window.concert.at('/'), out.wanted ? 'Stop the stream on the Show page' : 'Start the stream on the Show page')); box.append(p); }
+      if (state.programme_from === 'engine') { const p = el('p', ''); p.append(link(window.concert.at('/'), out.wanted ? 'Stop the stream on the Live page' : 'Start the stream on the Live page')); box.append(p); }
     }
     return box;
   }

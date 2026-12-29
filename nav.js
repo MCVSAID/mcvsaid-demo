@@ -4,49 +4,76 @@
 window.concert = {
   // Where things are, by what they are for: what is watched while live, what is set up for a show, the recordings (the
   // files and how they are made), and the administration. Each is [path, name, what it is for, who may see it, group, icon].
-  // Who: null for everyone who opens the dashboard, 'admin' for the administrator alone, 'tech' for a setup tech too (Calibrate, and Operate for positions; nothing else is theirs).
-  pages: [['/', 'Show', 'Readiness, what is on air, recording the programme', null, 'Show', 'show'],
+  // Who: null for everyone who opens the dashboard, 'admin' for the administrator alone, 'tech' for a setup tech too (Calibrate, and of the Live page the Steer view, for positions; nothing else is theirs).
+  pages: [['/', 'Live', 'The show as it goes out, in four views: the pictures, the stage map, the keys, and steering a camera', 'tech', 'Show', 'show'],
           ['/recipe', 'Recipe', 'The recipe being cooked: its preparation and steps, what is on screen, spoken cues', null, 'Show', 'recipe'],
           ['/cameras', 'Cameras', 'Each phone: its state, its controls, what it shows', null, 'Show', 'camera'],
-          ['/stage', 'Stage Shots', 'Choose shots from a picture of the stage', null, 'Show', 'stage'],
-          ['/remote', 'Remote', 'Programmable keys for a phone or tablet: a camera on air, a gimbal camera to a saved angle and zoom', null, 'Show', 'keys'],
-          ['/operate', 'Operate', 'Chosen cameras live, steered with an Xbox controller: aim, zoom, cut, and each gimbal camera’s saved positions', 'tech', 'Show', 'gamepad'],
           ['/karaoke', 'Karaoke', 'Karaoke night: the line of singers, guests signing up from their phones, calling up the next', null, 'Show', 'karaoke'],
           ['/teleprompter', 'Teleprompter', 'Scripts for whoever speaks to camera, followed word by word as they are read, on a tablet', null, 'Show', 'prompter'],
-          ['/temperatures', 'Temperatures', 'Heat now and run by run', null, 'Show', 'heat'],
-          ['/computer', 'Computer', 'What the show costs this computer: processor, graphics chip, memory and heat, now and run by run', null, 'Show', 'chip'],
+          ['/temperatures', 'Health', 'What the show runs on: the phones’ temperatures, this computer’s load, and the power the chargers are on', null, 'Show', 'heat'],
+          ['/shows', 'Shows', 'The shows ahead: times, band profile and credits filled in before the day, and loaded in one press', null, 'Set up', 'calendar'],
           ['/stage-layout', 'Stage layout', 'Where the cameras and performers stand: placed from the wide shot or by hand, the room map, the set', null, 'Set up', 'layout'],
           ['/director', 'Director', 'How shots are chosen, timing', null, 'Set up', 'director'],
           ['/sound', 'Sound', 'Voice shot calls and what is listened to; programme sound, lip sync and Calibrate sync; the mixing desk’s channels', null, 'Set up', 'sound'],
           ['/calibration', 'Calibrate', 'Sound and colour measured from a phone held up on stage: lip sync, a colour chart, the LUTs', 'tech', 'Set up', 'calibrate'],
           ['/live-stream', 'Live stream', 'Where the show is streamed: YouTube, Twitch and others, the stream key, 1080p or 4K, the internet connection', 'admin', 'Set up', 'broadcast'],
-          ['/power', 'Power', 'The smart plugs the chargers are on: switching them, and which gimbals and coolers each one charges', null, 'Set up', 'power'],
           ['/colour', 'Colour', 'White balance, exposure, chart calibration and LUTs', 'admin', 'Set up', 'colour'],
           ['/people', 'People', 'People on stage recognised with their consent (performers, speakers): stars, who each camera follows (Plus AI)', 'admin', 'Set up', 'people'],
           ['/offload', 'Recordings', 'On the phones and on this computer: the files, and how they are made', null, 'Library', 'recordings'],
+          // A page of its own (2026-12-28, the owner: "the Review page easier to get to").
+          ['/imported-shows', 'Imported shows', 'Shows filmed with other cameras, made into one programme, and the questions about who to show', 'admin', 'Library', 'film'],
           // A page of its own (2026-12-06, the owner: "make the Editor more obvious to get to in the Library section").
           ['/social-cuts', 'Social cuts', 'Cuts of a finished show for social media, and the editor to review and change them', null, 'Library', 'scissors'],
-          ['/system', 'System', 'Cameras, network, logins, locations, this computer', 'admin', 'Administration', 'system'],
-          ['/users', 'Users', 'Who can log in, by name, and with what rights: add, remove, reset passwords, change roles', 'admin', 'Administration', 'people']],
+          ['/credits', 'Credits', 'Who performed and who helped, named at the end of everything released from a show', null, 'Library', 'credits'],
+          ['/system', 'System', 'Cameras, updates, network, logins, the people who can log in, locations, this computer', 'admin', 'Administration', 'system']],
+  // The Live page's four views (2026-12-25), one entry in the side bar and a switch at the top of each: [address, name,
+  // what it is for (whole on a phone 360 px wide: tests/test_live_page.py), who may see it, icon]. Each is still a page of its own at its own address, which tablets and
+  // bookmarks open; the side bar's Live opens the one last used on this device.
+  views: [['/', 'Pictures', 'Press a camera’s picture to put it on air.', null, 'show'],
+          ['/stage', 'Stage map', 'Press a camera where it stands to put it on air.', null, 'stage'],
+          ['/remote', 'Keys', 'Each key cuts to a camera, aims a gimbal, or both.', null, 'keys'],
+          ['/operate', 'Steer', 'Choosing a camera here does not put it on air.', 'tech', 'gamepad']],
   // On a phone, these are along the bottom; the rest are under More.
-  handy: ['/', '/cameras', '/stage', '/director'],
-  handyIn: { cooking: ['/', '/recipe', '/cameras', '/stage'], karaoke: ['/', '/karaoke', '/cameras', '/stage'] },     // in Cooking, the recipe is followed during the show
+  handy: ['/', '/cameras', '/sound', '/temperatures'],
+  handyIn: { cooking: ['/', '/recipe', '/cameras', '/temperatures'], karaoke: ['/', '/karaoke', '/cameras', '/sound'] },     // in Cooking, the recipe is followed during the show
   // Pages that sit under one of the above, which is shown as the current one while they are open.
-  under: { '/recordings': '/offload', '/phones': '/system', '/network-camera': '/system', '/locations': '/system', '/show': '/' },
-  // Where the Show page (/) is reached from here: operate. and remote.<name> send / on to their own page (webnames.py),
+  under: { '/recordings': '/offload', '/phones': '/system', '/network-camera': '/system', '/locations': '/system', '/show': '/', '/stage': '/', '/remote': '/', '/operate': '/' },
+  // Where the Live page's Pictures (/) are reached from here: operate. and remote.<name> send / on to their own page (webnames.py),
   // so there it is /show, which the manager answers with the same page.
   showAt: /^(operate|remote)\./.test(location.hostname) ? '/show' : '/',
   at(path) { return path === '/' ? this.showAt : path; },
+  /** The views of the Live page a role may open, and whether it may open a page at all: a setup tech has Steer and Calibrate. */
+  viewsFor(role) { return this.views.filter(([, , , who]) => role !== 'tech' || who === 'tech'); },
+  opens(role, path) { return role !== 'tech' || this.viewsFor(role).some(view => view[0] === path) || (path !== '/' && this.pages.some(page => page[0] === path && page[3] === 'tech')); },
+  /** Where the side bar's Live goes: the view last used on this device, or the first this role has. */
+  liveView(role = this.role) {
+    const views = this.viewsFor(role).map(([path]) => path); let last = null;
+    try { last = localStorage.getItem('live.view'); } catch (error) { /* a private window: the first */ }
+    return views.includes(last) ? last : views[0];
+  },
+  /** A page's name by its address, in the side bar's words: "Live › Stage map", "System › Logins". */
+  nameOf(path) {
+    const base = path.split('#')[0], page = this.pages.find(each => each[0] === this.pageFor(base));
+    const sub = this.views.find(([at]) => at === (base === '/show' ? '/' : base))?.[1] || [...this.healthTabs, ...this.systemTabs, ...this.soundTabs, ...this.creditTabs].find(([href]) => href === path)?.[1] || (base === '/recordings' ? 'PC recordings' : null);
+    return `${page ? page[1] : base}${sub ? ` › ${sub}` : ''}`;
+  },
   // Pages only for one kind of event (modes.py): shown in the side bar only while it is the one in use.
   onlyIn: { '/recipe': 'cooking', '/karaoke': 'karaoke' },
-  inPlace: ['/', '/recipe', '/cameras', '/colour', '/director', '/sound', '/live-stream', '/power', '/recordings', '/social-cuts', '/system', '/locations'],   // parts of the one main page: switched without loading anything
+  inPlace: ['/', '/recipe', '/shows', '/cameras', '/colour', '/director', '/sound', '/live-stream', '/power', '/recordings', '/social-cuts', '/credits', '/brand', '/imported-shows', '/system', '/locations'],   // parts of the one main page: switched without loading anything
   // The tabs within Recordings, the same on its two pages, and System's and Sound's sections: under their page in the side bar.
-  recordingTabs: [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']],
-  systemTabs: [['/system#devices', 'Cameras'], ['/system#updates', 'Updates'], ['/system#network', 'Network'], ['/system#logins', 'Logins'], ['/system#locations', 'Locations & backups'], ['/system#pc', 'This computer']],
+  get recordingTabs() { return [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']]; },
+  // Health's three (2026-12-25), each at the address it had as a page of its own; so too Users, beside Logins in System.
+  healthTabs: [['/temperatures', 'Temperatures'], ['/computer', 'Computer'], ['/power', 'Power']],
+  systemTabs: [['/system#devices', 'Cameras'], ['/system#updates', 'Updates'], ['/system#network', 'Network'], ['/system#logins', 'Logins'], ['/users', 'Users'], ['/system#locations', 'Locations & backups'], ['/system#pc', 'This computer']],
   // Sound's two sections (2026-11-20: "these are distinct"). Programme sound is the administrator's.
   soundTabs: [['/sound#voice', 'Voice shot calls'], ['/sound#programme', 'Programme sound'], ['/sound#desk', 'Mixing desk']],
+  // A show's credits, and the brand kits they are drawn in, which are the administrator's.
+  creditTabs: [['/credits', 'Names and styles'], ['/brand', 'Brand kits']],
+  /** The sections of a page of the side bar, as this role has them, or null; and the page of it an address belongs to. */
+  sectionsOf(page, role = this.role) { return { '/system': this.systemTabs, '/temperatures': this.healthTabs, '/offload': this.recordingTabs, '/sound': role === 'admin' ? this.soundTabs : null, '/credits': role === 'admin' ? this.creditTabs : null }[page] || null; },
+  pageFor(path) { return this.under[path] || (path === '/brand' ? '/credits' : this.healthTabs.some(([href]) => href === path) ? '/temperatures' : this.systemTabs.some(([href]) => href === path) ? '/system' : path); },
   subCurrent: null,          // the section open within its page, as one of the addresses above
-  latest: null, fedAt: 0,    // the last /api/cameras answer, for the status line and the counts beside the pages
+  latest: null, fedAt: 0, toldAt: 0,    // the last /api/cameras answer, for the status line and the counts beside the pages
   session: null,
 
   /** Asks for one or more values in a dialog over the page, and answers {name: value}, or null if cancelled.
@@ -210,6 +237,13 @@ window.concert = {
       document.body.classList.add('has-sidebar');
       document.addEventListener('keydown', event => { if (event.key === 'Escape' && (document.body.classList.contains('menu-open') || document.body.classList.contains('rail-open'))) { const back = document.body.classList.contains('menu-open') ? '#menu-button' : '#widen'; this.menu(false); document.querySelector(back)?.focus(); } });
       this.every(() => this.poll(), 3000);
+      this.every(() => this.tick(), 1000);
+      // The list of warnings under the bar: put away with Escape, or by pressing anywhere else.
+      document.addEventListener('keydown', event => { if (event.key === 'Escape' && this.listOpen && !document.querySelector('dialog[open]')) { this.openList(false); document.querySelector('#bar-warnings')?.focus(); } });
+      document.addEventListener('pointerdown', event => { if (this.listOpen && !event.target.closest?.('#bar-list, #bar-warnings, dialog')) this.openList(false); });
+      // The alerts opened in full on the Live page, the same way.
+      document.addEventListener('keydown', event => { if (event.key === 'Escape' && this.alertsOpen && !document.querySelector('dialog[open]')) { this.openAlerts(false); document.querySelector('#alerts-more')?.focus(); } });
+      document.addEventListener('pointerdown', event => { if (this.alertsOpen && !event.target.closest?.('#live-slot, dialog')) this.openAlerts(false); });
       this.askName();
       // Search and the assistant (help.js), from anywhere: Ctrl or ⌘ with K, or / when nothing is being typed into.
       document.addEventListener('keydown', event => {
@@ -220,11 +254,14 @@ window.concert = {
       try { const find = sessionStorage.getItem('mcvsaid-find'); if (find) { sessionStorage.removeItem('mcvsaid-find'); this.reveal(find); } } catch (error) { /* a private window */ }
     }
     bar.replaceChildren();
-    const here = location.pathname.replace(/\/+$/, '') || '/', current = this.under[here] || here;
+    const here = location.pathname.replace(/\/+$/, '') || '/', current = this.pageFor(here);
     const handy = this.handyIn[this.mode?.mode] || this.handy;
-    // A setup tech (users.py) has Calibrate, and Operate for setting gimbal positions, and nothing else: any other page
+    // A setup tech (users.py) has Calibrate, and Live's Steer view for setting gimbal positions, and nothing else: any other page
     // sends them to Calibrate.
-    if (role === 'tech' && !this.pages.some(([path, , , who]) => path === here && who === 'tech')) { location.replace('/calibration'); return; }
+    if (!this.opens(role, here)) { location.replace('/calibration'); return; }
+    const at = here === '/show' ? '/' : here;
+    if (this.views.some(([path]) => path === at)) try { localStorage.setItem('live.view', at); } catch (error) { /* a private window */ }
+    const live = this.liveView(role);
     const visible = this.pages.filter(([path, , , who]) => (role === 'tech' ? who === 'tech' : who !== 'admin' || role === 'admin') && (!this.onlyIn[path] || this.onlyIn[path] === this.mode?.mode));
     const go = (link, path) => {
       if (!(pick && this.inPlace.includes(path.split('#')[0]))) return;
@@ -250,12 +287,12 @@ window.concert = {
     for (const [path, title, about, , heading, icon] of visible) {
       if (heading !== group) { group = heading; section = document.createElement('div'); section.className = 'group'; section.setAttribute('role', 'group'); section.setAttribute('aria-label', heading);
         const label = document.createElement('p'); label.className = 'group-name'; label.textContent = heading; section.append(label); list.append(section); }
-      const link = document.createElement('a'); link.href = this.at(path); link.title = about; link.dataset.page = path;
+      const to = path === '/' ? live : path, link = document.createElement('a'); link.href = this.at(to); link.title = about; link.dataset.page = path;
       link.innerHTML = `${this.icon(icon)}<span class="label"></span><span class="badge" hidden></span>`; link.querySelector('.label').textContent = title;
       if (path === current) link.setAttribute('aria-current', 'page');
-      go(link, path); section.append(link);
+      go(link, to); section.append(link);
       // The sections of the page that is open, under it.
-      const subs = path === '/system' ? this.systemTabs : path === '/offload' ? this.recordingTabs : path === '/sound' && role === 'admin' ? this.soundTabs : null;
+      const subs = this.sectionsOf(path, role);
       if (subs && path === current) {
         const inner = document.createElement('div'); inner.className = 'sub';
         const open = here === '/phones' || here === '/network-camera' ? '/system#devices' : this.subCurrent || (here === '/system' ? `/system${location.hash || '#devices'}` : here === '/sound' ? `/sound${location.hash || '#voice'}` : here);
@@ -266,6 +303,16 @@ window.concert = {
         }
         section.append(inner);
       }
+    }
+    // The sections of Health, and System's from its Users page, as tabs under the heading too: where the side bar does not list them
+    // (a tablet's strip, a phone). System, Sound and Recordings draw their own.
+    document.querySelector('#section-tabs')?.remove();
+    const ofCredits = role === 'admin' && this.creditTabs.some(([path]) => path === here);
+    if (this.healthTabs.some(([path]) => path === here) || here === '/users' || ofCredits) {
+      const tabs = document.createElement('nav'); tabs.id = 'section-tabs'; tabs.setAttribute('aria-label', here === '/users' ? 'System sections' : ofCredits ? 'Credits sections' : 'Health sections');
+      this.tabs(tabs, this.sectionsOf(current, role), here); for (const link of tabs.querySelectorAll('a')) go(link, link.getAttribute('href'));
+      document.querySelector('main')?.before(tabs);
+      const shown = tabs.querySelector('[aria-current]'); if (shown) tabs.scrollLeft = shown.offsetLeft - 40;
     }
     const foot = document.createElement('div'); foot.className = 'foot';
     const version = document.createElement('p'); version.id = 'version';
@@ -281,21 +328,94 @@ window.concert = {
     if (!bottom) { bottom = document.createElement('nav'); bottom.id = 'bottom-bar'; bottom.setAttribute('aria-label', 'Pages used during a show'); document.body.append(bottom); }
     bottom.replaceChildren();
     for (const [path, title, , , , icon] of visible.filter(([path]) => handy.includes(path))) {
-      const link = document.createElement('a'); link.href = this.at(path); link.dataset.page = path; link.innerHTML = `${this.icon(icon)}<span class="label"></span><span class="badge" hidden></span>`; link.querySelector('.label').textContent = title;
+      const to = path === '/' ? live : path, link = document.createElement('a'); link.href = this.at(to); link.dataset.page = path; link.innerHTML = `${this.icon(icon)}<span class="label"></span><span class="badge" hidden></span>`; link.querySelector('.label').textContent = title;
       if (path === current) link.setAttribute('aria-current', 'page');
-      go(link, path); bottom.append(link);
+      go(link, to); bottom.append(link);
     }
     const more = document.createElement('button'); more.type = 'button'; more.id = 'menu-button'; more.setAttribute('aria-controls', 'pages');
     more.innerHTML = `${this.icon('menu')}<span class="label">More</span>`; more.setAttribute('aria-expanded', String(document.body.classList.contains('menu-open')));
     if (!handy.includes(current)) more.setAttribute('aria-current', 'page');
     more.onclick = () => this.menu(!document.body.classList.contains('menu-open'));
     bottom.append(more);
-    // The show's state rides along the top of every page, at every width. (Until 2026-11-13 a wide screen had it at the
+    // The show's state and its controls (the control bar, drawBar) ride along the top of every page, at every width. (Until 2026-11-13 a wide screen had it at the
     // foot of the side bar instead, out of the way of the eye.)
-    if (!document.querySelector('#live-top')) { const strip = document.createElement('div'); strip.id = 'live-top'; strip.setAttribute('aria-live', 'polite'); strip.setAttribute('aria-label', 'The show now'); document.querySelector('header')?.before(strip); }
+    if (!document.querySelector('#live-top')) { const strip = document.createElement('div'); strip.id = 'live-top'; strip.setAttribute('role', 'region'); strip.setAttribute('aria-label', 'The show now'); document.querySelector('header')?.before(strip); }
     let shade = document.querySelector('#shade'); if (!shade) { shade = document.createElement('div'); shade.id = 'shade'; shade.onclick = () => this.menu(false); document.body.append(shade); }
+    // The bar stands at its full height from the start, empty until the manager's first answer, which is asked for at once
+    // (the main page asks for itself): nothing below it moves under a finger when it fills. Whoever is not given the
+    // show's state (a setup tech, a Stage Shots phone) has none, then or later.
+    if (this.sees()) { this.barParts(document.querySelector('#live-top')); this.liveLine(at, go); }
     this.messages(); this.show();
+    if (!pick) this.poll();
   },
+  /** On the Live page, one line under the bar: the switch between its views, and beside it a place of a fixed height that
+   * says what the view is for and, when something has gone wrong, says that instead (#live-alerts). So a line that
+   * appears never moves a camera's button under a finger. It stays in view with the bar as the page scrolls. On a phone
+   * the switch is a row of its own under it, at the head of the page. */
+  liveLine(at, go) {
+    const strip = document.querySelector('#live-top'), alerts = strip.querySelector('#live-alerts'), bar = strip.querySelector('#control-bar'), view = this.views.find(([path]) => path === at);
+    document.body.classList.toggle('live-page', !!view);
+    let line = document.querySelector('#live-line'), views = document.querySelector('#live-views');
+    if (!view) { if (line) { bar.before(alerts); line.remove(); views.remove(); this.openAlerts(false); } return; }
+    if (!line) {
+      line = document.createElement('div'); line.id = 'live-line';
+      const slot = document.createElement('div'); slot.id = 'live-slot';
+      const said = document.createElement('p'); said.id = 'live-said';
+      const more = document.createElement('button'); more.type = 'button'; more.id = 'alerts-more'; more.hidden = true; more.setAttribute('aria-controls', 'live-alerts'); more.onclick = () => this.openAlerts(!this.alertsOpen);
+      slot.append(said, alerts, more); line.append(slot); bar.after(line);
+      // A button in a line that is behind the first, come to with the keyboard: all the lines are shown.
+      alerts.addEventListener('focusin', event => { if (!alerts.firstElementChild?.contains(event.target)) this.openAlerts(true); });
+      views = this.viewsBox = document.createElement('nav'); views.id = 'live-views'; views.setAttribute('aria-label', 'Live views');
+      new ResizeObserver(() => this.fitAlerts()).observe(slot);
+    }
+    const narrow = matchMedia('(max-width: 700px)');
+    if (!this.placed) { this.placed = true; narrow.addEventListener('change', () => { if (document.querySelector('#live-line')) this.placeViews(); }); }
+    views.replaceChildren(...this.viewsFor(this.role).map(([path, name, about, , icon]) => {
+      const link = document.createElement('a'); link.href = this.at(path); link.title = about; link.dataset.view = path;
+      link.innerHTML = `${this.icon(icon)}<span></span>`; link.lastChild.textContent = name;
+      if (path === at) link.setAttribute('aria-current', 'page');
+      go(link, path); return link;
+    }));
+    this.placeViews();
+    document.querySelector('#live-said').textContent = view[2];
+  },
+  placeViews() {
+    const views = this.viewsBox, line = document.querySelector('#live-line');
+    if (matchMedia('(max-width: 700px)').matches) document.querySelector('#live-top').after(views); else line.prepend(views);
+    this.fitAlerts();
+  },
+  /** The alerts on the Live page: the first is shown, cut at two lines; the button beside it opens every one in full, over the page. */
+  alertsOpen: false,
+  openAlerts(open) { this.alertsOpen = open; document.querySelector('#live-alerts')?.classList.toggle('open', open); this.fitAlerts(); },
+  fitAlerts() {
+    const more = document.querySelector('#alerts-more'); if (!more) return;
+    const alerts = document.querySelector('#live-alerts'), count = alerts.children.length, words = alerts.querySelector('span');
+    if (!count && this.alertsOpen) { this.alertsOpen = false; alerts.classList.remove('open'); }
+    document.querySelector('#live-slot').classList.toggle('said', count > 0);
+    more.hidden = !count || !(this.alertsOpen || count > 1 || (words && words.scrollHeight > words.clientHeight + 1));
+    const text = this.alertsOpen ? 'Close' : count > 1 ? `All ${count}` : 'Read all'; if (more.textContent !== text) more.textContent = text;
+    more.setAttribute('aria-expanded', String(this.alertsOpen));
+  },
+
+  /** How a camera stands in the programme, in the same words and the same looks in every view of the Live page: {word,
+   * kind}: 'air' (on air), 'off' (in the programme, which goes nowhere: "Programme"), 'next' (a cut to it decided), 'none'
+   * (no picture from it), or null. */
+  stands(director, id) {
+    const members = director.pair || (director.on_air ? [director.on_air] : []), planned = director.planned ? (director.planned.pair || [director.planned.camera_id]) : [];
+    // A setup tech is told what is in the programme, not whether it goes out: said as on air, to keep off that camera.
+    if (members.includes(id)) { const said = this.role === 'tech' ? { word: 'On air' } : this.programme(director); return { word: said.word, kind: said.word === 'On air' ? 'air' : 'off' }; }
+    if (planned.includes(id)) return { word: 'Next', kind: 'next' };
+    if (director.usable && !director.usable.includes(id) && !director.kept_out?.[id]) return { word: 'No picture', kind: 'none' };
+    return null;
+  },
+  /** A shot a person chose, kept for a while before the automatic choosing goes on: "held by you for 12 s more", or ''. */
+  held(director) {
+    const left = Math.ceil((director.hold_until || 0) - Date.now() / 1000);
+    return director.enabled && left > 0 ? `held by you for ${left} s more` : '';
+  },
+
+  /** Whether this login is given /api/cameras, and so has the control bar. */
+  sees() { return ['admin', 'operator', 'tester'].includes(this.role); },
 
   /** The kind of event being directed (/api/event-mode): live music unless the administrator has chosen another. */
   mode: null,
@@ -371,14 +491,16 @@ window.concert = {
 
   /** Brings what was looked for into view and marks it for a few seconds: '#id', or the first words of a heading,
    * button or fold. The pages draw after their first answer from the manager and again every second or two, so it is
-   * looked for until it is there, and marked again when a redraw has replaced it. A fold it is in is opened. */
+   * looked for until it is there, and marked again when a redraw has replaced it. A fold it is in is opened. Several,
+   * parted by ' || ', are tried in that order: the exact button, else the part of the page it would be in. */
   reveal(find) {
     if (!find) { clearInterval(this.revealing); window.scrollTo(0, 0); return; }
-    const words = find.toLowerCase();
-    const seek = () => {
-      const all = find.startsWith('#') ? [document.querySelector(find)] : [...document.querySelectorAll('h2, h3, summary, button, a.button, label, legend')].filter(e => !e.closest('#pages, #bottom-bar, dialog') && e.textContent.trim().toLowerCase().startsWith(words));
+    const seekOne = find => {
+      const words = find.toLowerCase();
+      const all = find.startsWith('#') ? [document.querySelector(find)] : [...document.querySelectorAll('h2, h3, summary, button, a.button, label, legend')].filter(e => !e.closest('#pages, #bottom-bar, #live-top, dialog') && e.textContent.trim().toLowerCase().startsWith(words));
       return all.find(e => e && !e.closest('[hidden]')) || null;
     };
+    const seek = () => { for (const each of find.split(' || ')) { const hit = seekOne(each); if (hit) return hit; } return null; };
     clearInterval(this.revealing); document.querySelectorAll('.found').forEach(marked => marked.classList.remove('found'));      // one thing marked at a time
     let tries = 0, shown = false, marks = 0;
     const timer = this.revealing = setInterval(() => {
@@ -386,8 +508,8 @@ window.concert = {
       if (!hit) { if (!shown && ++tries > 50) clearInterval(timer); return; }
       for (let fold = hit.closest('details'); fold; fold = fold.parentElement?.closest('details')) if (!fold.open) fold.open = true;
       if (!hit.getClientRects().length) { if (!shown && ++tries > 50) clearInterval(timer); return; }
-      if (!shown) { shown = true; hit.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
-      hit.classList.add('found');
+      hit.classList.add('found');      // first: it has the room the bar takes along the top (scroll-margin)
+      if (!shown) { shown = true; hit.scrollIntoView({ block: hit.offsetHeight > innerHeight * 0.6 ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
       if (++marks > 22) { clearInterval(timer); hit.classList.remove('found'); }
     }, 150);
   },
@@ -476,7 +598,7 @@ window.concert = {
   feed(data) {
     // An administrator who has changed this account's role: the page is drawn again for what it may do now.
     if (this.role && data.role && data.role !== this.role) { location.reload(); return; }
-    this.latest = data; this.fedAt = Date.now(); this.show();
+    this.latest = data; this.fedAt = this.toldAt = Date.now(); this.show();
     document.dispatchEvent(new Event('concert-fed'));           // what is on air, for whoever shows it (the desk's feed labels)
   },
   async poll() {
@@ -535,7 +657,7 @@ window.concert = {
     const memory = keeper?.state === 'stopped' ? ' The model is stopped, so its graphics memory is free: switching to AI loads it again (up to 90 s).'
       : keeper?.stops_in != null ? ` The model stays loaded about ${Math.max(1, Math.ceil(keeper.stops_in / 60))} min more, then stops to free its graphics memory.` : '';
     const cannot = director.ai_why_not ? ` The AI cannot choose yet: ${director.ai_why_not}.` : '';
-    if ((director.nudge || []).length && !director.nudge_quiet) return { text: `${word} · turn on?`, kind: 'nudge', nudge: true, title: `The AI could be choosing the shots now: ${director.nudge.join('; ')}. Put the shot switch at AI on the Show page, or press “Not this show” there.` };
+    if ((director.nudge || []).length && !director.nudge_quiet) return { text: `${word} · turn on?`, kind: 'nudge', nudge: true, title: `The AI could be choosing the shots now: ${director.nudge.join('; ')}. Put the shot switch at AI, or press “Not this show” on the Live page.` };
     return { text: word, kind: 'off', title: about + memory + cannot };
   },
 
@@ -556,37 +678,297 @@ window.concert = {
     return box;
   },
 
+  /** The cameras of the show, for every count of them: those in use here, less a stage beacon (stagebeacon.py), which is
+   * paired like a camera and is none. */
+  counted(cameras) { return (cameras || []).filter(c => c.in_use !== false && (c.kind === 'network' || !c.telemetry?.beacon?.on)); },
+
+  // ---- the control bar: along the top of every page, at every width -------------------------------------------------
+  // #live-top holds #live-alerts (what has gone wrong, in full), #control-bar and #bar-list (the warnings, opened by
+  // #bar-warnings). In #control-bar: #bar-record, #bar-stream, #bar-shots, #bar-air, #bar-notes, #bar-people, #bar-warnings.
+  // It is made once and kept: only what changed is written, so a button keeps the focus and the press it was given.
+
+  /** Whether whoever is logged in may press it ('record' | 'stream' | 'shots'), as the manager would answer
+   * (routes/director.py): an administrator and an operator may; a tester only while testing is on, records only in a
+   * confirmed test run, and streams only the engine's stream in one. */
+  may(what, data = this.latest) {
+    if (this.role === 'admin' || this.role === 'operator') return true;
+    const testing = this.role === 'tester' ? data?.testing : null, director = data?.director || {};
+    if (!testing) return false;
+    if (what === 'record') return !!testing.run;
+    if (what === 'stream') return !!testing.run && !!director.engine_stream?.from_engine;
+    return !!testing.run || !(director.recording || this.streamWords(director).live);
+  },
+
+  /** A change to the director (POST /api/director), and the page and the bar brought up to date with it at once. */
+  async direct(body) {
+    try {
+      const { response, data } = await this.fetchJson('/api/director', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.session?.csrf || '' }, body: JSON.stringify(body) });
+      if (!response.ok) throw Error(typeof data?.detail === 'string' ? data.detail : `The manager answered ${response.status}`);
+      if (this.latest && data?.shots !== undefined) { this.latest.director = data; this.toldAt = Date.now(); this.show(); }
+    } catch (error) { if (document.querySelector('#result')?.put) this.say(error.message, 'error'); else await this.tell(error.message); }
+    this.fedAt = 0; this.poll();
+    document.dispatchEvent(new Event('concert-directed'));      // the Show page draws itself again at once (app.js)
+  },
+
+  /** Record pressed, wherever it stands: a start asks first whether what the programme is made of is there
+   * (startChecked), a stop asks whether to. `direct` sends it. */
+  async pressRecord(director, direct = body => this.direct(body)) {
+    if (!director.recording) return this.startChecked('record', anyway => direct({ record: true, ...(anyway ? { anyway: true } : {}) }));
+    if (await this.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) return direct({ record: false });
+  },
+  /** The stream's button pressed, wherever it stands: the engine's stream or OBS's (streamWords). Both ways are asked. */
+  async pressStream(director, direct = body => this.direct(body)) {
+    const said = this.streamWords(director);
+    if (!said.live) return this.startChecked('stream', anyway => direct({ stream: true, ...(anyway ? { anyway: true } : {}) }), () => this.sure(said.ask, { ok: said.start }));
+    if (await this.sure(said.askStop, { ok: said.stop, danger: true })) return direct({ stream: false });
+  },
+
+  /** The parts of the strip, made with the side bar: hidden, but for what is on air, until there is something to show. */
+  barParts(live) {
+    if (live && !live.querySelector('#control-bar')) {
+      const make = (tag, id, name) => { const made = document.createElement(tag); if (id) made.id = id; if (name) made.className = name; return made; };
+      const alerts = make('div', 'live-alerts'); alerts.setAttribute('aria-live', 'polite');
+      const bar = make('div', 'control-bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Show controls');
+      // On a phone two short rows: what goes out and what is wrong, then who chooses the shots and what is on air.
+      const first = make('div', '', 'bar-row'), second = make('div', '', 'bar-row');
+      const part = (id, press) => {
+        const box = make('div', id, 'bar-part'), said = make('span', '', 'bar-state'), button = make('button', `${id}-press`); button.type = 'button';
+        box.hidden = true; said.append(make('span', '', 'bar-word'), make('span', '', 'bar-clock')); box.append(said, button);
+        // Not disabled while it is asked about: the dialog gives the focus back to it.
+        let asking = false; button.onclick = async () => { if (asking) return; asking = true; try { await press(this.latest?.director || {}); } finally { asking = false; } };
+        return box;
+      };
+      const people = make('button', 'bar-people'); people.type = 'button'; people.hidden = true;
+      people.innerHTML = `${this.icon('people')}<span class="bar-long">Performer recognition: ON</span><span class="bar-short" aria-hidden="true">ON</span>`;
+      const about = 'Consenting performers are being recognised for the show. Nobody else is identified.';
+      people.setAttribute('aria-label', 'Performer recognition: ON'); people.title = about; people.onclick = () => this.tell(`Performer recognition: ON\n${about}`);
+      const warnings = make('button', 'bar-warnings'); warnings.type = 'button'; warnings.hidden = true; warnings.setAttribute('aria-expanded', 'false'); warnings.setAttribute('aria-controls', 'bar-list');
+      warnings.innerHTML = `${this.icon('warning')}<span class="bar-long"></span><span class="bar-short" aria-hidden="true"></span>`; warnings.onclick = () => this.openList(!this.listOpen);
+      const air = make('span', 'bar-air', 'pill off'); air.textContent = 'Waiting for the manager…'; air.setAttribute('aria-live', 'polite');
+      const list = make('div', 'bar-list'); list.hidden = true; list.setAttribute('role', 'region'); list.setAttribute('aria-label', 'Warnings');
+      first.append(part('bar-record', director => this.pressRecord(director)), part('bar-stream', director => this.pressStream(director)), people, warnings);
+      second.append(make('div', 'bar-shots'), air, make('span', 'bar-notes'));
+      bar.append(first, second); live.replaceChildren(alerts, bar, list);
+    }
+    return { alerts: live?.querySelector('#live-alerts'), bar: live?.querySelector('#control-bar') };
+  },
+
+  /** The bar as things stand (`data`: /api/cameras). `standIn`: a note that one camera stands in for another. */
+  drawBar(data, standIn) {
+    const at = id => document.querySelector(id), director = data.director || {}, frozen = data.obs?.state === 'frozen';
+    const set = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+    const named = id => (data.cameras || []).find(c => c.id === id)?.name || id;
+    // Recording and the stream: what stands, with its time, and the one button that changes it.
+    const part = (id, what, on, { word, short, kind, title, start, stop, stopLabel }) => {
+      const box = at(id), said = box.querySelector('.bar-state'), press = box.querySelector('button'), may = this.may(what, data);
+      box.className = `bar-part${on ? ` on ${kind}` : ''}`; box.title = on ? title : ''; box.hidden = !on && !may;
+      said.hidden = !on; set(said.querySelector('.bar-word'), on ? word : ''); said.querySelector('.bar-word').dataset.short = on ? short : '';
+      press.hidden = !may; set(press, on ? stop : start); press.className = on ? 'danger' : '';
+      if (on) press.setAttribute('aria-label', stopLabel); else press.removeAttribute('aria-label');
+    };
+    const still = ' OBS has stopped drawing pictures, so this is only what it says: what it records or streams now is not the show.';
+    const recording = director.recording, stream = this.streamWords(director), lost = !!(recording && director.folder_problem);
+    part('#bar-record', 'record', !!recording, { word: lost ? 'Not being saved' : 'Recording', short: lost ? 'LOST' : 'REC', kind: lost || frozen ? 'warn' : 'rec', start: 'Record show', stop: 'Stop', stopLabel: 'Stop recording',
+      title: lost ? `The programme is no longer being recorded: ${director.folder_problem}` : frozen ? `OBS says it is recording.${still}` : 'The programme is being recorded' });
+    part('#bar-stream', 'stream', !!stream.live, { word: stream.reconnecting ? 'Reconnecting' : 'Live', short: stream.reconnecting ? 'RETRY' : 'LIVE', kind: stream.reconnecting || frozen ? 'warn' : 'rec', start: 'Go live', stop: 'Stop', stopLabel: 'Stop stream',
+      title: frozen ? `OBS says it is streaming.${still}` : stream.line.trim() });
+    // Who chooses the shots. Drawn again only when it changes, the focus kept on the same choice. The AI's own state
+    // (starting, not answering, could be choosing) is on its button, and in words beside the switch where there is room.
+    const ai = this.aiState(director), odd = ai && ['warn', 'fail', 'nudge'].includes(ai.kind) ? ai : null, may = this.may('shots', data), box = at('#bar-shots');
+    const key = JSON.stringify([this.shots(director), director.ai_tier, director.ai_why_not, odd, may]);
+    if (box.dataset.key !== key) {
+      const focused = box.contains(document.activeElement) ? document.activeElement.dataset.shots : null;
+      const made = this.shotSwitch(director, value => this.direct({ mode: value }));
+      const button = made.querySelector('[data-shots=ai]');
+      if (button && ai) { button.title = `${button.title}. ${ai.title}`; if (odd) { button.classList.add('odd', odd.kind); button.setAttribute('aria-label', `AI. ${odd.text}`); } }
+      if (!may) for (const each of made.children) each.disabled = true;
+      box.replaceChildren(made); box.dataset.key = key;
+      if (focused) box.querySelector(`[data-shots="${focused}"]`)?.focus({ preventScroll: true });
+    }
+    const notes = [], note = (text, kind, title) => { const made = document.createElement('span'); made.className = `pill ${kind}`; made.textContent = text; made.title = title; notes.push(made); };
+    if (odd) note(odd.text, `ai-state ${odd.kind}`, odd.title);
+    if (standIn) notes.push(standIn);
+    const beside = at('#bar-notes'); if (beside.innerHTML !== notes.map(made => made.outerHTML).join('')) beside.replaceChildren(...notes);
+    // What is on air.
+    const onAir = director.problem ? null : director.pair ? director.pair.map(named).join(' + ') : director.on_air ? named(director.on_air) : director.scene || null;
+    const said = this.programme(director), air = at('#bar-air');
+    set(air, onAir ? `${said.word}: ${onAir}${said.suffix}` : 'Nothing on air'); air.className = `pill ${onAir ? said.kind : 'off'}`;
+    // Its name may be cut short to keep the bar's height: whole when pointed at.
+    air.title = !onAir ? '' : `${air.textContent}. ` + (said.blank ? 'This camera is not sending a picture: the programme shows nothing until another camera is put on' : said.word === 'Programme' ? 'What the programme shows; it is neither streamed nor recorded' : 'What is being streamed or recorded');
+    // Whoever is logged in, on every page: performers are being recognised (docs/PRIVACY_PERFORMER_LIBRARY.md).
+    at('#bar-people').hidden = !data.people_recognition;
+    // The warnings: how many, and while the show goes out, whether any of them threatens it.
+    const found = this.warnings(data), going = this.goingOut(data), now = found.filter(each => each.threat).length, count = found.length, press = at('#bar-warnings');
+    const failing = data.ready?.state === 'fail', kind = !count ? 'ok' : going && !now ? 'calm' : failing ? 'fail' : 'warn';
+    press.hidden = !data.ready; press.className = kind;
+    set(press.querySelector('.bar-long'), !count ? 'Ready' : `${failing && !going ? 'Not ready · ' : ''}${count} warning${count === 1 ? '' : 's'}`);
+    set(press.querySelector('.bar-short'), !count ? '✓' : String(count));
+    press.setAttribute('aria-label', !count ? 'Ready: no warnings' : `${count} warning${count === 1 ? '' : 's'}${going ? `, ${now} that threaten${now === 1 ? 's' : ''} the show now` : failing ? ', not ready' : ''}`);
+    this.tick(); this.drawList();
+  },
+
+  /** The bar's two clocks, between one answer and the next. They stand still once the manager stops answering. */
+  tick() {
+    const director = this.latest?.director; if (!director || !document.querySelector('#control-bar')) return;
+    const since = Math.min(5, Math.max(0, (Date.now() - this.toldAt) / 1000));
+    const clock = seconds => { const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600); return `${h ? `${h}:` : ''}${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+    const stream = this.streamWords(director), lost = director.folder_problem;
+    for (const [id, seconds] of [['#bar-record', director.recording && !lost ? director.recording.seconds : null], ['#bar-stream', stream.live && !stream.reconnecting ? stream.seconds : null]]) {
+      const shown = document.querySelector(`${id} .bar-clock`), text = seconds == null ? '' : clock(seconds + since);
+      if (shown && shown.textContent !== text) shown.textContent = text;
+    }
+  },
+
+  /** Whether the show is going out: recorded, or streamed by OBS or the engine. */
+  goingOut(data = this.latest) { const director = data?.director || {}; return !!(director.recording || this.streamWords(director).live); },
+
+  /** Everything not right with this computer and the cameras in use, as the readiness list has it (system.ready): each
+   * {text, status, threat, fix: {label, path, find, ask}}. `threat`: it can cost the show its picture, its sound or its
+   * recording while it goes out. `fix`: where its control is (goTo); `ask` when only an administrator may change it. */
+  warnings(data = this.latest) {
+    const found = [], director = data?.director || {};
+    // Heat, power, a lost picture, storage and a sound gone late, by the check that says so; and whatever stops the show outright.
+    const CAMERA = ['online', 'power', 'heat', 'video', 'picture', 'loss'], SYSTEM = ['disk', 'spool_disk', 'decoder', 'programme_mix'];
+    const add = (check, camera) => {
+      if (check.status === 'ok') return;
+      const records = !camera || check.id !== 'storage' || !!data.phone_recording || !!camera.telemetry?.recording;    // the phone's own storage matters only to a phone that records
+      const beacon = !!camera && camera.kind !== 'network' && !!camera.telemetry?.beacon?.on;     // a stage beacon sends no picture: nothing of it is in the show
+      const known = camera ? CAMERA.includes(check.id) || check.id === 'storage' || (check.id === 'stream' && camera.kind !== 'network') : SYSTEM.includes(check.id);
+      found.push({ id: check.id, camera: camera?.id || null, status: check.status, text: `${camera ? `${camera.name} · ` : ''}${check.label}: ${check.detail}`,
+        threat: records && !beacon && (known || check.status === 'fail'), fix: camera ? this.cameraFix(check, camera, data) : this.systemFix(check, data) });
+    };
+    for (const check of data?.system?.checks || []) add(check, null);
+    for (const camera of data?.cameras || []) if (camera.in_use !== false) for (const check of camera.readiness?.checks || []) add(check, camera);
+    const order = each => (each.status === 'fail' ? 0 : 1);
+    return found.sort((a, b) => order(a) - order(b));
+  },
+  /** A place for an administrator, with where anyone else is sent instead: the nearest they may open. */
+  fixAt(label, path, find, instead) {
+    return this.role === 'admin' || !instead ? { label, path, find } : { ...instead, ask: true };
+  },
+  /** Where what a camera's check found is put right. A camera's card is #card-<id>; its folds are marked data-fold, and
+   * the buttons gone to by name data-fix (app.js). */
+  cameraFix(check, camera, data) {
+    const card = `#card-${CSS.escape(camera.id)}`, detail = String(check.detail || '');
+    const on = (label, ...finds) => ({ label, path: '/cameras', find: [...finds.map(find => `${card} ${find}`), card].join(' || ') });
+    const fold = name => `[data-fold="${name}"]`, press = name => `[data-fix="${name}"]`;
+    if (camera.kind !== 'network' && camera.telemetry?.beacon?.on) return { label: 'Stage beacon', path: '/calibration', find: '#beacon' };
+    const scenes = { label: 'Refresh OBS scenes', path: '/director', find: 'Refresh OBS scenes || #obs-sync' };
+    const network = camera.kind === 'network';
+    switch (check.id) {
+      case 'clock': return network ? this.fixAt('Keep its clock here', '/cameras', on('', press('keep-clock'), fold('picture')).find, on('Picture & stream', fold('picture'))) : on('Set its clock', press('clock'));
+      case 'power': return on('Battery and charging', '.facts');      // the smart plugs (Power page) feed the coolers and gimbals, not the phones
+      case 'battery': return this.fixAt('Battery protection', '/system#devices', '#battery', on('Open its card'));
+      case 'silence': return this.fixAt('Silence while armed', '/system#devices', '#silence', on('Open its card'));
+      case 'heat': return camera.cooler ? on('Its cooler', fold('cooler'), '.heat') : on('Its stream size', press('stream-size'), fold('picture'));
+      case 'cooler': return on('Its cooler', fold('cooler'), fold('upkeep'));
+      case 'storage': return { label: 'Its recordings', path: '/offload', find: null };
+      case 'wifi': case 'loss': case 'frames': return on(network ? 'Picture & stream' : 'Its latency', press('latency'), fold('picture'));
+      case 'rejoin': return this.fixAt('Camera Wi-Fi name', '/system#network', '#network', on('Maintenance', fold('upkeep')));
+      case 'stream':
+        if (network) return on('Start stream', '.card-actions');
+        if (/^set to UDP/.test(detail)) return on('Send to its port', press('port'), fold('picture'));
+        return detail.includes('Refresh OBS scenes') ? scenes : on('Restart stream', press('restart-stream'), fold('upkeep'));
+      case 'picture': return network ? on('Picture & stream', fold('picture')) : on('Restart stream', press('restart-stream'), fold('upkeep'));
+      case 'encryption': case 'relay': case 'ndi': return network ? on('Picture & stream', press('send-srt'), fold('picture')) : on('Restart stream', press('restart-stream'), fold('upkeep'));
+      case 'source': return detail.includes('Refresh OBS scenes') ? scenes : on('NDI source name', fold('picture'));
+      case 'capture': return on('Its own stream', /Keep its stream/.test(detail) ? '.card-actions' : fold('picture'), fold('picture'));
+      case 'sound': return this.fixAt('Programme sound', '/sound#programme', '#programme-sound', { label: 'Sound', path: '/sound#voice', find: '#voice-shots' });
+      case 'video': return on('Arm and disarm', '.card-actions');
+      case 'control': return on('Maintenance', press('update'), fold('upkeep'));
+      case 'strip': case 'battery_setting': return on('Maintenance', fold('upkeep'));
+      case 'colour': return this.fixAt('Colour', '/colour', '#colour', on('Picture & stream', fold('picture')));
+      case 'face_blur': case 'face_blur_phone': return { label: 'Face blur', path: '/director', find: '#face-blur || #director-settings' };
+      default: return on('Open its card');       // offline, a problem the phone reports: its card has what is known
+    }
+  },
+  /** Where what a check of this computer found is put right. */
+  systemFix(check, data) {
+    const computer = { label: 'See this computer', path: '/computer', find: null }, detail = String(check.detail || '');
+    switch (check.id) {
+      case 'obs': return data.obs?.state === 'closed' ? { label: 'Start OBS', path: '/', find: '#ready [data-fix="start-obs"] || #ready' } : { label: 'Timing in OBS', path: '/director', find: '#obs-sync' };
+      case 'memory': return { label: 'Shorten the look-ahead', path: '/director', find: 'Look-ahead: keep || #obs-sync' };
+      case 'decoder': case 'processor': return this.fixAt('Where cameras are decoded', '/system#pc', '#decoding', computer);
+      case 'other_user': case 'other_programs': return computer;
+      case 'programme_mix': return { label: 'Start the mix afresh', path: '/', find: '#ready [data-fix="mix"] || #ready' };
+      case 'disk': case 'spool_disk': return this.fixAt('Recordings folder', '/recordings', '#recordings-folder || #pc-recordings', { label: 'PC recordings', path: '/recordings', find: '#pc-recordings' });
+      case 'network': case 'listening': case 'name': return this.fixAt('Camera network', '/system#network', '#network', computer);
+      case 'relay': return this.fixAt('Camera relay', '/system#pc', '#relay-system', computer);
+      case 'engine': return this.fixAt('Programme engine', '/system#pc', '#relay-system', computer);
+      case 'errors': case 'crashes': return this.fixAt('Support file', '/system#pc', '#support', computer);
+      case 'background': return this.fixAt('Restart the manager', '/system#updates', '#manager-update', computer);
+      case 'model': return detail.includes('told what it shows') ? { label: 'What it shows', path: '/cameras', find: 'What it shows' } : this.fixAt('AI assistance', '/director', '#ai-setup', { label: 'Director settings', path: '/director', find: '#director-settings' });
+      case 'ai': case 'studio_models': return this.fixAt('AI assistance', '/director', '#ai-setup', { label: 'Director settings', path: '/director', find: '#director-settings' });
+      case 'sound': case 'desk_cues': return { label: 'What is listened to', path: '/director', find: '#looks-settings [data-fix="listening"] || #looks-settings' };
+      case 'face_blur': return this.fixAt('Face blur', '/system#pc', '#face-blur-system', { label: 'Face blur', path: '/director', find: '#face-blur || #director-settings' });
+      case 'colour_light': return this.fixAt('Lighting setups', '/colour', 'Lighting setups || #colour', { label: 'The cameras’ pictures', path: '/cameras', find: null });
+      case 'backups': return this.fixAt('Locations & backups', '/system#locations', '#locations', computer);
+      case 'studio_people': case 'studio_extra': case 'studio_framings': return { label: 'Creator Studio', path: '/cameras', find: '#studio' };
+      default: return this.fixAt('This computer', '/system#pc', null, computer);
+    }
+  },
+
+  /** One warning as a row: its words and its button. `here` as warningRows has it. */
+  warningRow(each, here = {}) {
+    const line = document.createElement('div'); line.className = `warning-row ${each.status}`;
+    const said = document.createElement('p'); said.className = each.status; said.textContent = `${each.status === 'fail' ? '✖' : '!'} ${each.text}${each.fix.ask ? ' (An administrator can change this.)' : ''}`;
+    if (here[each.fix.label]) { line.append(said, here[each.fix.label]()); return line; }
+    const go = document.createElement('button'); go.type = 'button'; go.textContent = each.fix.label; go.setAttribute('aria-label', `${each.fix.label}: ${each.text.split(':')[0]}`);
+    go.onclick = () => { this.openList(false); this.goTo(each.fix.path, each.fix.find); };
+    line.append(said, go); return line;
+  },
+  /** The warnings as rows, each with the one button that opens its control: in the bar's list and on the Show page.
+   * While the show goes out, those that threaten it first, the rest folded under Later with their number. `here`: {the
+   * button's words: a function that makes it} for what the page itself does (the Show page), put in place of the way there. */
+  laterOpen: false,
+  warningRows(data = this.latest, here = {}) {
+    const row = each => this.warningRow(each, here);
+    const found = this.warnings(data);
+    if (!found.length || !this.goingOut(data)) return found.map(row);
+    const now = found.filter(each => each.threat), later = found.filter(each => !each.threat), rows = now.map(row);
+    if (!now.length) { const calm = document.createElement('p'); calm.className = 'warnings-calm'; calm.textContent = 'Nothing threatens the show now.'; rows.push(calm); }
+    if (later.length) {
+      const fold = document.createElement('details'); fold.className = 'fold warnings-later'; fold.open = this.laterOpen;
+      const name = document.createElement('summary'); name.textContent = `Later (${later.length})`; fold.append(name, ...later.map(row));
+      fold.addEventListener('toggle', () => { if (fold.isConnected) this.laterOpen = fold.open; }); rows.push(fold);
+    }
+    return rows;
+  },
+  listOpen: false,
+  openList(open) {
+    this.listOpen = open; document.querySelector('#bar-warnings')?.setAttribute('aria-expanded', String(open)); this.drawList();
+  },
+  drawList() {
+    const list = document.querySelector('#bar-list'); if (!list) return;
+    list.hidden = !this.listOpen; if (!this.listOpen) { list.replaceChildren(); return; }
+    const made = document.createElement('div'), rows = this.warningRows();
+    if (rows.length) made.append(...rows); else { const fine = document.createElement('p'); fine.className = 'warnings-calm'; fine.textContent = 'Ready: this computer and every camera checked, and nothing to put right.'; made.append(fine); }
+    if (made.innerHTML === list.innerHTML) return;
+    const pressable = 'button, summary', nth = [...list.querySelectorAll(pressable)].indexOf(document.activeElement), top = list.scrollTop;
+    list.replaceChildren(...made.childNodes); list.scrollTop = top;
+    if (nth >= 0) list.querySelectorAll(pressable)[nth]?.focus({ preventScroll: true });
+  },
+
   /** The show in one line along the top of the page, and a count or a dot beside the pages
    * where something wants a look. */
   show() {
-    const data = this.latest, live = document.querySelector('#live-top'); if (!data || !live) return;
+    const data = this.latest, live = document.querySelector('#live-top'); if (!data || !live || !this.sees()) return;
     if (data.event_mode) this.takeMode(data.event_mode);
     const cameras = data.cameras || [], director = data.director || {}, ready = data.ready;
     const named = id => cameras.find(c => c.id === id)?.name || id;
-    const clock = seconds => { const s = Math.max(0, Math.floor(seconds)); return `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`; };
     const item = (text, kind, title) => { const span = document.createElement('span'); span.className = `pill ${kind}`; span.textContent = text; if (title) span.title = title; return span; };
-    const onAir = director.problem ? null : director.pair ? director.pair.map(named).join(' + ') : director.on_air ? named(director.on_air) : director.scene || null;
     const state = ready ? { ok: ['Ready', 'ok'], warn: ['Check', 'warn'], fail: ['Not ready', 'fail'] }[ready.state] : null;
     // OBS answering the manager but no longer drawing (obsapp.py, "obs" in /api/cameras): said in full across the top
     // of every page, above the rest, since everything else OBS says (on air, recording, live) still reads as if all
     // were well. Its words do not change while it lasts (how long is in its title), so they are read out once.
     // Quitting OBS is the operator's: nothing here does it.
     const frozen = data.obs?.state === 'frozen' ? data.obs : null;
-    const still = frozen ? ' OBS has stopped drawing pictures, so this is only what it says: what it records or streams now is not the show.' : '';
     const frozenLine = frozen && document.createElement('strong');
     if (frozenLine) {
       const since = frozen.frozen?.seconds || 0;
       frozenLine.className = 'obs-frozen'; frozenLine.textContent = `✖ ${frozen.said}.`;
       frozenLine.title = `No new picture from OBS for ${since < 90 ? `${since} s` : `${Math.round(since / 60)} min`}. The manager does not quit or restart OBS: that is yours to do.`;
     }
-    const pills = [
-      state && item(state[0], state[1], ready.state === 'ok' ? 'Ready for a show' : [...(ready.stopping || []), ...(ready.worth_checking || [])].join('\n')),
-      onAir ? (said => item(`${said.word}: ${onAir}${said.suffix}`, said.kind, said.blank ? 'This camera is not sending a picture: the programme shows nothing until another camera is put on' : said.word === 'Programme' ? 'What OBS shows; it is neither streaming nor recording' : 'What OBS is streaming or recording'))(this.programme(director)) : item('Nothing on air', 'off'),
-      director.recording && !director.folder_problem && item(`REC ${clock(director.recording.seconds)}`, frozen ? 'warn' : 'rec', frozen ? `OBS says it is recording.${still}` : 'The programme is being recorded'),
-      // Whoever is logged in, on every page: performers are being recognised (docs/PRIVACY_PERFORMER_LIBRARY.md).
-      data.people_recognition && item('Performer recognition: ON', 'people', 'Consenting performers are being recognised for the show. Nobody else is identified.'),
-      director.streaming && item(`LIVE ${clock(director.streaming.seconds)}`, director.streaming.reconnecting || frozen ? 'warn' : 'rec', frozen ? `OBS says it is streaming.${still}` : 'OBS is streaming out'),
-    ].filter(Boolean);
     // A camera out of step about to be swapped for another while a person chooses the shots (rotation.py, only when
     // asked for under Timing in OBS): said across the top of every page for its ten seconds, with the way to call it
     // off; and, once swapped, which camera stands in for which.
@@ -669,20 +1051,22 @@ window.concert = {
       backupLine.append(said, back);
     }
     const standIn = !swap && swapped ? item(`${named(swapped.instead)} stands in for ${named(swapped.camera_id)}`, 'warn', `${named(swapped.camera_id)} was out of step with the other cameras and is being lined up off air. It goes back on air once it is in step, unless you choose another shot first.`) : null;
-    // Whether the AI is choosing the shots, on every page: a link to the shot switch on the Show page.
-    const ai = this.aiState(director);
-    if (ai) {
-      const badge = document.createElement('a'); badge.className = `pill ai-state ${ai.kind}`; badge.textContent = ai.text; badge.title = ai.title;
-      badge.href = `${this.at('/')}#program`; badge.setAttribute('aria-label', `${ai.text}. ${ai.title}`);
-      pills.splice(state ? 1 : 0, 0, badge);
+    // The lines in full, then the bar. A line is put in anew only when it says something else, so that the button being
+    // pressed or focused in it stays the same one.
+    const { alerts } = this.barParts(live), lines = [frozenLine, folderLine, lostLine, stillLine, backupLine, testingLine, swapLine].filter(Boolean);
+    // The words of each in a box of their own, so that they can be cut at two lines on the Live page, where the most pressing is first.
+    for (const line of lines) if (!line.firstElementChild) { const words = document.createElement('span'); words.textContent = line.textContent; line.replaceChildren(words); }
+    if (document.body.classList.contains('live-page')) lines.sort((one, other) => (other.getAttribute('role') === 'alert' || other === frozenLine) - (one.getAttribute('role') === 'alert' || one === frozenLine));
+    const stands = [...alerts.children];
+    if (stands.length !== lines.length || lines.some((line, n) => line.outerHTML !== stands[n].outerHTML)) {
+      const nth = [...alerts.querySelectorAll('button')].indexOf(document.activeElement);
+      alerts.replaceChildren(...lines); if (nth >= 0) alerts.querySelectorAll('button')[nth]?.focus({ preventScroll: true });
     }
-    // The kind of event rides with the show's state.
-    const kind = this.mode && item(this.mode.short, 'mode', `Event: ${this.mode.name}`);
-    live.replaceChildren(...[frozenLine, folderLine, lostLine, stillLine, backupLine, testingLine, swapLine, kind, ...pills, standIn].filter(Boolean));
+    this.fitAlerts();
+    this.drawBar(data, standIn);
     const version = document.querySelector('#version'); if (version && data.manager_version) version.textContent = `Manager ${data.manager_version}`;
     // Beside the pages.
-    // The Cameras page's count leaves out a stage beacon, which has no card there (app.js).
-    const counted = cameras.filter(c => c.kind === 'network' || !c.telemetry?.beacon?.on);
+    const counted = this.counted(cameras);
     const online = counted.filter(c => c.online).length, hot = cameras.filter(c => ['hot', 'critical'].includes(c.thermal?.level));
     const badges = {
       '/': state && ready.state !== 'ok' ? ['', state[1], state[0]] : null,
@@ -717,12 +1101,16 @@ window.concert = {
       layout: '<rect x="3" y="3" width="18" height="7" rx="1"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M7 15l3-5M17 15l-3-5"/>',
       director: '<path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 9l2-5 15 3-1 2"/><path d="M9 5.2l-1 3.8M14 6.2l-1 2.8"/>',
       colour: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7" r="1.2" fill="currentColor"/>',
+      calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15l2.5 2.5L16 13"/>',
+      credits: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h3M13 8h4M7 12h3M13 12h4M7 16h3M13 16h4"/>',
+      film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21"/>',
       scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
       recordings: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13.5" r="2.5" fill="currentColor"/>',
       heat: '<path d="M10 4a2 2 0 0 1 4 0v10.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
       chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
       people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.4c1.9.8 3 2.8 3 5.6"/>',
       system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+      warning: '<path d="M12 3.5L22 20.5H2z"/><path d="M12 10v5M12 17.6v.1"/>',
       menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
       search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
       // In the search's list: somewhere to go, a part of the guide, a question for the assistant.
@@ -752,7 +1140,7 @@ window.concert = {
     for (const [href, name] of items) {
       const link = document.createElement('a'); link.href = href; link.textContent = name;
       if (href === current) link.setAttribute('aria-current', 'page');
-      if (pick) link.onclick = event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(href); };
+      if (pick && href.startsWith('#')) link.onclick = event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); pick(href); };
       container.append(link);
     }
   },

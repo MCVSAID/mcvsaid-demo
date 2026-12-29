@@ -17,6 +17,8 @@ const selected=new Set(), samples=new Map(), result=document.querySelector('#res
 #offload #steps .step { margin:0; }
 #devices article h3, #jobs article h3 { margin:0 0 6px; overflow-wrap:anywhere; }
 #result details { margin-top:6px; } #result summary { cursor:pointer; color:#8fcafa; }
+/* A long path or file name breaks rather than widening the page. */
+#offload p, #offload small, #offload article { overflow-wrap:anywhere; } #library-form #library-path { max-width:calc(100% - 8px); }
 @media (max-width: 700px) { #headline .notice-actions { display:flex; margin:4px 0 0; } }`);document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];}
 function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
 function bytes(v){return Number.isFinite(v)?`${(v/1073741824).toFixed(2)} GiB`:'unknown';}
@@ -25,6 +27,9 @@ const activityLine=document.querySelector('#activity');
 function gib(v){return v<1073741824?`${Math.round(v/1048576)} MiB`:`${(v/1073741824).toFixed(2)} GiB`;}
 function span(seconds){if(!Number.isFinite(seconds))return 'unknown';const m=Math.ceil(seconds/60);return m>=60?`${Math.floor(m/60)} h ${m%60} min`:`${m} min`;}
 const plural=(n,one,many=one+'s')=>`${n} ${n===1?one:many}`;
+const are=list=>list.length===1?'is':'are';
+// A button's own words: what quotes a button takes them from it, so the two never differ.
+const words=id=>document.querySelector('#'+id).textContent;
 const nameOf=id=>cameras.find(c=>c.id===id)?.name||String(id).slice(0,8);
 // What a reply means, said as a sentence: #result is read aloud, and a screen reader reading out JSON helps nobody.
 function said(label,answer){
@@ -33,8 +38,8 @@ function said(label,answer){
  if(!answer||typeof answer!=='object')return `${label}: done.`;
  if(answer.cancelled)return `${label}: cancelled, nothing changed.`;
  if(Array.isArray(answer.results))return answer.results.length?`${label}: ${plural(answer.results.filter(x=>!x?.error).length,'recording')} accepted${refused(answer.results)}.`:`${label}: nothing to send; no recording matched.`;
- if(answer.expires)return `The offload window is open until ${new Date(answer.expires*1000).toLocaleTimeString()}. Close it before OBS records again.`;
- if(answer.state==='CLOSED')return 'The offload window is closed.';
+ if(answer.expires)return `Copying from the phones is allowed until ${new Date(answer.expires*1000).toLocaleTimeString()}. End it before OBS records again.`;
+ if(answer.state==='CLOSED')return 'Copying from the phones has ended.';
  if(Array.isArray(answer.requested))return `Scan asked of ${answer.requested.map(nameOf).join(', ')||'no camera'}. Each camera answers when it can.`;
  if(Array.isArray(answer.moved))return `${plural(answer.moved.length,'copy','copies')} moved into ${answer.library}${answer.problems?.length?`; ${plural(answer.problems.length,'problem')}, see Details`:''}.`;
  if(answer.id&&answer.state)return `${label}: the transfer is now ${String(answer.state).toLowerCase()}${answer.cleanup&&answer.cleanup!=='NOT_REQUESTED'?`, cleanup ${String(answer.cleanup).toLowerCase()}`:''}.`;
@@ -58,13 +63,13 @@ function redraw(container,children){const had=container.contains(document.active
  container.replaceChildren(...children);if(had){const again=[...container.querySelectorAll('[data-key]')].find(e=>e.dataset.key===had);if(again&&!again.disabled)again.focus({preventScroll:true});}}
 async function batch(action,filter){const outcomes=[];for(const j of listing.jobs.filter(filter)){try{outcomes.push(await api(`/api/offload/jobs/${encodeURIComponent(j.id)}/${action}`,{}));}catch(e){outcomes.push({job:j.id,error:e.message});}}return outcomes;}
 function enqueue(records){return api('/api/offload/enqueue',{recordings:records.map(r=>({camera:r.camera,id:r.id}))});}
-document.querySelector('#window').onclick=async ()=>{const minutes=Number(document.querySelector('#window-minutes').value);if(await concert.sure(`Confirm OBS production recording is stopped. Transfers may use camera Wi-Fi for the next ${minutes} minutes; close the window before recording again.`))operation(()=>api('/api/offload/window',{obs_recording_idle:true,minutes}),'Open offload window');};
+document.querySelector('#window').onclick=async ()=>{const minutes=Number(document.querySelector('#window-minutes').value);if(await concert.sure(`Confirm OBS production recording is stopped. Copying may use the cameras’ Wi-Fi for the next ${span(minutes*60)}; end it before recording again.`))operation(()=>api('/api/offload/window',{obs_recording_idle:true,minutes}),words('window'));};
 document.querySelector('#library-form').onsubmit=e=>{e.preventDefault();const path=document.querySelector('#library-path').value;operation(async()=>{const saved=await api('/api/offload/library',{path});document.querySelector('#library-path').value=saved.library;return saved;},'Save folder');};
 document.querySelector('#relocate').onclick=async ()=>{if(await concert.sure('Move every verified copy that is outside this folder into it, under its camera subfolder?'))operation(()=>api('/api/offload/library/relocate',{}),'Move existing copies');};
-document.querySelector('#close-window').onclick=()=>operation(()=>api('/api/offload/window/close',{}),'Close offload window');
+document.querySelector('#close-window').onclick=()=>operation(()=>api('/api/offload/window/close',{}),words('close-window'));
 document.querySelector('#scan').onclick=()=>operation(()=>api('/api/offload/scan',{}),'Scan all cameras');
-document.querySelector('#selected').onclick=()=>operation(()=>enqueue(listing.recordings.filter(r=>selected.has(`${r.camera}/${r.id}`))),'Queue selected recordings');
-document.querySelector('#all').onclick=()=>operation(()=>enqueue(listing.recordings),'Queue all completed recordings');
+document.querySelector('#selected').onclick=()=>operation(()=>enqueue(listing.recordings.filter(r=>selected.has(`${r.camera}/${r.id}`))),words('selected'));
+document.querySelector('#all').onclick=()=>operation(()=>enqueue(listing.recordings),words('all'));
 for(const [id,action,filter] of [['pause','pause',j=>['UPLOADING','QUEUED'].includes(j.state)],['resume','resume',j=>j.state==='PAUSED'],['retry','retry',j=>j.state==='FAILED'],['verify','verify',j=>j.offset===JSON.parse(j.metadata).byte_count]])document.querySelector('#'+id).onclick=()=>operation(()=>batch(action,filter),document.querySelector('#'+id).textContent);
 document.querySelector('#approve').onclick=async ()=>{if(await concert.sure('Approve deletion of selected verified originals? A second verified backup is recommended.'))operation(()=>batch('approve',j=>selected.has(`${j.camera}/${j.recording}`)&&j.state==='VERIFIED'),'Approve cleanup');};
 // Test footage nobody wants: deleted on the camera with no copy made. Only recordings that have not been copied.
@@ -74,7 +79,7 @@ document.querySelector('#discard').onclick=async()=>{
  if(!doomed.length){concert.tell(chosen.length?'Every selected recording has already been copied. Use Approve Cleanup for those.':'Tick the recordings to delete first.');return;}
  const name=r=>`${cameras.find(c=>c.id===r.camera)?.name||r.camera.slice(0,8)}: ${JSON.parse(r.metadata).filename}`;
  const total=doomed.reduce((n,r)=>n+JSON.parse(r.metadata).byte_count,0);
- const got=await concert.ask({title:'Delete from the cameras without copying',text:`DELETE ${doomed.length} recording${doomed.length===1?'':'s'} (${gib(total)}) from the cameras WITHOUT copying?\n\n${doomed.slice(0,12).map(r=>'  • '+name(r)).join('\n')}${doomed.length>12?`\n  … and ${doomed.length-12} more`:''}\n\nNo copy exists anywhere. This cannot be undone.${chosen.length>doomed.length?`\n(${chosen.length-doomed.length} selected recording(s) already copied are left alone.)`:''}\n\nType DELETE to go ahead.`,fields:[{name:'word',label:'Type DELETE to go ahead'}],ok:'Delete',danger:true});
+ const got=await concert.ask({title:'Delete from the cameras without copying',text:`DELETE ${doomed.length} recording${doomed.length===1?'':'s'} (${gib(total)}) from the cameras WITHOUT copying?\n\n${doomed.slice(0,12).map(r=>'  • '+name(r)).join('\n')}${doomed.length>12?`\n  … and ${doomed.length-12} more`:''}\n\nNo copy exists anywhere. This cannot be undone.${chosen.length>doomed.length?`\n(${plural(chosen.length-doomed.length,'selected recording')} already copied ${chosen.length-doomed.length===1?'is':'are'} left alone.)`:''}\n\nType DELETE to go ahead.`,fields:[{name:'word',label:'Type DELETE to go ahead'}],ok:'Delete',danger:true});
  const typed=got?got.word:null;
  if(typed!=='DELETE'){if(typed!==null)concert.tell('Nothing deleted: the word typed was not DELETE.');return;}
  operation(()=>api('/api/offload/discard',{confirm:'DELETE',recordings:doomed.map(r=>({camera:r.camera,id:r.id}))}),'Delete from cameras without copying');};
@@ -85,7 +90,7 @@ let saidBefore='';
 async function refresh(){if(!csrf)return;try{
  listing=await api('/api/offload');const data=await api('/api/cameras');cameras=data.cameras;
  const open=listing.offload_window_until*1000>Date.now();
- document.querySelector('#capacity').textContent=`Destination: ${bytes(listing.destination.free_bytes)} free / ${bytes(listing.destination.total_bytes)} · Window ${open?`open until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}`:'closed'} · Cleanup ${listing.cleanup_enabled?'enabled':'disabled'}`;
+ document.querySelector('#capacity').textContent=`Destination: ${bytes(listing.destination.free_bytes)} free / ${bytes(listing.destination.total_bytes)} · Copying from phones ${open?`allowed until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}`:'not allowed now'} · Cleanup ${listing.cleanup_enabled?'enabled':'disabled'}`;
  const field=document.querySelector('#library-path');if(document.activeElement!==field)field.value=listing.destination.root;
  const outside=listing.jobs.filter(j=>j.state==='VERIFIED'&&!(j.library_path||'').startsWith(listing.destination.root+'/')).length;
  document.querySelector('#relocate').hidden=!outside;document.querySelector('#relocate').textContent=`Move ${outside} existing cop${outside===1?'y':'ies'} here`;
@@ -101,14 +106,14 @@ async function refresh(){if(!csrf)return;try{
  for(const c of [...cameras].sort((a,b)=>(a.slot??99)-(b.slot??99))){const card=node('article','');card.append(node('h3',c.name||`Camera ${c.slot}`),node('p',`${c.online?'Online':'Offline'} · ${bytes(c.storage?.free_bytes)} free / ${bytes(c.storage?.total_bytes)} total`));
  const t=c.telemetry||{},mine=listing.jobs.filter(j=>j.camera===c.id),waiting=mine.filter(j=>['QUEUED','UPLOADING'].includes(j.state)).length,deleting=mine.filter(j=>j.cleanup==='REQUESTED').length,scanning=(listing.scans||[]).includes(c.id),pending=waiting||deleting||scanning;
  const capturing=t.recording||t.streaming||t.capture?.streamRequested;
- const blocker=!c.online?'camera is offline':t.locked_since_boot?'phone needs its screen lock entered once after restarting':capturing?'camera is streaming or recording':!open?'offload window is closed':null;
+ const blocker=!c.online?'camera is offline':t.locked_since_boot?'phone needs its screen lock entered once after restarting':capturing?'camera is streaming or recording':!open?'copying from phones is not allowed now':null;
  const doing=node('p','');doing.className=`activity ${pending&&blocker?'failed':pending?'running':''}`;
  if(pending&&!blocker)doing.append(document.createElement('progress'));
- doing.append(node('span',pending&&blocker?`Waiting: ${blocker}. Pending: ${[waiting&&`${waiting} transfer(s)`,deleting&&`${deleting} cleanup(s)`,scanning&&'scan'].filter(Boolean).join(', ')}.`:`Camera reports: ${(t.offload_status==='Hashing finalized recordings'&&listing.scans&&!scanning)?'Idle (last scan finished)':t.offload_status||'no offload status'}${pending?` · pending: ${[waiting&&`${waiting} transfer(s)`,deleting&&`${deleting} cleanup(s)`,scanning&&'scan'].filter(Boolean).join(', ')}`:''}`));
+ doing.append(node('span',pending&&blocker?`Waiting: ${blocker}. Pending: ${[waiting&&plural(waiting,'transfer'),deleting&&plural(deleting,'cleanup'),scanning&&'scan'].filter(Boolean).join(', ')}.`:`Camera reports: ${(t.offload_status==='Hashing finalized recordings'&&listing.scans&&!scanning)?'Idle (last scan finished)':t.offload_status||'nothing about copying'}${pending?` · pending: ${[waiting&&plural(waiting,'transfer'),deleting&&plural(deleting,'cleanup'),scanning&&'scan'].filter(Boolean).join(', ')}`:''}`));
  card.append(doing);
  const offer=(applies,label,fn)=>{if(applies)card.append(button(label,fn,{key:`${c.id}/${label}`,name:`${label}: ${c.name||c.slot}`}));};
  offer(!scanning,'Scan camera',()=>api('/api/offload/scan',{camera_ids:[c.id]}));
- offer(listing.recordings.some(r=>r.camera===c.id&&!jobFor(r)),'Offload completed',()=>enqueue(listing.recordings.filter(r=>r.camera===c.id)));
+ offer(listing.recordings.some(r=>r.camera===c.id&&!jobFor(r)),'Copy finished recordings',()=>enqueue(listing.recordings.filter(r=>r.camera===c.id)));
  offer(waiting,'Pause camera transfers',()=>batch('pause',j=>j.camera===c.id&&['UPLOADING','QUEUED'].includes(j.state)));
  offer(mine.some(j=>j.state==='PAUSED'),'Resume camera transfers',()=>batch('resume',j=>j.camera===c.id&&j.state==='PAUSED'));
  offer(mine.some(j=>j.state==='FAILED'),'Retry camera failures',()=>batch('retry',j=>j.camera===c.id&&j.state==='FAILED'));
@@ -131,16 +136,16 @@ async function refresh(){if(!csrf)return;try{
  const uncopied=listing.recordings.filter(r=>!jobFor(r)),moving=listing.jobs.filter(j=>['QUEUED','UPLOADING'].includes(j.state)),failedJobs=listing.jobs.filter(j=>j.state==='FAILED'),paused=listing.jobs.filter(j=>j.state==='PAUSED'),checking=listing.jobs.filter(unchecked);
  const kept=listing.jobs.filter(j=>j.state==='VERIFIED'&&!['REQUESTED','DELETED'].includes(j.cleanup)&&listing.recordings.some(r=>r.camera===j.camera&&r.id===j.recording)),approved=kept.filter(j=>j.cleanup==='APPROVED'),deleting=listing.jobs.filter(j=>j.cleanup==='REQUESTED');
  const keptTicked=kept.some(j=>j.cleanup!=='APPROVED'&&selected.has(`${j.camera}/${j.recording}`));
- if(moving.length){if(open)say(`Copying ${moving.length} recording(s) from the cameras (${size(moving)}). Progress is under Transfer jobs.`);else say(`${moving.length} recording(s) are queued but the offload window is closed. Press “Open offload window”.`,'window');}
- if(uncopied.length)say(`${uncopied.length} recording(s) (${size(uncopied)}) are only on the cameras. Press “Offload All Completed Recordings”, or tick some and press “Offload Selected Recordings”.`,'all',...(listing.recordings.some(r=>selected.has(`${r.camera}/${r.id}`)&&!jobFor(r))?['selected']:[]));
- if(failedJobs.length)say(`${failedJobs.length} copy(ies) failed. Press “Retry Failed Transfers”.`,'retry');
- if(paused.length)say(`${paused.length} copy(ies) are paused. Press “Resume Transfers”.`,'resume');
- if(deleting.length){if(open)say(`${deleting.length} original(s) are waiting for their camera to delete them.`);else say(`${deleting.length} deletion(s) are waiting, but the offload window is closed. Press “Open offload window”.`,'window');}
- if(kept.length){if(!listing.cleanup_enabled)say(`${kept.length} recording(s) (${size(kept)}) are copied and verified; their originals are still on the cameras (cleanup is switched off).`);
-  else if(approved.length===kept.length)say(`${kept.length} verified original(s) (${size(kept)}) are approved for deletion. Press “Clean Verified Originals”.`,'cleanup');
-  else say(`${kept.length} recording(s) (${size(kept)}) are copied and verified; their originals still take space on the cameras. To free it: tick them under Available recordings, press “Approve Cleanup”, then “Clean Verified Originals”.`,'tick',...(keptTicked?['approve']:[]),...(approved.length?['cleanup']:[]));}
- if(open&&!moving.length&&!deleting.length&&!uncopied.length&&!failedJobs.length&&!paused.length)say('Nothing is being copied or deleted. Close the offload window before OBS records again.','close-window');
- if(!lines.length)say(listing.recordings.length?'Nothing waiting.':'No recordings are listed on the cameras. Press “Scan All Cameras” to look again.',...(listing.recordings.length?[]:['scan']));
+ if(moving.length){if(open)say(`Copying ${plural(moving.length,'recording')} from the cameras (${size(moving)}). Progress is under Transfer jobs.`);else say(`${plural(moving.length,'recording')} ${are(moving)} queued, but copying is not allowed now. Press “${words('window')}”.`,'window');}
+ if(uncopied.length)say(`${plural(uncopied.length,'recording')} (${size(uncopied)}) ${are(uncopied)} only on the cameras. Press “${words('all')}”, or tick some and press “${words('selected')}”.`,'all',...(listing.recordings.some(r=>selected.has(`${r.camera}/${r.id}`)&&!jobFor(r))?['selected']:[]));
+ if(failedJobs.length)say(`${plural(failedJobs.length,'copy','copies')} failed. Press “${words('retry')}”.`,'retry');
+ if(paused.length)say(`${plural(paused.length,'copy','copies')} ${are(paused)} paused. Press “${words('resume')}”.`,'resume');
+ if(deleting.length){if(open)say(`${plural(deleting.length,'original')} ${are(deleting)} waiting for ${deleting.length===1?'its camera to delete it':'their camera to delete them'}.`);else say(`${plural(deleting.length,'deletion')} ${are(deleting)} waiting, but copying is not allowed now, and originals are deleted only while it is. Press “${words('window')}”.`,'window');}
+ if(kept.length){if(!listing.cleanup_enabled)say(`${plural(kept.length,'recording')} (${size(kept)}) ${are(kept)} copied and verified; ${kept.length===1?'its original is':'their originals are'} still on the cameras (cleanup is switched off).`);
+  else if(approved.length===kept.length)say(`${plural(kept.length,'verified original')} (${size(kept)}) ${are(kept)} approved for deletion. Press “${words('cleanup')}”.`,'cleanup');
+  else say(`${plural(kept.length,'recording')} (${size(kept)}) ${are(kept)} copied and verified; ${kept.length===1?'its original still takes':'their originals still take'} space on the cameras. To free it: tick ${kept.length===1?'it':'them'} under Available recordings, press “${words('approve')}”, then “${words('cleanup')}”.`,'tick',...(keptTicked?['approve']:[]),...(approved.length?['cleanup']:[]));}
+ if(open&&!moving.length&&!deleting.length&&!uncopied.length&&!failedJobs.length&&!paused.length)say('Nothing is being copied or deleted. End copying from phones before OBS records again.','close-window');
+ if(!lines.length)say(listing.recordings.length?'Nothing waiting.':'No recordings are listed on the cameras. Press “'+words('scan')+'” to look again.',...(listing.recordings.length?[]:['scan']));
  const headline=document.querySelector('#headline');headline.className=`activity ${moving.length&&open?'running':failedJobs.length||((moving.length||deleting.length)&&!open)?'failed':''}`;
  const ticks=kept.filter(j=>j.cleanup!=='APPROVED').map(j=>`${j.camera}/${j.recording}`).filter(k=>!selected.has(k));
  // Drawn again only when something in it changed: it is read aloud, and a redraw would repeat it every two seconds.
@@ -155,7 +160,7 @@ async function refresh(){if(!csrf)return;try{
  const order=['window','copy','check','clean'],at=order.indexOf(current);
  for(const li of document.querySelectorAll('#steps > li')){const i=order.indexOf(li.dataset.step);li.className=i===at?'current':at>=0&&i>at?'later':'';if(i===at)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current');}
  const verified=listing.jobs.filter(j=>j.state==='VERIFIED').length;
- document.querySelector('#state-window').textContent=open?`Open until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}${current==='window'?'; close it before OBS records again':''}`:'Closed';
+ document.querySelector('#state-window').textContent=open?`Allowed until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}${current==='window'?'; end it before OBS records again':''}`:'Not allowed now';
  document.querySelector('#state-copy').textContent=[uncopied.length&&`${uncopied.length} only on the cameras`,moving.length&&`${moving.length} ${open?'copying':'queued'}`,failedJobs.length&&`${failedJobs.length} failed`,paused.length&&`${paused.length} paused`].filter(Boolean).join(' · ')||(listing.recordings.length?'Nothing left to copy':'Nothing listed yet: scan the cameras');
  document.querySelector('#state-check').textContent=`${verified} of ${plural(listing.jobs.filter(j=>j.state!=='DISCARDED').length,'copy','copies')} verified${checking.length?` · ${checking.length} waiting to be checked`:''}`;
  document.querySelector('#state-clean').textContent=!listing.cleanup_enabled?'Switched off on this manager':[kept.length&&`${plural(kept.length,'original')} can be freed`,approved.length&&`${approved.length} approved`,deleting.length&&`${deleting.length} being deleted`].filter(Boolean).join(' · ')||'Nothing to free';

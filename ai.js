@@ -6,7 +6,9 @@
 (() => {
   const NOT_NOW = 'mcvsaid-ai-not-now';
   let state = null, failed = null, loadedAt = 0;
-  const folds = {};  // which folds are open, kept across redraws (the panel is rebuilt every few seconds)
+  let offered = false;   // the Director page's fold opened by itself, once
+  const folds = { director: true };  // the Director page's steps are in a fold of the page already
+  // which folds are open, kept across redraws (the panel is rebuilt every few seconds)
   // Long absolute paths are shown short: the home folder as ~, any other long path as its last two parts. Only what is displayed; commands and buttons use the full text.
   const shorten = text => String(text ?? '').replace(/\/(?:Users|home)\/[^/\s'"]+/g, '~')
     .replace(/\/[^/\s'"]+(?:\/[^/\s'"]+){3,}/g, path => '…/' + path.split('/').slice(-2).join('/'));
@@ -108,14 +110,20 @@
   }
 
   function panel(container, where) {
-    container.replaceChildren(el('h2', 'AI assistance'));
+    container.replaceChildren(); if (where !== 'director') container.append(el('h2', 'AI assistance'));      // on the Director page its fold is headed
+    if (where === 'director') {
+      const done = state?.steps?.filter(s => s.done).length, failing = state?.steps?.some(s => !s.done && s.job?.state === 'failed');
+      foldSaid('#ai-fold', failed || (!state ? '' : state.tier === 'none' ? 'No AI' : `${state.name}: ${state.ready ? 'set up and in use' : `${done} of ${state.steps.length} steps done`}${failing ? ' · a step did not work' : ''}`), !!failed || !!failing);
+      // The first time, the question how much AI should help is asked without being looked for.
+      if (state && !offered && !state.chosen && state.tier === 'none' && !remembered()) { offered = true; document.querySelector('#ai-fold').open = true; }
+    }
     if (failed) container.append(el('p', failed, 'warn'));
     if (!state) { container.append(el('p', 'Looking at what this computer has…')); return; }
     const current = state.tier;
     const firstTime = !state.chosen && current === 'none';
     const quiet = where === 'director' && current === 'none' && remembered();
     if (quiet) {
-      const line = el('p', 'No AI: shots are chosen by hand, on Stage Shots or by timed rotation. ');
+      const line = el('p', 'No AI: shots are chosen by hand, on the Live page or by timed rotation. ');
       const open = el('button', 'Set up AI assistance…'); open.onclick = () => { remember(false); draw(); };
       line.append(open); container.append(line); return;
     }

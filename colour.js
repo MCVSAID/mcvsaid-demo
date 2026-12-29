@@ -354,7 +354,7 @@
       newSetup = ''; ask('/api/colour/setups', { name: wanted, use: true }, answer => `${setupSaid(answer)} Match the cameras now: the match is kept in “${answer.setup}”.`);
     };
     make.append(name, node('span', ' '), go); setups.append(make);
-    if (light.limits) setups.append(node('small', `Said on this page and the Show page when the cameras’ light has moved more than ${light.limits.stops} stop${light.limits.stops === 1 ? "" : "s"} or ${light.limits.warmth} in warmth from the setup in use’s for ${Math.round(light.limits.seconds / 60)} min (the middle of the cameras, read from their telemetry and from a small picture from the relay; never switched by itself).`));
+    if (light.limits) setups.append(node('small', `Said on this page and the Live page when the cameras’ light has moved more than ${light.limits.stops} stop${light.limits.stops === 1 ? "" : "s"} or ${light.limits.warmth} in warmth from the setup in use’s for ${Math.round(light.limits.seconds / 60)} min (the middle of the cameras, read from their telemetry and from a small picture from the relay; never switched by itself).`));
   }
   const fitWords = fit => [fit.warmth != null ? `warmth ${stops(fit.warmth)}` : '', fit.stops != null ? `${stops(fit.stops)} stops` : ''].filter(Boolean).join(', ') + `, ${fit.cameras} camera${fit.cameras === 1 ? '' : 's'}`;
 

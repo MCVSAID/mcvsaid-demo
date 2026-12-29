@@ -186,7 +186,7 @@
     save.onclick = () => change({ cuts: { min_seconds: Number(shortest.value), max_seconds: Number(longest.value), order: order.value, lost: lost.checked, lost_seconds: Number(lostSeconds.value), found: found.checked } }, 'Cutting saved.');
     box.append(row(node('span', 'Shots last from '), shortest, node('span', ' to '), longest, node('span', ' seconds, '), order),
       row(lostLabel, lostSeconds, node('span', ' seconds')), row(foundLabel), save,
-      node('small', 'A cut by hand, here or from Stage Shots, always works: the shot is held for its shortest length before the rules take over again.'));
+      node('small', 'A cut by hand, here or on the Live page, always works: the shot is held for its shortest length before the rules take over again.'));
     const [vlmLabel, vlm] = tick('Let the vision model rate shots too (off by default; framing never comes from it)', state.vlm);
     vlm.onchange = () => change({ vlm: vlm.checked }, vlm.checked ? 'The vision model may rate shots.' : 'The vision model is off here.');
     box.append(row(vlmLabel));

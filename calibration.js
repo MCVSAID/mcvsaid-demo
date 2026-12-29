@@ -88,6 +88,19 @@
   // Before the show (preshow.py): each thing with its state, what is known of it, and the one thing to do about it.
   const STATES = { ready: ['Ready', 'ok'], todo: ['Needs doing', 'fail'], unknown: ['Cannot tell', 'warn'], idle: ['Not in use', ''] };
   let shown = '';
+  // The page leads with one line and one button; the rest is folded. A fold opened by hand stays open when the list is drawn again.
+  const opened = new Set();
+  function fold(key, title, said, open) {
+    const box = node('details', undefined, 'fold'), summary = node('summary', title);
+    if (said) summary.append(node('span', ` ${said}`));
+    box.open = opened.has(key) || (!!open && !opened.has(`${key}:shut`));
+    summary.onclick = () => { const opening = !box.open; opened[opening ? 'add' : 'delete'](key); opened[opening ? 'delete' : 'add'](`${key}:shut`); };
+    box.append(summary); return box;
+  }
+  const unfold = selector => { const box = $(selector); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  // What a run can put right, from the stage beacon or with a phone on stage; the rest of the list is a person's (a charger, a cable).
+  const MEASURED = /^(lip-sync|timed|mix-trim|desk-timing|engine-clocks|engine-late|colour|colour-chart)(:|$)/;
+  const measurable = i => MEASURED.test(i.id) && (i.state === 'todo' || i.state === 'unknown' && /^(lip-sync|timed):/.test(i.id));
   function preshow(report) {
     // How long Do what is due still waits (its 'in_s') changes every poll: counted down here instead (dueCountdown).
     const lit = report.beacon, wait = lit?.wait;
@@ -97,52 +110,77 @@
     const worst = report.counts.todo ? 'todo' : report.counts.unknown ? 'unknown' : 'ready';
     const head = node('p', undefined, 'preshow-said'); head.append(node('span', STATES[worst][0], `badge ${STATES[worst][1]}`), node('b', ` ${report.said}.`));
     body.append(head);
-    // A stage beacon standing ready (calibrate.Calibrate.standing): what the check on the phone offers it for, and what is still a person's.
-    if (report.beacon) {
-      const lit = report.beacon, timing = lit.timing ? ' and time the network cameras by its light' : '';
-      // With the programme mix: whether the check's last step asks it for the mix's own timing (standing's 'mix'), and why not.
-      const mixed = !lit.mix ? '' : !lit.mix.cannot ? ' With the programme mix, the check offers it once more as its last step, for the mix’s own timing: the camera that leads the mix is put on air and OBS records the programme for about half a minute, and nobody goes back on stage.'
-        : lit.mix.cannot === lit.cannot ? ' Nor is it asked for the programme mix’s own timing until then: that is measured with the flashes at the camera that leads the mix.'
-        : ` It is not asked for the programme mix’s own timing, which is measured with the flashes at the camera that leads the mix: ${lit.mix.cannot}.`;
-      body.append(node('p', (lit.cannot ? `The stage beacon (${lit.name}) is ready${lit.timing ? ', and the check on the phone offers it for the network cameras’ timing' : ''}, but it sets no lip sync yet: ${lit.cannot}. Until then each camera is walked to.`
-        : `The stage beacon (${lit.name}) is ready: the check on the phone offers it first. From where it stands it can set the lip sync of each camera that is due${timing}, and the phone is walked only to a camera it could not see or hear, or was not sure of to within 25 ms.`)
-        + mixed + ' Still a person’s: the beacon’s own part, measured once against a camera measured with the flashes (Stage beacon, below); the cameras’ colours; and where the programme’s sound comes from.', 'hint'));
+    const all = report.groups.flatMap(group => group.items), away = all.find(i => i.id === 'obs' && i.state === 'todo');
+    // The one thing to press: OBS first when it is away, then the stage beacon when it stands ready, else a phone on stage.
+    if (away?.start) { const line = node('p'); line.append(startObs()); body.append(line); }
+    if (report.beacon) body.append(beaconDue(report, all.some(measurable)));
+    else if (all.some(measurable) && !away) {
+      const line = node('div', undefined, 'beacon-due'), go = node('button', 'Measure with a phone'); go.type = 'button'; go.className = 'primary'; go.onclick = () => unfold('#phone-fold');
+      const set = node('button', 'Set up a stage beacon'); set.type = 'button'; set.onclick = () => unfold('#beacon-fold');
+      line.append(go, ' ', set, node('p', 'One person walks a phone past the cameras. With a spare phone as a stage beacon it is one press from here.', 'hint'));
+      body.append(line);
     }
-    body.append(beaconDue(report));
+    // What needs doing, a fold for each kind of thing with the cameras it is about; then all the rest, folded in one.
+    const todo = report.counts.todo;
     for (const group of report.groups) {
-      body.append(node('h3', group.title));
-      if (group.empty) { body.append(node('p', group.empty, 'hint')); continue; }
-      const list = node('ul', undefined, 'preshow-list');
-      for (const item of group.items) {
-        const row = node('li', undefined, `preshow-${item.state}`);
-        const [word, cls] = STATES[item.state] || STATES.unknown;
-        const said = node('div'); said.append(node('b', item.label), node('span', ` ${item.detail}`));
-        if (item.action) {
-          const action = node('p', undefined, 'preshow-action'); action.append(node('span', 'To do: '));
-          if (item.href) { const link = node('a', item.action); link.href = item.href; action.append(link); } else action.append(node('span', item.action));
-          action.append(node('span', '.'));
-          said.append(action);
-        }
-        if (item.start) said.append(startObs());
-        if (item.measure) {
-          // Its lip sync from the room's sound, now (lipsync.py): its picture on air and its microphone alone meanwhile.
-          const words = 'Measure it now from the room’s sound';
-          const button = node('button', words); button.type = 'button';
-          button.onclick = async () => {
-            button.disabled = true; button.textContent = 'Measuring: its picture is on air for a quarter of a minute…';
-            try {
-              const found = await api('/api/sync/measure', { camera: item.measure });
-              shown = ''; preshow(found.preshow);
-              if (found.measured.why) window.concert.fail(new Error(`${found.measured.name} was not measured: ${found.measured.why}`));
-            } catch (error) { window.concert.fail(error); button.disabled = false; button.textContent = words; }
-          };
-          said.append(button);
-        }
-        row.append(node('span', word, `badge ${cls}`), said);
-        list.append(row);
-      }
-      body.append(list);
+      const needs = group.items.filter(i => i.state === 'todo');
+      if (!needs.length) continue;
+      const names = needs.filter(i => i.id.includes(':')).map(i => i.label.split(': ')[0]).filter((name, index, every) => every.indexOf(name) === index);
+      const box = fold(group.id, group.title, `${needs.length} to do${names.length ? `: ${names.join(', ')}` : ''}`, todo <= 2);
+      box.append(rows(needs)); body.append(box);
     }
+    const rest = report.groups.map(group => ({ ...group, items: group.items.filter(i => i.state !== 'todo') })).filter(group => group.items.length || group.empty);
+    if (rest.length) {
+      const count = state => all.filter(i => i.state === state).length;
+      const box = fold('rest', 'Everything else that was checked', [[count('unknown'), 'cannot be told'], [count('ready'), 'ready'], [count('idle'), 'not in use']].filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(', '), false);
+      for (const group of rest) box.append(node('h3', group.title), group.items.length ? rows(group.items) : node('p', group.empty, 'hint'));
+      body.append(box);
+    }
+  }
+
+  function rows(items) {
+    const list = node('ul', undefined, 'preshow-list');
+    for (const item of items) {
+    const row = node('li', undefined, `preshow-${item.state}`);
+    const [word, cls] = STATES[item.state] || STATES.unknown;
+    const said = node('div'); said.append(node('b', item.label), node('span', ` ${item.detail}`));
+    if (item.action) {
+      const action = node('p', undefined, 'preshow-action'); action.append(node('span', 'To do: '));
+      if (item.href) { const link = node('a', item.action); link.href = item.href; action.append(link); } else action.append(node('span', item.action));
+      action.append(node('span', '.'));
+      said.append(action);
+    }
+    if (item.start) said.append(startObs());
+    if (item.measure) {
+      // Its lip sync from the room's sound, now (lipsync.py): its picture on air and its microphone alone meanwhile.
+      const words = 'Measure it now from the room’s sound';
+      const button = node('button', words); button.type = 'button';
+      button.onclick = async () => {
+        button.disabled = true; button.textContent = 'Measuring: its picture is on air for a quarter of a minute…';
+        try {
+          const found = await api('/api/sync/measure', { camera: item.measure });
+          shown = ''; preshow(found.preshow);
+          if (found.measured.why) window.concert.fail(new Error(`${found.measured.name} was not measured: ${found.measured.why}`));
+        } catch (error) { window.concert.fail(error); button.disabled = false; button.textContent = words; }
+      };
+      said.append(button);
+    }
+    row.append(node('span', word, `badge ${cls}`), said);
+      list.append(row);
+    }
+    return list;
+  }
+
+  // A stage beacon standing ready (calibrate.Calibrate.standing): what the check on the phone offers it for, and what is still a person's.
+  function beaconSaid(report) {
+    const lit = report.beacon, timing = lit.timing ? ' and time the network cameras by its light' : '';
+    // With the programme mix: whether the check's last step asks it for the mix's own timing (standing's 'mix'), and why not.
+    const mixed = !lit.mix ? '' : !lit.mix.cannot ? ' With the programme mix, the check offers it once more as its last step, for the mix’s own timing: the camera that leads the mix is put on air and OBS records the programme for about half a minute, and nobody goes back on stage.'
+      : lit.mix.cannot === lit.cannot ? ' Nor is it asked for the programme mix’s own timing until then: that is measured with the flashes at the camera that leads the mix.'
+      : ` It is not asked for the programme mix’s own timing, which is measured with the flashes at the camera that leads the mix: ${lit.mix.cannot}.`;
+    return node('p', (lit.cannot ? `The stage beacon (${lit.name}) is ready${lit.timing ? ', and the check on the phone offers it for the network cameras’ timing' : ''}, but it sets no lip sync yet: ${lit.cannot}. Until then each camera is walked to.`
+      : `The stage beacon (${lit.name}) is ready: the check on the phone offers it first. From where it stands it can set the lip sync of each camera that is due${timing}, and the phone is walked only to a camera it could not see or hear, or was not sure of to within 25 ms.`)
+      + mixed + ' Still a person’s: the beacon’s own part, measured once against a camera measured with the flashes (Stage beacon, below); the cameras’ colours; and where the programme’s sound comes from.', 'hint');
   }
 
   // Do what is due from the stage beacon (calibrate.py, kind 'beacon'): the check's steps from here, with nobody on stage.
@@ -157,8 +195,8 @@
     if (left > 0) { button.textContent = `${BY_BEACON} (ready in ${clock(left)})`; return; }
     dueUntil = 0; shown = ''; refresh();          // its time has come: asked again, and drawn as it now is
   }, 1000);
-  function beaconDue(report) {
-    const box = node('div', undefined, 'beacon-due');
+  function beaconDue(report, due) {
+    const box = node('div', undefined, 'beacon-due'), more = fold('how', 'What the stage beacon does, and what is left for a person', '', false);
     const go = node('button', BY_BEACON); go.type = 'button'; go.className = 'primary';
     const lit = report.beacon, away = report.groups.some(g => g.items.some(i => i.id === 'obs' && i.state === 'todo'));
     const wait = lit?.wait;
@@ -170,14 +208,17 @@
       try { drawn = ''; draw(await api('/api/calibrate/start', { kind: 'beacon' })); $('#now').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       catch (error) { go.disabled = false; concert.fail(error); }
     };
-    box.append(go);
-    if (wait) box.append(node('p', `Waiting: ${wait.why}. It can be pressed when the time is up.`, 'hint due-wait'));
-    if (away) box.append(node('p', 'Not until OBS is open and answering (OBS, the first thing in the list below): the beacon sets and times what OBS plays, and with OBS closed there is nothing to measure.', 'hint'));
-    box.append(node('p', !lit ? 'Needs a stage beacon standing ready: a spare phone on a stand in the stage area, set to Stage beacon, with its beacon screen up (Stage beacon, below).'
-      : `From here or a tablet, with nobody on stage: the stage beacon (${lit.name}) sets the lip sync of each camera that is due${lit.timing ? ' and times the network cameras by its light' : ''}`
+    // With nothing it could put right, there is no button to press: only what it is for, folded.
+    if (due) box.append(go);
+    else dueUntil = 0;
+    if (due && wait) box.append(node('p', `Waiting: ${wait.why}. It can be pressed when the time is up.`, 'hint due-wait'));
+    if (due && away) box.append(node('p', 'Not until OBS is open and answering (OBS, the first thing in the list below): the beacon sets and times what OBS plays, and with OBS closed there is nothing to measure.', 'hint'));
+    if (due && !wait && !away) box.append(node('p', 'Nobody needs to be on stage. The beacon hisses for about half a minute at a time.', 'hint'));
+    more.append(beaconSaid(report), node('p', `From here or a tablet, with nobody on stage: the stage beacon (${lit.name}) sets the lip sync of each camera that is due${lit.timing ? ' and times the network cameras by its light' : ''}`
         + `${lit.mix && !lit.mix.cannot ? ', and with the programme mix its timing too' : ''}, all from this one press: it waits for the cameras to be lined up, looks again when a reading needs a second one, and tries once more by itself when a run fails. It asks only for the cameras’ colours when those are due (turn the cameras to the same view), and where the programme’s sound comes from when nothing is chosen yet. `
         + (lit.cannot ? 'It sets no lip sync until what is said above is done. ' : '')
         + 'Whatever the beacon cannot do surely is listed at the end, for the Pre-show calibration check on a phone. Before the show only: its hiss is heard.', 'hint'));
+    box.append(more);
     return box;
   }
 
@@ -236,7 +277,9 @@
   function now(state) {
     const body = $('#now-body'); body.replaceChildren();
     const run = state.run;
-    if (!run) { body.append(node('p', 'Nothing has been calibrated from a phone since the manager started.', 'hint')); return; }
+    $('#now').hidden = !run;
+    if (!run) return;
+    $('#now-title').textContent = run.state === 'running' ? 'Measuring now' : 'The last measurement';
     const what = { sync: 'Sound', timing: 'Network camera timing', walk: 'Camera by camera', beacon: 'From the stage beacon' }[run.kind] || 'Colour';
     const when = new Date(run.started * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const head = node('p'); head.append(node('b', `${what}, `), node('span', `started ${when} by ${run.by_name}: `),
@@ -334,6 +377,10 @@
     const sig = JSON.stringify([state, away && [away.state, away.said, away.starting, away.can_start]]);
     if (sig === beaconDrawn) return; beaconDrawn = sig;
     const body = $('#beacon-body'); body.replaceChildren();
+    // Its fold's one line; opened by itself while a run or its stopwatch goes on, as Stop is in it.
+    const ready = state.beacons.find(b => b.online && b.open);
+    $('#beacon-said').textContent = state.running ? 'Measuring now' : state.clock_running ? 'Its stopwatch is running' : ready ? 'Ready' : state.beacons.length ? 'Not ready: its phone is away, or its beacon screen is not up' : 'Not set up';
+    if (state.running || state.clock_running) $('#beacon-fold').open = true;
     // OBS closed, or open and not letting the manager in: said before anything is pressed, with Start OBS when it would start it.
     if (away) {
       const line = node('p', `${away.said.replace(/\.$/, '')}${away.state === 'closed' && away.cannot_start ? `. ${away.cannot_start}` : ''}. A run that sets lip sync, times the network cameras or times the programme mix waits for it; a check, and the beacon’s own part, are read from the camera relay and still run. `, 'bad');

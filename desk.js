@@ -55,6 +55,9 @@
   const tools = node('div', ''); tools.className = 'desk-tools';
   // Sound-check identification (deskident.py): the run's line, under the toolbar.
   const identLine = node('div', ''); identLine.className = 'desk-ident'; identLine.setAttribute('aria-live', 'polite');
+  // The channels balanced by themselves (deskauto.py): its switch, and what it is doing.
+  const autoLine = node('div', ''); autoLine.className = 'desk-ident desk-auto'; autoLine.setAttribute('aria-live', 'polite');
+  const autoOf = channel => { const s = state?.auto?.strips?.[String(channel)]; return s || null; };
   // Two of one instrument (deskpair.py): which camera shows whose channel, worked out by watching, a line each.
   const pairLine = node('div', ''); pairLine.className = 'desk-ident'; pairLine.hidden = true;
   const console_ = node('div', ''); console_.className = 'desk-console'; console_.setAttribute('role', 'group'); console_.setAttribute('aria-label', 'The desk’s channels');
@@ -76,7 +79,7 @@
   const captureStatus = node('div', '');
   connection.append(connectionSummary, form, status, captureForm, captureStatus);
   const message = node('p', ''); message.setAttribute('aria-live', 'polite');
-  panel.append(head, health, problems, tools, identLine, pairLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
+  panel.append(head, health, problems, tools, autoLine, identLine, pairLine, console_, legend, leadsLine, listens, tapLine, setup, connection, message);
 
   // The toolbar: the stream's mix (each channel at its fader, or the board's stereo pair as it comes), what the meters
   // show, and one button that clears every held clip.
@@ -193,9 +196,10 @@
     buttons.append(s.mute, s.out);
     s.number = node('span', String(channel)); s.number.className = 'desk-number';
     s.name = node('span', ''); s.name.className = 'desk-name';
+    s.auto = node('span', ''); s.auto.className = 'desk-auto-gain'; s.auto.hidden = true;
     s.feeds = node('div', ''); s.feeds.className = 'desk-feeds';
     s.heard = node('div', ''); s.heard.className = 'desk-heard';
-    s.el.append(s.clip, body, s.value, buttons, s.number, s.name, s.heard, s.feeds);
+    s.el.append(s.clip, body, s.value, s.auto, buttons, s.number, s.name, s.heard, s.feeds);
     return s;
   }
 
@@ -371,6 +375,9 @@
       s.clip.setAttribute('aria-label', clip ? `${lab}: clipped at ${clock(clip.at)}${clip.count > 1 ? `, ${clip.count} times` : ''}. Press to clear` : `${lab}: no clip`);
       s.clip.title = clip ? `Clipped at ${clock(clip.at)}${clip.count > 1 ? ` (${clip.count} times since cleared)` : ''}: press to clear` : 'No clip since cleared';
       s.clip.textContent = clip ? clock(clip.at).replace(/\s?[AP]M$/i, '') : '';
+      const own = m.auto && !pair ? autoOf(c) : null;
+      s.auto.hidden = !own;
+      if (own) { s.auto.textContent = own.gain_db == null ? 'kept out' : `auto ${shown(own.gain_db)}`; s.auto.title = `Set by itself: ${own.state}. The fader is a trim on top.`; }
       feeds(s); heard(s);
     }
     if (master) {
@@ -401,7 +408,10 @@
         // After the strip's fader: its gain added; nothing when muted, left out, or not one of the pair.
         const silent = m.muted.includes(s.channel) || (pair ? !m.pair.includes(s.channel) : gain === null);
         if (silent) rms = pk = null;
-        else if (!pair) { rms = rms == null ? null : Math.round((rms + gain) * 10) / 10; pk = pk == null ? null : Math.round((pk + gain) * 10) / 10; }
+        else if (!pair) {
+          const own = m.auto ? autoOf(s.channel) : null, all = own ? own.gain_db == null ? null : gain + own.gain_db : gain;
+          rms = rms == null || all == null ? null : Math.round((rms + all) * 10) / 10; pk = pk == null || all == null ? null : Math.round((pk + all) * 10) / 10;
+        }
       }
       s.meter.set(rms, pk);
     });
@@ -438,9 +448,37 @@
     leadsLine.textContent = state.leads ? `The desk leads the programme’s sound now${state.leads === 'joined' ? ', the cameras joining it' : ''}: what these faders and mutes do is heard, each change ramped over 50 ms. On air or not, and why, is on Programme sound.`
       : 'The desk does not lead the programme’s sound: these faders and mutes set its mix for when it does (Programme sound, led by the mixing desk).';
     tapLine.textContent = `Where these channels are tapped on the desk — ${state.tap_says}.`;
-    paintIdent(); paintPairs();
+    paintAuto(); paintIdent(); paintPairs();
     paintSetup(); paintConnection(); paintCapture();
     message.textContent = said; message.className = said ? 'recording-warning' : '';
+  }
+
+  // ---- The channels balanced by themselves (deskauto.py) ----
+  let autoDrawn = '';
+  function paintAuto() {
+    const m = mix(), a = state.auto, drawn = JSON.stringify([m.auto, m.auto_hold, m.room, m.mode, a && [a.no_role, a.heard, a.going, a.problem, a.room], busy, state.leads]);
+    if (drawn === autoDrawn) return;
+    autoDrawn = drawn;
+    if (m.mode === 'pair') { autoLine.replaceChildren(node('small', 'The stream takes the board’s own stereo pair, so there are no channels to balance here.')); return; }
+    const tick = (id, on, text, body) => {
+      const l = node('label', ''), box = document.createElement('input');
+      box.type = 'checkbox'; box.id = id; box.checked = on; box.disabled = busy; box.onchange = () => change(body(box.checked));
+      l.append(box, ` ${text}`); return l;
+    };
+    const parts = [tick('desk-auto-on', m.auto, 'Mix the channels by themselves', on => ({ auto: on }))];
+    if (m.auto) {
+      parts.push(tick('desk-auto-hold', m.auto_hold, 'Hold it where it is', on => ({ auto_hold: on })), tick('desk-auto-room', m.room, 'Room and crowd from the leading phone', on => ({ room: on })));
+      const again = node('button', 'New band'); again.type = 'button'; again.disabled = busy; again.title = 'Forget what was learned of these channels’ levels, and listen again';
+      again.onclick = () => change({ auto_again: true });
+      parts.push(again);
+      const none = a?.no_role || [];
+      const line = !state.leads ? 'Waiting: it works while the desk leads the programme’s sound (Programme sound, led by the mixing desk).'
+        : !a?.going ? 'Starting.' : `${a.heard} channel${a.heard === 1 ? '' : 's'} heard playing and set. The faders are trims on top.`;
+      parts.push(node('small', line));
+      if (none.length) { const warn = node('small', `No role yet: ${none.map(label).join(', ')}. ${none.length === 1 ? 'It is' : 'They are'} mixed as an instrument, talkback included: identify the channels, or set roles under Set up.`); warn.className = 'recording-warning'; parts.push(warn); }
+      if (a?.problem) parts.push(node('small', a.problem));
+    } else parts.push(node('small', 'Each channel is brought to its place by its role and how loud it is, the voice kept clear of the band, talkback kept out, and the stream brought to its loudness. Your faders come back when it is switched off.'));
+    autoLine.replaceChildren(...parts);
   }
 
   // ---- Sound-check identification: started and stopped by a person; each strip says what was heard on it ----

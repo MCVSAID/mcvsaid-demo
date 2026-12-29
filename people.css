@@ -13,3 +13,15 @@
 .thumbs figcaption { font-size:.72em; line-height:1.25; max-width:96px; color:#b7c6d4; margin-top:2px; } .thumbs figcaption.good { color:#9fd6a8; } .thumbs figcaption.poor { color:#ffd17a; }
 
 #once img.qr { display:block; background:#fff; padding:8px; border-radius:6px; margin:8px 0; width:220px; height:220px; } #once .key { font-family:ui-monospace,monospace; letter-spacing:.05em; user-select:all; } #accounts ul.devices { margin:6px 0 0; padding-left:18px; }
+/* On a narrow screen nothing is wider than its card: a long path or name breaks, a field takes the card's width. The Users page is styled from here too. */
+.card, .performer { overflow-wrap:anywhere; } .scroll { overflow-x:auto; }
+.row > label { min-width:0; max-width:100%; } .row label input:not([type=checkbox]), .row label select { max-width:calc(100% - 8px); text-overflow:ellipsis; }
+/* The accounts (users.js): a table with room for it; on a phone or an upright tablet a card each, every figure named and every button in reach. */
+#accounts th, #accounts td { text-align:left; padding:6px 8px; }
+@media (max-width: 900px) {
+  #accounts, #accounts tbody { display:block; } #accounts tr:has(> th) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #accounts tr { display:block; margin:10px 0; padding:10px 12px; background:#18232d; border-radius:10px; }
+  #accounts td { display:block; padding:4px 0; } #accounts td:empty { display:none; } #accounts td[data-label]::before { content:attr(data-label) ': '; color:#b7c6d4; }
+  #accounts td.who { color:#eef4f8; font-weight:600; } #accounts td.who small { font-weight:400; }
+  #accounts td button { margin:4px 8px 4px 0; }
+}

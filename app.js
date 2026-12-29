@@ -32,11 +32,13 @@ async function api(path, options = {}) {
 }
 // Which part of the main page is showing, and which sections belong to it.
 const PARTS = {
-  '/': ['#ready', '#get-ready', '#recording-alerts', '#awake-alert', '#program', '#recipe-now', '#fleet', '#heat-plan'],
+  '/': ['#ready', '#show-today', '#get-ready', '#end-show', '#credits-reminder', '#recording-alerts', '#awake-alert', '#program', '#show-line', '#recipe-now', '#all-cameras', '#fleet', '#heat-plan', '#show-details', '#program-details'],
   '/recipe': ['#recipe'],
-  '/cameras': ['#studio', '#bands', '#plug-switch', '#cameras'],
+  // The shows ahead (showbook.py): planned here, loaded here or on the Live page (showbook.js).
+  '/shows': ['#shows'],
+  '/cameras': ['#cameras', '#studio', '#bands-fold', '#bands', '#plug-switch'],
   '/colour': ['#colour'],
-  '/director': ['#ai-setup', '#director-settings', '#explain', '#face-blur', '#obs-sync'],
+  '/director': ['#director-settings', '#looks-fold', '#looks-settings', '#face-blur', '#model-fold', '#model-settings', '#timing-fold', '#obs-sync', '#captions-fold', '#explain', '#ai-fold', '#ai-setup'],
   // Sound in a page of its own (2026-10-25): listening and voice calls, and the programme's sound and lip sync, each a section (SOUND).
   '/sound': ['#sound-tabs', '#voice-shots', '#programme-sound', '#desk-audio'],
   // Power in a page of its own (2026-11-06): the plugs the chargers are on, and what each one charges.
@@ -46,17 +48,21 @@ const PARTS = {
   '/recordings': ['#recordings-tabs', '#pc-recordings', '#relay'],
   // Social cuts and their editor, a page of their own in the Library (2026-12-06).
   '/social-cuts': ['#social-cuts'],
-  '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#network', '#access', '#locations', '#transfer', '#ai-system', '#relay-system', '#decoding', '#face-blur-system'],
+  // Who performed and who helped (credits.py), and what they look like at the end of a release (credits.js).
+  '/credits': ['#credits'],
+  '/brand': ['#brand'],                    // an organisation's fonts, colours and logo for its credits (brand.js)
+  '/imported-shows': ['#imported-shows'],
+  '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#phone-recording', '#network', '#access', '#locations', '#transfer', '#support', '#ai-system', '#relay-system', '#decoding', '#face-blur-system'],
 };
 // System's own sections, each a tab: [address after the #, name, its panels]. Done once per installation, phone or venue.
 const SYSTEM = [
-  ['devices', 'Cameras', ['#devices-setup', '#battery', '#silence']],
+  ['devices', 'Cameras', ['#devices-setup', '#battery', '#silence', '#phone-recording']],
   // This computer's manager and the phones' camera app, updated in one place (2026-10-25: "more intuitive").
   ['updates', 'Updates', ['#manager-update', '#release']],
   ['network', 'Network', ['#network']],
   ['logins', 'Logins', ['#access']],
   ['locations', 'Locations & backups', ['#locations', '#transfer']],
-  ['pc', 'This computer', ['#ai-system', '#relay-system', '#decoding', '#face-blur-system']],
+  ['pc', 'This computer', ['#support', '#ai-system', '#relay-system', '#decoding', '#face-blur-system']],
 ];
 // The tab an older link (/system#release, /locations) means.
 const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panels.includes(`#${name}`))?.[0] || 'devices';
@@ -66,7 +72,7 @@ const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panel
 const SOUND = [['voice', 'Voice shot calls', '#voice-shots'], ['programme', 'Programme sound', '#programme-sound'], ['desk', 'Mixing desk', '#desk-audio']];
 // The tab an older link (/sound#programme-sound) means.
 const soundTabOf = name => SOUND.find(([id, , panel]) => id === name || panel === `#${name}`)?.[0] || 'voice';
-const ADMIN_ONLY = ['/system', '/colour', '/live-stream'];
+const ADMIN_ONLY = ['/system', '/colour', '/live-stream', '/brand', '/imported-shows'];
 let part = '/', role = 'admin', systemTab = 'devices', soundTab = 'voice';
 const powerOpen = new Set();             // the Power page's folds opened by hand (a plug's id, 'add', 'login'): kept so across refreshes
 let powerDirty = false;                  // something typed or ticked there and not yet saved: the page is not redrawn under it
@@ -82,7 +88,7 @@ function show(path) {
   for (const [name, sections] of Object.entries(PARTS)) for (const id of sections) { const section = document.querySelector(id); if (section) section.hidden = name !== part; }
   if (part === '/system') {
     for (const [id, , panels] of SYSTEM) for (const panel of panels) document.querySelector(panel).hidden = id !== systemTab;
-    window.concert.tabs(document.querySelector('#system-tabs'), SYSTEM.map(([id, name]) => [`#${id}`, name]), `#${systemTab}`, href => { history.pushState(null, '', `/system${href}`); show('/system'); });
+    window.concert.tabs(document.querySelector('#system-tabs'), window.concert.systemTabs.map(([href, name]) => [href.replace('/system', ''), name]), `#${systemTab}`, href => { history.pushState(null, '', `/system${href}`); show('/system'); });
     // Setting a phone up by cable: at this computer, or by an administrator on the network (the server says if it is kept to the PC).
     document.querySelector('#add-phone').hidden = !!window.concert.session?.away && window.concert.session?.role !== 'admin';
     document.querySelector('#add-network-camera').hidden = window.concert.session?.role !== 'admin';
@@ -93,14 +99,17 @@ function show(path) {
     window.concert.tabs(tabs, SOUND.map(([id, name]) => [`#${id}`, name]), `#${soundTab}`, href => { history.pushState(null, '', `/sound${href}`); show('/sound'); });
     document.dispatchEvent(new Event('sound-section'));          // voice.js and programmesound.js draw the one that is open
   }
-  if (part === '/recordings') window.concert.tabs(document.querySelector('#recordings-tabs'), window.concert.recordingTabs, '/recordings');
+  if (part === '/recordings') window.concert.tabs(document.querySelector('#recordings-tabs'), window.concert.recordingTabs, part);
+  if (part === '/shows') document.dispatchEvent(new Event('shows-shown'));
+  if (part === '/credits') document.dispatchEvent(new Event('credits-shown'));               // credits.js asks at once, and opens the show named after the #
+  if (part === '/brand') document.dispatchEvent(new Event('brand-shown'));                   // brand.js asks at once
   if (part === '/social-cuts') document.dispatchEvent(new Event('social-cuts-shown'));     // socialcut.js asks at once, and opens one named after the #
-  const page = window.concert.pages.find(p => p[0] === (window.concert.under[part] || part));
-  const title = part === '/recordings' ? 'PC recordings' : part === '/system' ? SYSTEM.find(([id]) => id === systemTab)[1] : part === '/sound' ? SOUND.find(([id]) => id === soundTab)[1] : page[1];
-  document.title = `${title} · MCVSAID`;
-  document.querySelector('header h1').textContent = part === '/recordings' ? 'Recordings' : page[1];
+  const page = part === '/' ? window.concert.views[0] : window.concert.pages.find(p => p[0] === window.concert.pageFor(part));
+  const title = part === '/recordings' ? 'PC recordings' : part === '/imported-shows' ? 'Imported shows' : part === '/system' ? SYSTEM.find(([id]) => id === systemTab)[1] : part === '/sound' ? SOUND.find(([id]) => id === soundTab)[1] : part === '/power' ? 'Power · Health' : part === '/brand' ? 'Brand kits · Credits' : page[1];
+  document.title = `${title}${part === '/' ? ' · Live' : ''} · MCVSAID`;
+  document.querySelector('header h1').textContent = part === '/recordings' ? 'Recordings' : part === '/' ? 'Live: Pictures' : part === '/power' ? 'Health: Power' : part === '/brand' ? 'Credits: Brand kits' : page[1];
   // The side bar marks the section that is open, and shows the pages' state.
-  window.concert.subCurrent = part === '/system' ? `/system#${systemTab}` : part === '/sound' ? `/sound#${soundTab}` : part === '/recordings' ? '/recordings' : null;
+  window.concert.subCurrent = part === '/system' ? `/system#${systemTab}` : part === '/sound' ? `/sound#${soundTab}` : part === '/recordings' ? part : null;
   window.concert.nav(role, show);
   document.dispatchEvent(new Event('concert-part'));             // a panel that keeps its own showing (sees.js) follows at once
   refresh();
@@ -118,6 +127,7 @@ async function enter(session) {
   if (!polling) { polling = true; window.concert.every(refresh, 2000); }       // not while the page is hidden
 }
 window.addEventListener('hashchange', () => { if (csrf && (part === '/system' || part === '/sound')) show(part); });
+document.addEventListener('concert-directed', () => { if (csrf) { refresh(); settle(); } });      // something pressed in the control bar (nav.js)
 window.addEventListener('popstate', () => { if (csrf) { show(location.pathname.replace(/\/+$/, '') || '/'); window.concert.nav(role, show); } });
 document.querySelector('#login').onsubmit = async event => {
   event.preventDefault();
@@ -129,10 +139,25 @@ window.concert.resume().then(session => { if (session) enter(session); });
 // A group of a card's settings, folded until opened. It stays open, or shut, through the two-second redraw.
 const opened = new Set();
 function fold(key, title) {
-  const group = document.createElement('details'); group.className = 'fold'; group.open = opened.has(key);
+  const group = document.createElement('details'); group.className = 'fold'; group.open = opened.has(key); group.dataset.fold = key.split(':').pop();
   group.append(node('summary', title));
   group.addEventListener('toggle', () => { if (group.open) opened.add(key); else opened.delete(key); });
   return group;
+}
+// A fold of a whole page (details.page-fold in index.html): it is never redrawn itself, so it stays open or shut through the
+// redraws of what is in it. Its heading says how what is in it stands, so that it need not be opened to know.
+function foldSaid(id, text, warn = false) {
+  const said = document.querySelector(`${id} > summary .fold-said`); if (!said) return;
+  if (said.textContent !== text) said.textContent = text;
+  said.classList.toggle('warn', warn);
+}
+// The Show page's All cameras: open by itself while no camera streams (what is in it is what is needed then), shut again once
+// the show goes out. Opened or shut by a person, or by something gone to in it, it stays as they left it.
+const allCameras = { fold: document.querySelector('#all-cameras'), set: false, byHand: false };
+allCameras.fold.addEventListener('toggle', () => { if (allCameras.fold.open !== allCameras.set) { allCameras.byHand = true; allCameras.set = allCameras.fold.open; } });
+function openAllCameras(streaming, goingOut) {
+  if (allCameras.byHand || (streaming && !goingOut)) return;
+  const open = !streaming; if (allCameras.fold.open !== open) { allCameras.set = open; allCameras.fold.open = open; }
 }
 const targetEditing = new Map();                    // camera id -> the saved gimbal target being renamed on its card
 function node(tag, text) { const element = document.createElement(tag); element.textContent = text; return element; }
@@ -376,7 +401,7 @@ let updatingAll = false;
 // Actions that apply to every camera at once. Each lists exactly which cameras it will touch
 // and which it will leave alone, and does nothing until the operator accepts.
 let fleetBusy = false, fleetNote = '', coolerJob = null;
-const { FLEET, armedNow, streamingNow, recordsWithStream } = window.concertFleet;     // fleet.js, shared with the Operate page
+const { offered, armedNow, streamingNow, recordsWithStream } = window.concertFleet;     // fleet.js, shared with the Operate page
 // A phone in its stage beacon mode (stagebeacon.is_beacon): paired like a camera, never a camera of the show.
 const isStageBeacon = c => c.kind !== 'network' && !!c.telemetry?.beacon?.on;
 // A camera not used at this location is set aside, kept paired; one no longer wanted at all is removed (administrator).
@@ -447,7 +472,7 @@ async function fleetAction(action, cameras) {
   if (!targets.length) return;
   let question = `${action.lead(targets.length)}\n\n${targets.map(c => `  • ${c.name}${action.detail && action.detail(c) ? ` (${action.detail(c)})` : ''}${action.preflight && c.readiness ? (problems(c) ? `\n      ${c.readiness.overall === 'fail' ? 'NOT READY' : 'check'}: ${problems(c)}` : ' — ready') : ''}`).join('\n')}\n\n${action.tail}`;
   if (left.length) question += `\n\nNOT included:\n${left.map(([c, why]) => `  • ${c.name} (${why})`).join('\n')}`;
-  if (!await concert.sure(question)) return;
+  if (!await concert.sure(question, { ok: action.ok(targets.length), danger: !!action.danger })) return;
   fleetBusy = true; fleetNote = ''; refresh();
   const done = [], failed = [];
   // Started a third of a second apart (the manager limits how fast commands arrive), then awaited together.
@@ -544,7 +569,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
       : 'NDI is taken by OBS’s NDI plugin directly. Over Wi-Fi an NDI picture can arrive unevenly and slide in time; a camera that can send SRT (its Network page has SRT settings) can call the camera relay instead, as the phones do.'));
     if (viaRelay) {
       const encrypt = document.createElement('input'); encrypt.type = 'checkbox'; encrypt.checked = true; encrypt.disabled = off || !camera.relay || !camera.has_control;
-      const send = node('button', 'Send it to the relay'); send.disabled = off || !camera.has_control;
+      const send = node('button', 'Send it to the relay'); send.dataset.fix = 'send-srt'; send.disabled = off || !camera.has_control;
       send.title = camera.has_control ? 'Sets the camera’s own SRT, over its control address: caller, this computer’s address and its port here' : 'Needs its control address (Following, below)';
       send.onclick = () => change({ srt: 'send', encrypt: encrypt.checked }, '', done => done.srt === 'sent' ? `${camera.name} is set to call the relay on port ${done.srt_port}${done.encrypted ? ', encrypted' : ', not encrypted'}.` : `${camera.name} did not keep the SRT settings it was sent: check its Network page.`);
       const stop = node('button', 'Stop its SRT'); stop.disabled = off || !camera.has_control;
@@ -564,7 +589,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
       : `Its clock is not kept by this computer’s${c.asked_ago_s != null ? ` (it last asked ${Math.floor(c.asked_ago_s / 60)} minutes ago)` : ''}, so the times in its frames cannot be set beside the phones’.`;
     picture.append(node('small', said));
     if (role === 'admin') {
-      const keepClock = node('button', 'Keep its clock here'); keepClock.disabled = off || !camera.has_control || !c.serving;
+      const keepClock = node('button', 'Keep its clock here'); keepClock.dataset.fix = 'keep-clock'; keepClock.disabled = off || !camera.has_control || !c.serving;
       keepClock.title = camera.has_control ? 'Sets the camera’s own NTP, over its control address: this computer’s address, asked every minute' : 'Needs its control address (Following, below)';
       keepClock.onclick = () => change({ clock: 'keep' }, '', done => done.clock === 'kept' ? `${camera.name} now keeps its clock from this computer, asking every minute. Its card says so once it has asked.` : `${camera.name} did not keep the NTP settings it was sent: check its Network page.`);
       const ownClock = node('button', 'Let it keep its own'); ownClock.disabled = off || !camera.has_control;
@@ -579,7 +604,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
   const save = node('button', 'Save'); save.disabled = role !== 'admin' || off;
   save.onclick = () => { const name = source.value.trim(); if (name && name !== camera.ndi_name) change({ ndi_name: name }, `${camera.name} is now taken from “${name}”.`); };
   const sourceRow = node('label', 'NDI source name '); sourceRow.append(source, node('span', ' '), save);
-  picture.append(sourceRow, node('small', 'As OBS lists it, for example STAGE-PTZ (Camera 1). Its size, frame rate and exposure are set on the camera itself; it is aimed and zoomed on the Operate page, once it has its control address (Following, below).'));
+  picture.append(sourceRow, node('small', 'As OBS lists it, for example STAGE-PTZ (Camera 1). Its size, frame rate and exposure are set on the camera itself; it is aimed and zoomed in Live › Steer, once it has its control address (Following, below).'));
   // Its own stream, for its camera file (relay.Pulled): the relay fetches it from the camera and keeps it, as it keeps a phone's. Kept, never shown again.
   if (role === 'admin') {
     const stream = document.createElement('input'); stream.type = 'text'; stream.maxLength = 500; stream.size = 28; stream.placeholder = 'rtsp://192.0.2.10:554/live/av0'; stream.disabled = off; stream.setAttribute('aria-label', 'Address of the camera’s own stream');
@@ -609,7 +634,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
     const tag = node('p', said); tag.className = 'app-version'; upkeep.append(tag);
   }
   upkeep.append(node('p', `Slot ${camera.slot} · OBS source ${t.obs_source ? `“${t.obs_source}”` : 'not made yet'} · last seen in OBS ${camera.last_contact ? new Date(camera.last_contact * 1000).toLocaleTimeString() : 'never'}`));
-  networkFollow(camera, { card, change, role, off });
+  networkFollow(camera, { more, change, role, off, fact });
   if (role === 'admin') { const manage = node('div', ''); manage.className = 'camera-controls'; manage.append(renameButton(camera), asideButton(camera), removeButton(camera)); upkeep.append(manage); }
 }
 
@@ -617,10 +642,13 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
 // like a following gimbal. It chooses its own subject within the area it is aimed at and cannot be given a named
 // performer, so there is no performer picker — only the follow plan's parts, the tracker's mode and framing, its
 // on/off, and named shots that recall the camera's own presets.
-function networkFollow(camera, { card, change, role, off }) {
+function networkFollow(camera, { more, change, role, off, fact }) {
   const nf = camera.netfollow || {};
-  const box = node('div', ''); box.className = 'network-follow';
-  box.append(node('h4', 'Following (onboard AI tracking)'));
+  const box = fold(`${camera.id}:follow`, 'Following'); box.classList.add('network-follow');
+  // In view on the card: whether it is turned from here, and what it is doing.
+  const doing = !nf.controllable ? 'not turned from here' : nf.state === 'following' ? 'following' : nf.armed ? 'ready to follow' : 'following off';
+  fact(capital(doing)).title = nf.controllable ? nf.why || 'Under Controls and settings, Following' : 'It needs its control address: Controls and settings, Following';
+  box.querySelector('summary').append(node('span', ` · onboard AI tracking, ${doing}`));
   const caveat = node('p', nf.caveat || 'The camera chooses its own subject within the area it is aimed at.'); caveat.className = 'app-version'; box.append(caveat);
   // post(route, body) adds the camera's path, as follow.js does (the demo-coverage test's RESOLVED names the routes).
   const post = async (route, body, said) => { busy.add(camera.id); try { const done = await api(`/api/cameras/${encodeURIComponent(camera.id)}/${route}`, { method: 'POST', body: JSON.stringify(body) }); if (said && done.did !== undefined) result.textContent = done.did || said; else if (said) result.textContent = said; } catch (e) { concert.fail(e); } busy.delete(camera.id); refresh(); };
@@ -701,7 +729,7 @@ function networkFollow(camera, { card, change, role, off }) {
     const shotRow = node('div', ''); shotRow.className = 'camera-controls'; shotRow.append(name, saveShot, back); shots.append(shotRow);
     box.append(node('p', 'Named shots recall the camera’s own presets: aim it, name the shot and Save, then say its name ("show the pot"). "Back" lets it follow again.'), shots);
   }
-  card.append(box);
+  more.append(box);
 }
 function readinessPanel(camera) {
   const report = camera.readiness;
@@ -729,7 +757,7 @@ function clockFix(camera) {
   if (!camera.online || !camera.telemetry?.capabilities?.time_sync) return null;
   const row = node('div', ''); row.className = 'fix';
   if (fix && fix.state === 'FAILED' && Date.now() / 1000 - fix.at < 300) row.append(node('small', `Last try failed: ${fix.detail} `));
-  const button = node('button', 'Fix'); button.title = 'Take this camera off air, set its clock, and bring it back once it is in sync';
+  const button = node('button', 'Fix'); button.dataset.fix = 'clock'; button.title = 'Take this camera off air, set its clock, and bring it back once it is in sync';
   button.onclick = async () => {
     button.disabled = true;
     try { await api(`/api/cameras/${encodeURIComponent(camera.id)}/fix-clock`, { method: 'POST' }); }
@@ -805,7 +833,79 @@ let networkPicked = null;
 let githubApp = null, githubBusy = false;   // the last look at GitHub for a newer camera app, and whether one is under way
 // Why the last request about the manager's own version was refused, shown in its panel.
 let updateSaid = '';
+let supportSaid = '', supportBusy = false;                // the support file: what came of the last press, and one being made
 // The look-ahead just asked for, until the cameras have reached it.
+// ---- settings, saved as they are changed --------------------------------------------------------------------------------
+// Every setting of the Director page is saved the same way: a list or tick box as it is chosen, a number or words on leaving
+// the field or pressing Enter, each with "Saved" beside it for a few seconds, or why it was refused, which stays until it is
+// put right. `marks` is what each says, `drafts` what was typed and is not (yet) what the manager has, so that a redraw takes
+// neither away.
+const saves = { marks: new Map(), drafts: new Map(), last: Promise.resolve() };
+const markClass = kind => `save-mark${kind ? ` ${kind}` : ''}`;
+function savedMark(key) {
+  const said = saves.marks.get(key), mark = node('span', said?.text || ''); mark.className = markClass(said?.kind);
+  mark.dataset.saved = key; mark.setAttribute('role', 'status'); return mark;
+}
+function sayMark(key, kind, text) {
+  const said = kind ? { kind, text } : null;
+  if (said) saves.marks.set(key, said); else saves.marks.delete(key);
+  for (const mark of document.querySelectorAll(`[data-saved="${CSS.escape(key)}"]`)) { mark.className = markClass(kind); if (mark.textContent !== (text || '')) mark.textContent = text || ''; }
+  if (kind === 'saved') setTimeout(() => { if (saves.marks.get(key) === said) sayMark(key); }, 4000);
+}
+/** Sends one setting, after those before it, and says beside it how it went. Answers whether it was taken. */
+function saveSetting(key, send) {
+  sayMark(key, 'saving', 'Saving…');
+  return saves.last = saves.last.then(async () => {
+    let taken = true;
+    try { await send(); sayMark(key, 'saved', 'Saved'); } catch (error) { taken = false; sayMark(key, 'refused', `Not saved: ${error.message}`); }
+    await refresh(); settle(); return taken;
+  });
+}
+/** Fields that are typed in, saved together (a shortest and a longest are held to each other) on leaving one or on Enter;
+ * Shift and Enter is a new line where there can be one. `send` is given their words, `check` says what is wrong with them.
+ * Going to another window or tab in the middle of typing is not leaving the field. */
+function savedTyped(key, fields, send, { check = () => '', secret = false } = {}) {
+  const slot = n => `${key}:${n}`, was = fields.map(field => field.value);
+  if (!secret) fields.forEach((field, n) => { if (saves.drafts.has(slot(n))) field.value = saves.drafts.get(slot(n)); });
+  const forget = () => fields.forEach((field, n) => saves.drafts.delete(slot(n)));
+  let asked = null;
+  const commit = async () => {
+    const now = fields.map(field => field.value), typed = JSON.stringify(now);
+    if (now.every((value, n) => value === was[n])) { forget(); asked = null; if (saves.marks.get(key)?.kind === 'refused') sayMark(key); return; }
+    if (typed === asked) return;                         // Enter, then leaving the field: once
+    asked = typed;
+    if (!secret) now.forEach((value, n) => saves.drafts.set(slot(n), value));
+    const wrong = fields.map(numberWrong).find(Boolean) || check(now);
+    if (wrong) { sayMark(key, 'refused', `Not saved: ${wrong}`); asked = null; return; }
+    if (secret) fields.forEach(field => { field.value = ''; });         // a key is not kept on the page, taken or not
+    const taken = await saveSetting(key, () => send(now));
+    if (!secret && taken) { now.forEach((value, n) => { was[n] = value; if (saves.drafts.get(slot(n)) === value) saves.drafts.delete(slot(n)); }); }
+    asked = null;
+  };
+  for (const field of fields) {
+    field.addEventListener('blur', () => { if (document.hasFocus()) commit(); });
+    field.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); commit(); } });
+    // The arrows of a number change it without leaving it: saved once they rest.
+    if (field.type === 'number') { let rest; field.addEventListener('change', () => { clearTimeout(rest); rest = setTimeout(commit, 600); }); }
+  }
+}
+function numberWrong(field) {
+  if (field.type !== 'number') return '';
+  const value = Number(field.value);
+  return field.value.trim() === '' || !Number.isFinite(value) || value < Number(field.min) || value > Number(field.max) ? `enter a number from ${field.min} to ${field.max}.` : '';
+}
+/** What is wrong with the address of a model server: one not finished ("http://192.168.1", which a browser would read as
+ * another computer's) is not an address yet. */
+function addressWrong(text) {
+  const address = text.trim(); if (!address) return '';
+  const typed = address.match(/^https?:\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)(?::([0-9]*))?(?=[/?#]|$)/i);
+  if (!typed) return 'an address begins with http:// or https:// and has no spaces.';
+  try { const read = new URL(address); if (typed[1] && !typed[1].endsWith('.') && typed[2] !== '' && read.hostname.toLowerCase() === typed[1].toLowerCase() && !/\s/.test(address)) return ''; } catch (error) { /* said below */ }
+  return 'the address is not finished, or not one a computer has.';
+}
+/** A setting's row: its label, or fields, with what was said of saving it beside it. */
+function settingRow(label, key) { const row = node('div', ''); row.className = 'setting'; row.append(label, savedMark(key)); return row; }
+
 let holdAsked = 0;
 // What the last thing asked of a location came to, shown on its page.
 let placeSaid = '';
@@ -816,6 +916,7 @@ let readyOpen = false;
 let relayAdvancedOpen = false;     // the camera relay's Troubleshooting fold, kept open across refreshes
 // Making in OBS what the cameras need: a listening source for each, its scene and its split screens.
 let scenesSaid = '';
+let splitOpen = false;                    // Build a split pressed: its cameras are shown to pick from
 let splitPick = [];                       // the cameras pressed for a split of your own (Show page), in their order on screen
 const MOST_SPLIT = 9;                     // the most cameras one split screen shows (scenes.py MOST_SPLIT)
 // Names as a list: "A and B", "A, B and C".
@@ -862,7 +963,7 @@ function namesButton() {
 let obsOpening = false;
 function startObsButton(obs) {
   const busy = obsOpening || obs.starting;
-  const button = node('button', busy ? 'Starting OBS: waiting for its remote control…' : 'Start OBS'); button.disabled = busy;
+  const button = node('button', busy ? 'Starting OBS: waiting for its remote control…' : 'Start OBS'); button.disabled = busy; button.dataset.fix = 'start-obs';
   button.title = 'Opens OBS on this computer and waits for its remote control to answer. Nothing is put on air or recorded.';
   button.onclick = async () => {
     obsOpening = true; button.disabled = true; button.textContent = 'Starting OBS: waiting for its remote control…';
@@ -876,7 +977,7 @@ function startObsButton(obs) {
 // About ten seconds with the cameras' own microphones, so it asks first while OBS records or streams.
 let mixRestartSaid = '';
 function mixRestartButton(live) {
-  const button = node('button', 'Start the mix afresh');
+  const button = node('button', 'Start the mix afresh'); button.dataset.fix = 'mix';
   button.title = 'Stops the programme mix and starts a new one, which OBS takes up with a new timing: the cameras’ own microphones are heard for about ten seconds meanwhile. Time the mix again afterwards (Before the show).';
   button.onclick = async () => {
     if (live && !await concert.sure('Start the mix afresh now?\nOBS is recording or streaming: the cameras’ own microphones are on air for about ten seconds while the mix begins anew.', { ok: 'Start the mix afresh' })) return;
@@ -888,7 +989,7 @@ function mixRestartButton(live) {
   return button;
 }
 function scenesButton() {
-  const button = node('button', 'Refresh OBS scenes');
+  const button = node('button', 'Refresh OBS scenes'); button.dataset.fix = 'scenes';
   button.title = 'Makes in OBS what the cameras need and it does not have: a listening source for each camera, its full-screen scene and its split screens. Nothing is changed or removed.';
   button.onclick = () => refreshScenes(button);
   return button;
@@ -897,7 +998,7 @@ function scenesButton() {
 const KIND_WORD = { gimbal: 'Gimbal', cooler: 'Cooler', other: '' };
 function plugStateLine(plug, power) {
   const ago = plug.checked ? ` · read ${Math.max(0, Math.round(Date.now() / 1000 - plug.checked))} s ago` : '';
-  const text = !power.installed ? `Cannot be used here: the package for ${power.brand} plugs is not installed (pip install -r requirements-plug.txt)`
+  const text = !power.installed ? `Cannot be used here: the package for ${power.brand} plugs is not installed (pip install -r requirements-plug-lock.txt)`
     : !plug.configured ? `Not ready: give the ${power.brand} account the plugs are in, below`
     : plug.on === true ? `On${ago}` : plug.on === false ? `Off${ago}`
     : plug.error ? `${plug.reachable === false ? 'Not answering' : 'Not read'}: ${plug.error}` : 'Reading it…';
@@ -921,7 +1022,7 @@ async function switchPlug(plug, on) {
     const lines = plug.devices.map(d => `• ${deviceWords(d)}`);
     const cooling = plug.devices.filter(d => d.kind === 'cooler' && d.now?.armed).map(d => d.now.camera);
     const warning = cooling.length ? `\n${cooling.join(', ')} ${cooling.length > 1 ? 'are' : 'is'} armed: ${cooling.length > 1 ? 'their coolers stop cooling, and the phones' : 'its cooler stops cooling, and the phone'} will warm up.` : '';
-    const text = lines.length ? `These stop charging:\n${lines.join('\n')}${warning}` : 'Whatever is on its charger stops charging. (Nothing is listed on it yet: say what is, on the Power page.)';
+    const text = lines.length ? `These stop charging:\n${lines.join('\n')}${warning}` : 'Whatever is on its charger stops charging. (Nothing is listed on it yet: say what is, under Health › Power.)';
     if (!await concert.sure(`Switch ${name} off?\n${text}`, { ok: 'Switch off', danger: true })) return;
   }
   try { await api('/api/power/switch', { method: 'POST', body: JSON.stringify({ id: plug.id, on }) }); result.textContent = ''; } catch (error) { concert.fail(error); }
@@ -939,7 +1040,7 @@ function plugButtons(plug, power) {
 // On the Cameras page, once a plug is set up: each plug's state and its switches, in one panel.
 function drawPlugSwitches(power) {
   const panel = document.querySelector('#plug-switch');
-  panel.replaceChildren(node('h2', 'Power'));
+  panel.replaceChildren();
   for (const plug of power.plugs.filter(p => p.configured)) {
     const row = node('div', ''); row.className = 'plug-row';
     const head = node('strong', plug.name || plug.address); const state = plugStateLine(plug, power);
@@ -949,6 +1050,8 @@ function drawPlugSwitches(power) {
     panel.append(row);
   }
   const more = document.createElement('a'); more.href = '/power'; more.textContent = 'What each plug charges…'; panel.append(more);
+  const plugs = power.plugs.filter(p => p.configured), on = plugs.filter(p => p.on === true).length, lost = plugs.filter(p => p.on !== true && p.on !== false && p.error).length;
+  foldSaid('#power-fold', `${on} of ${plugs.length} plug${plugs.length === 1 ? '' : 's'} on${lost ? ` · ${lost} not answering` : ''}`, lost > 0);
 }
 function powerFold(key, title, openByDefault) {
   const fold = document.createElement('details');
@@ -1036,13 +1139,14 @@ function drawKeepAwake(k) {
       const list = node('ul', '');
       for (const w of k.windows) {
         const item = node('li', `${w.name ? w.name + ': ' : ''}${w.words}${w.running ? ' (now)' : ''}${w.past ? ' (past)' : ''} `);
+        if (w.show) { const go = node('a', 'A planned show'); go.href = concert.at('/shows'); item.append(go); list.append(item); continue; }     // its times are the Shows page's
         const remove = node('button', 'Remove'); remove.className = 'danger'; remove.onclick = async () => { if (await concert.sure(`Remove ${w.name || w.words} from the schedule?`, { ok: 'Remove', danger: true })) awakeSave({ remove: w.id }); };
         item.append(remove); list.append(item);
       }
       panel.append(list);
     }
     if (awakeAdding) panel.append(awakeWindowForm(k));
-    else if (k.windows.length < k.most_windows) { const add = node('button', 'Add a time'); add.onclick = () => { awakeAdding = true; drawKeepAwake(k); }; panel.append(add); }
+    else if (k.windows.filter(w => !w.show).length < k.most_windows) { const add = node('button', 'Add a time'); add.onclick = () => { awakeAdding = true; drawKeepAwake(k); }; panel.append(add); }
   }
   const display = document.createElement('input'); display.type = 'checkbox'; display.checked = k.display;
   display.onchange = () => awakeSave({ display: display.checked });
@@ -1064,7 +1168,7 @@ function drawAwakeAlert(k) {
 function drawPower(power, operator) {
   const panel = powerPanel;
   panel.replaceChildren(node('p', 'The smart plugs the USB chargers for the gimbals and coolers are on. Nothing switches a plug but its buttons here and on the Cameras page. Say what is on each plug’s charger, so that switching one off says what stops charging.'));
-  if (!power.installed) { const warn = node('p', `Plugs cannot be used here: the package for ${power.brand} plugs is not installed (pip install -r requirements-plug.txt).`); warn.className = 'recording-warning'; panel.append(warn); }
+  if (!power.installed) { const warn = node('p', `Plugs cannot be used here: the package for ${power.brand} plugs is not installed (pip install -r requirements-plug-lock.txt).`); warn.className = 'recording-warning'; panel.append(warn); }
   if (!power.plugs.length) panel.append(node('p', operator ? 'No plug is set up yet: an administrator adds them here.' : 'No plug is set up yet: add one below.'));
   for (const plug of power.plugs) {
     const card = document.createElement('article'); card.className = 'plug';
@@ -1179,12 +1283,22 @@ document.addEventListener('keydown', event => {
   const mark = document.querySelector('#mark-step'); if (!mark || mark.closest('[hidden]')) return;
   event.preventDefault(); mark.click();
 });
+// 1 to 9 put the camera with that number on air (its slot's, shown on its picture): on the Show page alone, and not while
+// typing, in a dialog, with a modifier key held or as a held key repeats.
+document.addEventListener('keydown', event => {
+  if (!csrf || part !== '/' || !/^[1-9]$/.test(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.isComposing || event.defaultPrevented) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
+  const thumb = [...monitor.thumbs.values()].find(each => each.isConnected && each.dataset.key === event.key); if (!thumb) return;
+  event.preventDefault();
+  if (thumb.disabled) result.textContent = `${thumb.querySelector('strong').textContent} was not put on air. ${thumb.title}.`; else thumb.click();
+});
 
 // Tracking and the zoom switched off and on live (autoswitch.py): for every camera (camera null, the Show page) or one
 // (its card). Off, a gimbal stops where it points and the zoom holds where it is; on again, each takes up from there.
 // The all-cameras switch overrides each camera's own while it is off, and gives each its own back when switched on.
 function autoSwitches(auto, camera, cameras) {
-  const row = node('p', camera ? 'Automatic: ' : 'Automatic tracking and zoom, every camera: '); row.className = 'auto-switches';
+  const row = node(camera ? 'p' : 'div', camera ? 'Automatic: ' : ''); row.className = 'auto-switches';
+  if (!camera) { row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Automatic tracking and zoom, every camera'); }
   const flip = async (kind, on, whole = false) => {
     try { const answer = await api('/api/auto', { method: 'POST', body: JSON.stringify({ kind, ...(whole ? { whole: true } : { on }), ...(camera ? { camera_id: camera.id } : {}) }) }); result.textContent = answer.did; }
     catch (error) { concert.tell(error.message); }
@@ -1205,8 +1319,8 @@ function autoSwitches(auto, camera, cameras) {
     row.append(label);
     if (kind === 'zoom') {
       // A crop gone wrong: back to the whole picture at once (gliding on air), and the zoom off so that it stays so.
-      const whole = node('button', camera ? 'Whole picture' : 'Whole picture on every camera');
-      whole.title = 'Show the whole picture now and stop the automatic zoom, for a zoom that has gone wrong. Switch Auto zoom on again to let it zoom.';
+      const whole = node('button', 'Whole picture');
+      whole.title = `${camera ? '' : 'Every camera: '}${camera ? 'Show' : 'show'} the whole picture now and stop the automatic zoom, for a zoom that has gone wrong. Switch Auto zoom on again to let it zoom.`;
       whole.onclick = () => flip('zoom', false, true);
       row.append(whole);
     }
@@ -1218,8 +1332,8 @@ function autoSwitches(auto, camera, cameras) {
 // The Show page's pictures: the programme (what OBS is showing) large, and a small one of each camera, pressed to put
 // that camera on air. Stills from OBS, one request a second in turn (the programme every other second, a camera's
 // thumbnail in between) and only while the Show page is in front: enough to see what is on air and what each camera
-// has, for far less work than the Operate page's live pictures. The box is made once and put back at each redraw, so
-// its pictures are not asked for again every two seconds.
+// has, for far less work than the Operate page's live pictures. The box is made once and left where it is, so its pictures
+// are not asked for again every two seconds and the camera focused stays so.
 const monitor = { box: null, programme: null, tag: null, said: null, strip: null, thumbs: new Map(), urls: new Map(), order: '', turn: 0, busy: false, soon: false };
 async function monitorPicture(key, path, img, said) {
   try {
@@ -1247,7 +1361,7 @@ async function monitorTick() {
 }
 setInterval(monitorTick, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) monitor.soon = true; });
-/** The pictures as they stand, brought up to date with who is on air: returns the box to put on the page. */
+/** The pictures (#show-pictures), brought up to date with who is on air. */
 function showMonitor(cameras, director, said, named, direct) {
   const m = monitor;
   if (!m.box) {
@@ -1257,7 +1371,7 @@ function showMonitor(cameras, director, said, named, direct) {
     m.said = node('p', 'Waiting for the picture from OBS…'); m.tag = node('figcaption', '');
     big.append(m.programme, m.said, m.tag);
     m.strip = node('div', ''); m.strip.className = 'monitor-cameras'; m.strip.setAttribute('role', 'group'); m.strip.setAttribute('aria-label', 'Put a camera on air');
-    m.box.append(big, m.strip);
+    m.box.append(big, m.strip); document.querySelector('#show-pictures').replaceChildren(m.box);
     m.soon = true;
   }
   const what = director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : '';
@@ -1270,18 +1384,22 @@ function showMonitor(cameras, director, said, named, direct) {
     if (!thumb) {
       thumb = node('button', ''); thumb.type = 'button'; thumb.className = 'monitor-camera';
       const img = document.createElement('img'); img.alt = ''; img.hidden = true;
-      thumb.append(img, node('span', ''), node('strong', ''), node('em', ''));
+      const key = node('kbd', ''); key.setAttribute('aria-hidden', 'true');
+      thumb.append(img, node('span', ''), node('strong', ''), node('em', ''), key);
       m.thumbs.set(camera.id, thumb);
     }
     // kept: OBS has its picture, but the director keeps it out of the choosing (its gimbal lost its person, say). Its
     // still stays, with the reason over it: "No picture" is only for a camera OBS has no picture from.
     const usable = director.usable.includes(camera.id), kept = usable ? null : director.kept_out?.[camera.id], picture = usable || !!kept, alone = director.on_air === camera.id && !director.pair, shown = members.includes(camera.id);
-    const [img, none, name, tag] = thumb.children;
-    name.textContent = camera.name; tag.textContent = shown ? said.word : ''; tag.hidden = !shown;
+    const [img, none, name, tag, key] = thumb.children, number = camera.slot >= 1 && camera.slot <= 9 ? String(camera.slot) : '';
+    key.textContent = number; key.hidden = !number; thumb.dataset.key = number;
+    if (number) thumb.setAttribute('aria-keyshortcuts', number); else thumb.removeAttribute('aria-keyshortcuts');
+    const next = !shown && concert.stands(director, camera.id)?.kind === 'next';
+    name.textContent = camera.name; tag.textContent = shown ? said.word : next ? 'Next' : ''; tag.hidden = !shown && !next;
     none.textContent = usable ? '' : kept ? kept.label : 'No picture'; none.hidden = usable;
-    thumb.className = `monitor-camera${shown ? ` shown ${said.kind}` : ''}${kept ? ' kept-out' : ''}`;
+    thumb.className = `monitor-camera${shown ? ` shown ${said.kind}` : next ? ' next' : ''}${kept ? ' kept-out' : ''}`;
     thumb.disabled = !usable && !shown; thumb.setAttribute('aria-pressed', String(alone));
-    thumb.title = alone ? `${said.word} now` : usable ? `Cut to ${camera.name}` : kept ? `OBS has its picture, but it is out of the choosing for now: ${kept.why}` : 'Not usable right now: offline, not streaming, or no picture in OBS (or no “Cam” scene for it)';
+    thumb.title = alone ? `${said.word} now` : usable ? `Cut to ${camera.name}${number ? ` (key ${number})` : ''}` : kept ? `OBS has its picture, but it is out of the choosing for now: ${kept.why}` : 'Not usable right now: offline, not streaming, or no picture in OBS (or no “Cam” scene for it)';
     thumb.onclick = async () => { if (alone || !usable) return; await direct({ take: camera.id }); monitor.soon = true; };
     // A camera OBS has no picture from is not asked for one; one that has just come back is asked at once.
     const before = thumb.dataset.picture; thumb.dataset.picture = picture ? 'yes' : 'no';
@@ -1289,8 +1407,7 @@ function showMonitor(cameras, director, said, named, direct) {
     else if (before !== 'yes') monitorThumb(camera.id);
   }
   const order = cameras.map(c => c.id).join(' ');
-  if (order !== m.order) { m.order = order; m.strip.replaceChildren(...cameras.map(c => m.thumbs.get(c.id))); }
-  return m.box;
+  if (order !== m.order) { m.order = order; m.strip.replaceChildren(...cameras.map(c => m.thumbs.get(c.id))); m.strip.dataset.many = cameras.length > 8 ? 'yes' : 'no'; }
 }
 // The Cameras page's small picture on each card: the same stills from OBS as the Show page's thumbnails, one camera
 // every two seconds in turn, and only while that page is in front. Each picture is kept and put back into its card at
@@ -1322,14 +1439,20 @@ setInterval(async () => {
   try { await cardShotFetch(wanted[cardShots.turn++ % wanted.length]); } finally { cardShots.busy = false; }
 }, 2000);
 // The Band and Power blocks come after the cameras' cards, which are what the Cameras page is opened for.
-document.querySelector('#bands').before(document.querySelector('#cameras'));
+// A camera's Controls and settings opened: its card takes the whole row (style.css), so what was pressed may land on another
+// line; it is kept where it was under the finger.
+document.querySelector('#cameras').addEventListener('click', event => {
+  const summary = event.target.closest?.('details.card-more > summary'); if (!summary) return;
+  const was = summary.getBoundingClientRect().top;
+  requestAnimationFrame(() => window.scrollBy({ top: summary.getBoundingClientRect().top - was, behavior: 'instant' }));
+});
 async function drawAll() {
   let answer;
   try { answer = await api('/api/cameras'); } catch (error) { concert.polled(!error.unreachable); concert.fail(error); return; }
   concert.polled(true);
   try {
     window.concert.feed(answer);
-    const { cameras: paired, camera_capacity = 5, release, app_auto_update, battery_protect, phone_silence, power, keep_awake, sync, show_minutes, director, manager_version, away = false, ready, clocks_set_automatically, auto, obs } = answer;
+    const { cameras: paired, camera_capacity = 5, release, app_auto_update, battery_protect, phone_silence, phone_recording = false, power, keep_awake, sync, show_minutes, director, manager_version, away = false, ready, clocks_set_automatically, auto, obs } = answer;
     studioSummary = answer.creator || null;          // Creator Studio's framings, for each card's What it shows (shows.js)
     // The cameras in use at this location; those set aside are left out of everything but their own short list.
     const cameras = paired.filter(c => c.in_use !== false), aside = paired.filter(c => c.in_use === false);
@@ -1339,7 +1462,7 @@ async function drawAll() {
     // Show length, and which cameras are not expected to last it at their present load.
     const heatPlan = document.querySelector('#heat-plan');
     await paint(heatPlan, show_minutes !== undefined, async (heatPlan) => {
-      heatPlan.replaceChildren(node('h2', 'Show plan'));
+      heatPlan.replaceChildren(node('h3', 'Show plan'));
       const length = document.createElement('input'); length.type = 'number'; length.min = 5; length.max = 720; length.value = show_minutes; length.size = 4;
       const set = node('button', 'Set'); set.onclick = async () => { try { await api('/api/settings/show-minutes', { method: 'POST', body: JSON.stringify({ minutes: Number(length.value) }) }); } catch (error) { concert.fail(error); } length.blur(); refresh(); };
       const row = node('label', 'Show length in minutes (used for heat projections) '); row.append(length, set); heatPlan.append(row);
@@ -1349,45 +1472,62 @@ async function drawAll() {
         : known.length ? `Heat outlook: every camera with a projection is expected to last a ${show_minutes}-minute show at its present load.` : 'Heat outlook: projections appear after a few minutes of readings.');
       if (short.length) line.className = 'recording-warning'; heatPlan.append(line);
     });
-    // The programme: which camera is on air, who is choosing, and recording the result to a file.
-    const program = document.querySelector('#program');
-    const settings = document.querySelector('#director-settings');
-    await paint([program, settings], director, async (program, settings) => {
-      program.replaceChildren(); settings.replaceChildren(node('h2', 'How shots are chosen'));
-      // At No AI (AI assistance, ai.py) there is no model: what needs one is left off, and the page says so.
-      const aiOff = director.ai_tier === 'none';
-      const named = identifier => cameras.find(c => c.id === identifier)?.name || identifier;
-      const direct = async body => { try { await api('/api/director', { method: 'POST', body: JSON.stringify(body) }); } catch (error) { concert.fail(error); } refresh(); settle(); };
-      const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-      const nowSeconds = Date.now() / 1000;
-      program.append(node('h2', 'Programme'));
-      const said = concert.programme(director);
-      const air = node('p', director.problem ? `Programme control is not working: ${director.problem}`
-        : `${said.word}: ${director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : 'unknown'}${said.suffix}${director.since ? ` for ${clock(Math.max(0, nowSeconds - director.since))}` : ''}`
-          + (director.enabled ? (director.hold_until ? ` · your choice is held for ${Math.max(0, Math.round(director.hold_until - nowSeconds))} s more` : concert.shots(director) === 'ai' ? ' · the model is watching and cuts when another camera rates clearly better' : director.next_cut_at ? ` · next cut in about ${Math.max(0, Math.round(director.next_cut_at - nowSeconds))} s` : director.usable.length < 2 ? ' · fewer than two usable cameras, so nothing to cut to' : '') : ''));
-      if (director.problem || said.blank) air.className = 'recording-warning';
-      program.append(air);
-      // The pictures: the programme, and each camera's own to press for a cut (showMonitor), above the line that says it.
-      air.before(showMonitor(cameras, director, said, named, direct));
-      const splitNames = Object.keys(director.splits || {});
-      if (splitNames.length) {
-        const splitRow = node('p', 'Split screen: ');
-        for (const scene of splitNames) {
-          const members = director.splits[scene], usable = members.every(identifier => director.usable.includes(identifier));
-          const live = director.scene === scene;
-          const button = node('button', members.map(named).join(' + ')); button.disabled = !usable && !live;
-          button.setAttribute('aria-pressed', String(live)); if (live) { button.className = 'on-air-now'; button.setAttribute('aria-disabled', 'true'); }
-          button.title = live ? 'On air now' : usable ? `Show ${listed(members.map(named))} side by side` : 'One of these cameras is not usable right now';
-          button.onclick = live ? null : () => direct({ take: scene }); splitRow.append(button);
-        }
-        program.append(splitRow);
+    // The programme: its pictures, a line on what is on air, and the row of splits, tracking and zoom. Recording, the stream
+    // and who chooses the shots are in the bar along the top of every page (nav.js drawBar); what is read now and then is in Details.
+    const named = identifier => cameras.find(c => c.id === identifier)?.name || identifier;
+    const direct = async body => { try { await api('/api/director', { method: 'POST', body: JSON.stringify(body) }); } catch (error) { concert.fail(error); } refresh(); settle(); };
+    const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+    const nowSeconds = Date.now() / 1000;
+    if (director && part === '/') showMonitor(concert.counted(cameras).sort((one, other) => one.slot - other.slot), director, concert.programme(director), named, direct);
+    await paint(document.querySelector('#show-line'), director, async line => {
+      const said = concert.programme(director), cut = director.cuts[director.cuts.length - 1];
+      // Why it is on air: what the last cut was made for, when that is still the shot.
+      const same = cut && (cut.pair ? !!director.pair && [...cut.pair].sort().join() === [...director.pair].sort().join() : !director.pair && (cut.camera_id ? cut.camera_id === director.on_air : cut.scene === director.scene));
+      const why = director.holding?.reason || (same ? `${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}` : '');
+      const air = node('p', ''); air.className = `on-air-line${director.problem || said.blank ? ' recording-warning' : ''}`;
+      if (director.problem) air.append(node('strong', `Programme control is not working: ${director.problem}`));
+      else {
+        air.append(node('strong', `${said.word}: ${director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : 'unknown'}${said.suffix}`));
+        if (director.since) air.append(node('span', `for ${clock(Math.max(0, nowSeconds - director.since))}`));
+        const held = concert.held(director), coming = director.planned ? director.planned.pair || [director.planned.camera_id] : [];
+        const next = held ? held : coming.length ? `next: ${listed(coming.map(named))}`
+          : !director.enabled ? '' : concert.shots(director) !== 'ai' && director.next_cut_at ? `next cut in about ${Math.max(0, Math.round(director.next_cut_at - nowSeconds))} s` : director.usable.length < 2 ? 'fewer than two usable cameras, so nothing to cut to' : '';
+        if (next) air.append(node('span', next));
+        if (why) { const reason = node('span', why); reason.className = 'why'; reason.title = why; air.append(reason); }
+      }
+      line.append(air);
+      const aiNow = concert.aiState(director);
+      if (aiNow?.nudge) {
+        // The show is going out and the AI could be choosing it: asked once a show, until it is switched on or told not this show.
+        const nudge = node('p', `The AI could be choosing the shots now: ${director.nudge.join('; ')}.`); nudge.className = 'recording-warning ai-nudge';
+        const on = node('button', 'Switch to AI'); on.className = 'primary'; on.onclick = () => direct({ mode: 'ai' });
+        const quiet = node('button', 'Not this show'); quiet.title = 'Stop asking until the programme stops recording and streaming'; quiet.onclick = () => direct({ nudge: 'quiet' });
+        nudge.append(on, quiet); line.append(nudge);
+      }
+      // One row: the splits there are, one of your own, and tracking and the zoom for every camera at once (autoswitch.py;
+      // each camera's own switches are on its card).
+      const row = node('div', ''), splits = node('div', ''); row.className = 'show-row'; splits.className = 'show-splits'; splits.setAttribute('role', 'group'); splits.setAttribute('aria-label', 'Split screens');
+      for (const scene of Object.keys(director.splits || {})) {
+        const members = director.splits[scene], usable = members.every(identifier => director.usable.includes(identifier)), live = director.scene === scene;
+        const button = node('button', members.map(named).join(' + ')); button.disabled = !usable && !live;
+        button.setAttribute('aria-pressed', String(live)); if (live) { button.className = 'on-air-now'; button.setAttribute('aria-disabled', 'true'); }
+        button.title = live ? 'On air now' : usable ? `Show ${listed(members.map(named))} side by side` : 'One of these cameras is not usable right now';
+        button.onclick = live ? null : () => direct({ take: scene }); splits.append(button);
       }
       // A split of your own, of two to nine cameras: pressed in their order on screen (left to right, then down), and
       // made in OBS the first time it is shown (scenes.py make_split).
       const pickable = cameras.filter(c => director.usable.includes(c.id));
       splitPick = splitPick.filter(id => pickable.some(c => c.id === id));
-      if (pickable.length >= 2) {
-        const buildRow = node('p', 'Build a split: '); buildRow.className = 'split-build';
+      const build = node('button', 'Build a split'), building = splitOpen && pickable.length >= 2; build.disabled = pickable.length < 2;
+      build.setAttribute('aria-expanded', String(building)); build.setAttribute('aria-controls', 'split-build');
+      build.title = pickable.length < 2 ? 'It takes two cameras with a picture' : `Put two to ${MOST_SPLIT} cameras of your choice on air together`;
+      build.onclick = () => { splitOpen = !building; if (building) splitPick = []; refresh(); };
+      if (splits.childElementCount) row.append(node('span', 'Splits'), splits);
+      row.append(build);
+      if (auto) row.append(autoSwitches(auto, null, cameras));
+      line.append(row);
+      if (building) {
+        const buildRow = node('div', ''); buildRow.className = 'split-build'; buildRow.id = 'split-build'; buildRow.setAttribute('role', 'group'); buildRow.setAttribute('aria-label', 'Cameras for the split');
         for (const camera of pickable) {
           const at = splitPick.indexOf(camera.id), button = node('button', at >= 0 ? `${at + 1}. ${camera.name}` : camera.name);
           button.setAttribute('aria-pressed', String(at >= 0));
@@ -1397,223 +1537,16 @@ async function drawAll() {
           buildRow.append(button);
         }
         if (splitPick.length) {
-          const show = node('button', `Show split of ${splitPick.length}`); show.disabled = splitPick.length < 2;
+          const show = node('button', `Show split of ${splitPick.length}`); show.disabled = splitPick.length < 2; show.className = 'primary';
           show.title = splitPick.length < 2 ? 'Pick at least two cameras' : `Put ${listed(splitPick.map(named))} on air together, in that order`;
-          show.onclick = () => { const members = splitPick; splitPick = []; direct({ split: members }); };
+          show.onclick = () => { const members = splitPick; splitPick = []; splitOpen = false; direct({ split: members }); };
           const clear = node('button', 'Clear'); clear.onclick = () => { splitPick = []; refresh(); };
-          buildRow.append(' ', show, ' ', clear);
+          buildRow.append(show, clear);
         }
-        buildRow.append(node('small', splitPick.length ? ' Laid out in the order picked: 2 side by side, 3 in columns, 4 as two over two, then rows of three.' : ` Press up to ${MOST_SPLIT} cameras in order, then Show.`));
-        program.append(buildRow);
+        buildRow.append(node('small', splitPick.length ? 'Laid out in the order picked: 2 side by side, 3 in columns, 4 as two over two, then rows of three.' : `Press up to ${MOST_SPLIT} cameras in order, then Show.`));
+        line.append(buildRow);
       }
-      // The shot switch: by hand, the rules, or the AI (ai.shots), said the same way as the badge at the top of every page.
-      const shots = concert.shots(director), aiNow = concert.aiState(director);
-      const switchRow = node('div', ''); switchRow.className = 'shot-switch-row';
-      switchRow.append(node('strong', 'Shots chosen '), concert.shotSwitch(director, value => direct({ mode: value })));
-      if (aiNow) { const badge = node('span', aiNow.text); badge.className = `pill ai-state ${aiNow.kind}`; badge.title = aiNow.title; switchRow.append(' ', badge); }
-      program.append(switchRow);
-      const memory = director.model_keeper?.local && director.model_keeper.frees
-        ? director.model_keeper.state === 'stopped' ? ' The model is stopped and its graphics memory is free: switching to AI loads it again, which takes up to 90 s.'
-        : director.model_keeper.stops_in != null ? ` The model stops in about ${Math.max(1, Math.ceil(director.model_keeper.stops_in / 60))} min to free its graphics memory, unless the AI is switched on again.` : '' : '';
-      program.append(node('small', shots === 'ai' ? `Only the model changes the shot: a camera stays on air for as long as it is rated best${director.max_stay_seconds ? `, up to ${director.max_stay_seconds} s` : ''}. The rules keep a camera with no picture off air, and choose while the model is slow or loading.`
-        : shots === 'rules' ? `Cut automatically every ${director.min_shot_seconds}–${director.max_shot_seconds} s without the model: timed rotation, whoever is talking, and the safety rules. The model is not asked.${memory}`
-        : `The shot changes only when someone cuts: a picture above, Stage Shots, a remote key or a called-out shot. The model is not asked.${memory}`
-        + (director.ai_why_not && !aiOff ? ` The AI cannot choose yet: ${director.ai_why_not}.` : '')));
-      if (aiNow?.nudge) {
-        // The show is going out and the AI could be choosing it: asked once a show, until it is switched on or told not this show.
-        const nudge = node('p', `The AI could be choosing the shots now: ${director.nudge.join('; ')}.`); nudge.className = 'recording-warning ai-nudge';
-        const on = node('button', 'Switch to AI'); on.className = 'primary'; on.onclick = () => direct({ mode: 'ai' });
-        const quiet = node('button', 'Not this show'); quiet.title = 'Stop asking until the programme stops recording and streaming'; quiet.onclick = () => direct({ nudge: 'quiet' });
-        nudge.append(on, quiet); program.append(nudge);
-      }
-      // Tracking and the zoom for every camera at once, switched live (autoswitch.py); each camera's own is on its card.
-      if (auto) program.append(autoSwitches(auto, null, cameras));
-      const fallback = node('label', 'Default shot, used when the model is not answering or the camera on air loses its picture ');
-      const pick = document.createElement('select');
-      for (const [value, text] of [['', 'none: stay on the current shot'], ...(director.scenes || []).map(scene => [scene, scene])]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.default_shot || '') === value; pick.append(option); }
-      pick.onchange = () => direct({ default_shot: pick.value || null });
-      fallback.append(pick); settings.append(fallback);
-      if (director.default_shot && !(director.scenes || []).includes(director.default_shot)) { const gone = node('p', `The default shot “${director.default_shot}” is not a scene in OBS any more, so there is no fallback.`); gone.className = 'recording-warning'; settings.append(gone); }
-      // Favoured split screens: taken by the director whenever both cameras are worth showing (director.py favoured_pair).
-      const pairs = [], seenPairs = new Set();
-      for (const members of Object.values(director.splits || {})) { if (members.length !== 2) continue; const key = [...members].sort().join('|'); if (!seenPairs.has(key)) { seenPairs.add(key); pairs.push([...members]); } }
-      const favoured = new Set((director.favoured_splits || []).map(pair => [...pair].sort().join('|')));
-      if (pairs.length) {
-        const box = document.createElement('fieldset'); box.className = 'favoured-splits';
-        box.append(node('legend', 'Favoured split screens'));
-        for (const pair of pairs) {
-          const key = [...pair].sort().join('|'), row = node('label', ''), tick = document.createElement('input'); tick.type = 'checkbox'; tick.checked = favoured.has(key);
-          tick.onchange = () => { const next = new Set(favoured); if (tick.checked) next.add(key); else next.delete(key); direct({ favoured_splits: [...next].map(k => k.split('|')) }); };
-          row.append(tick, node('span', ` ${pair.map(named).join(' and ')} side by side`)); box.append(row);
-        }
-        box.append(node('small', `With the model choosing, a ticked pair goes on air whenever both cameras show someone and no other camera is clearly better, without waiting for the model to ask. It stays a shot’s length at most (${director.max_shot_seconds || 18} s) unless the model wants it longer, then rests for 30 s.`));
-        settings.append(box);
-      }
-      const aiFrom = settings.children.length;
-      const zoom = node('label', ''); const zoomBox = document.createElement('input'); zoomBox.type = 'checkbox'; zoomBox.checked = director.zoom; zoomBox.disabled = aiOff || !!director.ai_why_not;      // set before the show: it works while the switch is at AI
-      zoomBox.onchange = () => direct({ zoom: zoomBox.checked });
-      zoom.append(zoomBox, node('span', ` Let the model zoom in on the performer${director.zoom && director.zoomed > 1 ? ` · on air at ${director.zoomed}×${director.on_air && director.lenses?.[director.on_air]?.lens?.startsWith('telephoto') ? ' through the telephoto' : ''}` : ''}`)); settings.append(zoom);
-      // How far it may go: never fewer than this many rows of the camera's real picture, so the picture stays sharp.
-      const least = Number(director.zoom_least_height) || 720;
-      const leastRow = node('label', 'Never showing less than ');
-      const leastPick = document.createElement('select'); leastPick.disabled = !director.zoom; leastPick.setAttribute('aria-label', 'Least of the camera’s picture a zoom shows');
-      for (const rows of [720, 1080, 1440]) { const option = document.createElement('option'); option.value = rows; option.textContent = `${rows}p`; option.selected = rows === least; leastPick.append(option); }
-      leastPick.onchange = () => direct({ zoom_least_height: Number(leastPick.value) });
-      // What that allows from each size of camera (at most 3×; a zoom of less than about 1.1× is not made at all).
-      const reach = rows => { const times = Math.min(3, (rows - Math.ceil(rows * 16 / 1080) - 2) / least);      // less the timing strip, as framing() does
-        return times < 1.12 ? `none from ${rows === 2160 ? '4K' : `${rows}p`}` : `up to ${+times.toFixed(2)}× from ${rows === 2160 ? 'a 4K camera' : `${rows}p`}`; };
-      leastRow.append(leastPick, node('span', ` of the camera’s real picture: ${[2160, 1440, 1080].map(reach).join(', ')}. Higher keeps the picture sharper and zooms less.`));
-      settings.append(leastRow);
-      const focus = node('label', 'Zoom in on ');
-      const focusPick = document.createElement('select'); focusPick.disabled = !director.zoom;
-      for (const [value, text] of [['person', 'the whole person (zooms least)'], ['waist', 'head to waist'], ['chest', 'head and chest'], ['face', 'the face (zooms most)'], ['chest_only', 'the chest'], ['hips', 'the waist and hips'], ['hands', 'the hands'], ['face_hands', 'the face and hands together']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.zoom_focus || 'person') === value; focusPick.append(option); }
-      focusPick.onchange = () => direct({ zoom_focus: focusPick.value });
-      focus.append(focusPick); settings.append(focus);
-      // A list of numbers to choose from, with the one set now among them even when it is not one of the usual.
-      const picker = (label, values, now, said, chosen) => {
-        const pick = document.createElement('select'); pick.setAttribute('aria-label', label);
-        for (const v of [...new Set([...values, ...(now == null ? [] : [Number(now)])])].sort((a, b) => a - b)) { const option = document.createElement('option'); option.value = v; option.textContent = said(v); option.selected = v === Number(now); pick.append(option); }
-        pick.onchange = () => chosen(Number(pick.value)); return pick;
-      };
-      // The model and OBS share one graphics chip (modelpace.py): rest the model while OBS draws frames late because of it.
-      if (director.pace && director.pace.watching && director.ai_tier !== 'none') {
-        const pace = director.pace, paceRow = node('label', ''), paceBox = document.createElement('input'); paceBox.type = 'checkbox'; paceBox.checked = pace.easing;
-        paceBox.onchange = () => direct({ ease_for_obs: paceBox.checked });
-        const resting = pace.eased ? ` · resting ${pace.rest_per_second_of_work} s for each second it works${pace.at_most ? ' (the most allowed)' : ''}` : '';
-        paceRow.append(paceBox, node('span', ` Rest the model while OBS draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); settings.append(paceRow);
-        // How far the easing may go: the share of frames the model's work may make late, and the longest rest.
-        const limits = node('label', 'Allow ');
-        const allowPick = picker('Share of frames the model may make late', [0.5, 1, 2, 5], pace.allowed_percent, v => `${v}%`, v => direct({ ease_late_percent: v }));
-        const mostPick = picker('Longest rest for each second of work', [1, 2, 3, 4, 6], pace.most_rest, v => `${v} s`, v => direct({ ease_most_rest: v }));
-        allowPick.disabled = mostPick.disabled = !pace.easing;
-        limits.append(allowPick, node('span', ' of frames late from the model’s work, resting it at most '), mostPick, node('span', ' for each second it works.')); settings.append(limits);
-      }
-      // The model's pace by hand (modelpace.py): a rest after every answer whatever OBS or the engine is drawing, the two
-      // kinds of question taking turns, and the width of the pictures it is shown (smaller is fewer tokens, less of the chip).
-      if (director.pace && director.ai_tier !== 'none') {
-        const pace = director.pace;
-        const restRow = node('label', 'Rest the model ');
-        restRow.append(picker('Rest after each answer', [0, 0.5, 1, 1.5, 2, 3, 5], pace.rest_seconds, v => v ? `${v} s` : 'not at all', v => direct({ ai_rest_seconds: v })),
-          node('span', ' after each answer, whatever the programme is drawing (each question takes about a second or two).')); settings.append(restRow);
-        const turnsRow = node('label', ''), turnsBox = document.createElement('input'); turnsBox.type = 'checkbox'; turnsBox.checked = pace.one_at_a_time;
-        turnsBox.onchange = () => direct({ ai_one_at_a_time: turnsBox.checked });
-        turnsRow.append(turnsBox, node('span', ' Ask the model one thing at a time (shot ratings and zooms take turns; always so while it rests)')); settings.append(turnsRow);
-        const widthRow = node('label', 'Show the model pictures ');
-        widthRow.append(picker('Width of the pictures the model is shown', [320, 384, 448, 512, 640], pace.frame_width, v => `${v} wide`, v => direct({ ai_frame_width: v })),
-          node('span', ': smaller is quicker and lighter on the graphics chip, but the model sees less.')); settings.append(widthRow);
-        // An empty room (director.py stage_quiet): every camera rated 0 for a while, and the model is asked only now and then.
-        const empty = pace.empty_room;
-        if (empty) {
-          const emptyRow = node('label', 'When every camera has been rated 0 for ');
-          emptyRow.append(picker('How long every camera is rated 0 before the room is taken as empty', [0, 30, 60, 120, 300], empty.after_seconds, v => v ? (v < 120 ? `${v} s` : `${v / 60} min`) : 'off: always full pace', v => direct({ ai_empty_after_seconds: v })),
-            node('span', ', ask the model only every '),
-            picker('Seconds between two ratings in an empty room', [8, 10, 12, 15, 20, 30], empty.every_seconds, v => `${v} s`, v => direct({ ai_empty_every_seconds: v })),
-            node('span', `: the shots still go round, and anything heard or seen of someone brings it back at once.${empty.empty ? ' The room is empty now.' : empty.awake_by ? ` Not empty: ${empty.awake_by}.` : ''}`));
-          settings.append(emptyRow);
-        }
-      }
-      // Following the performer's eyes: the camera they look into goes on air. Scored on this computer from the phones' pictures.
-      if (director.gaze) {
-        const gaze = director.gaze, gazeRow = node('label', ''), gazeBox = document.createElement('input'); gazeBox.type = 'checkbox'; gazeBox.checked = gaze.enabled;
-        gazeBox.onchange = () => direct({ gaze: gazeBox.checked });
-        const looked = gaze.camera ? ` · looking at ${named(gaze.camera)}` : gaze.enabled && gaze.minutes != null ? ' · not looking at any camera: the other choices apply' : '';
-        gazeRow.append(gazeBox, node('span', ` Cut to the camera the performer is looking at${gaze.enabled && gaze.problem ? ` · not working: ${gaze.problem}` : looked}`)); settings.append(gazeRow);
-        const holdRow = node('label', 'Keep a shot the eyes chose at least ');
-        const hold = document.createElement('input'); hold.type = 'number'; hold.min = 0.5; hold.max = 60; hold.step = 0.5; hold.value = director.gaze_min_hold_seconds; hold.disabled = !gaze.enabled; hold.setAttribute('aria-label', 'Least time on air for a shot chosen by gaze, seconds');
-        const holdSet = node('button', 'Set'); holdSet.disabled = !gaze.enabled; holdSet.onclick = () => direct({ gaze_min_hold_seconds: Number(hold.value) });
-        holdRow.append(hold, node('span', ' s, so a glance does not cut '), holdSet); settings.append(holdRow);
-        // A look into a camera ends the hold on a chosen shot: the host brings the camera back to them with no call.
-        const overRow = node('label', 'A new look into a camera ends the hold '), over = document.createElement('select'); over.disabled = !gaze.enabled;
-        for (const [value, text] of [['off', 'never: a chosen shot is held its full time'], ['calls', 'after a called-out shot (“cut to the stove”)'], ['all', 'after any chosen shot, called or by hand']]) { const o = node('option', text); o.value = value; o.selected = (director.gaze_overrides || 'off') === value; over.append(o); }
-        over.onchange = () => direct({ gaze_overrides: over.value });
-        overRow.append(over); settings.append(overRow);
-        settings.append(node('small', 'Only a look that begins after the shot was chosen counts, so looking into the camera while calling a shot does not undo the call. By default after called-out shots in Cooking and Creator Studio, never elsewhere.'));
-        if (gaze.enabled && gaze.minutes != null) {
-          // How well the cut follows the eyes, over the last few minutes.
-          const value = (v, unit, digits = 1) => v == null ? '–' : `${Number(v).toFixed(digits)}${unit}`;
-          const scores = Object.entries(gaze.scores || {}).map(([id, s]) => `${named(id)} ${s.face ? Math.round(s.score * 100) + '%' : 'no face'}`).join(', ');
-          settings.append(node('small', `Over the last ${gaze.minutes} min: a look every ${value(gaze.every_seconds, ' s', 2)} (each takes ${value(gaze.look_seconds, ' s', 2)}, scoring ${value(gaze.score_ms, ' ms')} a picture) · `
-            + `look to cut ${value(gaze.react_seconds, ' s', 2)}${gaze.after_shown_seconds != null ? ` (${value(gaze.after_shown_seconds, ' s', 2)} after the programme showed the look)` : ''} · `
-            + `${value(gaze.switches_per_minute, '', 2)} cuts a minute, the eyes moved to another camera ${value(gaze.changes_per_minute, '', 2)} times a minute, ${gaze.held_back} held back as glances · `
-            + `looking at a camera ${gaze.looking_share == null ? '–' : Math.round(gaze.looking_share * 100) + '%'} of the time${scores ? ` · now: ${scores}` : ''}`));
-        }
-      }
-      const crowd = node('label', `${capital(words().crowd)} camera `);
-      const crowdPick = document.createElement('select');
-      for (const [value, text] of [['', 'none'], ...cameras.map(c => [c.id, c.name])]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.crowd_camera || '') === value; crowdPick.append(option); }
-      crowdPick.onchange = () => direct({ crowd_camera: crowdPick.value || null });
-      const every = document.createElement('input'); every.type = 'number'; every.min = 5; every.max = 3600; every.value = director.crowd_every_seconds;
-      const most = document.createElement('input'); most.type = 'number'; most.min = 2; most.max = 120; most.value = director.crowd_max_seconds;
-      const crowdSet = node('button', 'Set'); crowdSet.onclick = () => direct({ crowd_every_seconds: Number(every.value), crowd_max_seconds: Number(most.value) });
-      crowd.append(crowdPick, node('span', ` shown only when the ${words().crowd} is lively and ${director.event_mode?.speaking ? 'nobody is clearly the one to watch' : 'the stage is quiet'}, at most every `), every, node('span', ' s, for up to '), most, node('span', ' s '), crowdSet); settings.append(crowd);
-      if (director.sound) {
-        const sound = node('label', ''), soundBox = document.createElement('input'); soundBox.type = 'checkbox'; soundBox.checked = director.sound.enabled;
-        soundBox.onchange = () => direct({ audio_cues: soundBox.checked });
-        const heard = Object.entries(director.sound.heard || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, level]) => `${(director.instruments || []).find(i => i[0] === key)?.[1] || key} ${Math.round(level * 100)}%`);
-        sound.append(soundBox, node('span', ` ${words().listen ? words().listen : director.event_mode?.music === false ? `Listen to the room: laughter and applause favour the ${words().crowd} camera` : director.event_mode?.mode && director.event_mode.mode !== 'concert' ? 'Listen for which instrument or voice is to the fore, and favour its camera' : 'Listen for which instrument is to the fore, and favour its camera'}${director.sound.enabled || director.sound.desk?.leads ? (director.sound.enabled && director.sound.problem && !director.sound.desk?.leads ? ` · not listening: ${director.sound.problem}` : heard.length ? ` · hearing ${heard.join(', ')}` : ' · nothing clearly to the fore') : ''}${director.sound.solo ? ` · SOLO: ${(director.instruments || []).find(i => i[0] === director.sound.solo.instrument)?.[1] || director.sound.solo.instrument} for ${Math.round(director.sound.solo.seconds)} s` : ''}`)); settings.append(sound);
-        // The mixing desk's channels whose roles were confirmed at sound check (deskfore.py): each one's own level says how
-        // strongly its instrument plays, in place of the guess from the mixed sound. Shown once any channel carries one.
-        const desk = director.sound.desk, carried = Object.entries(desk?.names || {});
-        if (desk && (carried.length || desk.on === false)) {
-          const row = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = desk.on !== false;
-          box.onchange = () => direct({ audio_cues_from_desk: box.checked });
-          const named = key => (director.instruments || []).find(i => i[0] === key)?.[1] || key;
-          const state = desk.on === false ? '' : desk.leads ? ' · following the desk now' : ' · the desk is not being heard (Sound › Mixing desk)';
-          const waiting = desk.leads && desk.waiting?.length ? ` · channel${desk.waiting.length === 1 ? '' : 's'} ${desk.waiting.join(', ')} not heard playing yet` : '';
-          row.append(box, node('span', ` Hear each instrument from its own channel on the mixing desk, as confirmed at sound check${carried.length ? `: ${carried.map(([key, who]) => `${named(key)} ← ${who}`).join('; ')}` : ''}${state}${waiting}`));
-          settings.append(row);
-          // A camera linked to some of an instrument's channels follows those only (two guitarists, each their own camera).
-          const own = Object.entries(desk.own_names || {}).map(([id, keys]) => `${cameras.find(c => c.id === id)?.name || id} ← ${Object.entries(keys).map(([key, who]) => `${named(key)}: ${who}`).join('; ')}`);
-          settings.append(node('small', own.length ? `Each its own: ${own.join(' · ')}. Only the camera whose channels play out takes the solo.`
-            : 'Two players of one instrument (two guitarists)? Which camera shows whose channel is worked out by watching each picture move as each channel plays (Sound › Mixing desk); until then both cameras follow both.'));
-        }
-        // Not listening for want of something installable: the AI assistance panel has the steps, with buttons or commands.
-        if (director.sound.enabled && director.sound.problem && role === 'admin') {
-          const fix = node('button', 'Set up listening…');
-          fix.onclick = () => { const panel = document.querySelector('#ai-setup'); panel?.querySelectorAll('details').forEach(d => { d.open = true; }); panel?.scrollIntoView({ block: 'start' }); };
-          settings.append(fix);
-        }
-      }
-      if (aiOff) {
-        for (const element of [...settings.children].slice(aiFrom)) element.hidden = true;
-        settings.append(node('p', 'AI assistance is off (No AI): shots are chosen by hand, on Stage Shots or by timed rotation, and the safety rules still cut away from a camera that breaks. The model, zoom, listening and following the performer’s eyes come with Standard or Plus AI: see AI assistance above.'));
-      } else settings.append(node('small', `What each camera shows${director.event_mode?.music === false ? '' : ', and how it zooms during a solo,'} are set on the Cameras page.`));
-      if (director.talk && director.event_mode?.speaking) {
-        // Who is talking, from each person's own microphone on a mixer (talk.py): the cameras are given their channel on the Cameras page.
-        const talk = director.talk, row = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = talk.switched_on;
-        box.onchange = () => direct({ talk: { enabled: box.checked } });
-        const who = talk.speaking?.length ? ` · talking: ${talk.speaking.map(named).join(', ')}` : talk.crosstalk ? ' · several talking at once: the wide shot' : talk.enabled && !talk.problem ? ` · nobody talking for ${Math.round(talk.silent_seconds)} s` : '';
-        const why = !talk.switched_on ? '' : !talk.device ? ' · give the mixer’s sound device below' : !Object.keys(talk.mics || {}).length ? ' · give each camera its microphone’s channel on the Cameras page' : talk.problem ? ` · not listening: ${talk.problem}` : '';
-        row.append(box, node('span', ` Switch to whoever is talking, from each person’s microphone on the mixer${why}${who}`)); settings.append(row);
-        const deviceRow = node('label', 'Mixer’s sound device '), device = document.createElement('input'); device.type = 'text'; device.size = 28; device.value = talk.device || ''; device.placeholder = 'for example RODECaster Pro II'; device.spellcheck = false;
-        const deviceSet = node('button', 'Set'); deviceSet.onclick = () => direct({ talk: { device: device.value.trim() } });
-        deviceRow.append(device, deviceSet); settings.append(deviceRow);
-        const levels = Object.entries(talk.levels || {}).map(([channel, db]) => `${channel}: ${Math.round(db)} dB`).join(' · ');
-        settings.append(node('small', `A mixer or audio interface that gives the computer each microphone on its own channel. Without one, the model rates whoever is visibly speaking${director.event_mode?.mode === 'worship' ? ', and in a service the sound of speech favours the pastor’s and readers’ cameras' : ''}.${levels ? ` Levels now: ${levels}.` : ''}`));
-      }
-      const turn = node('label', ''); const turnBox = document.createElement('input'); turnBox.type = 'checkbox'; turnBox.checked = director.rotate; turnBox.onchange = () => direct({ rotate: turnBox.checked });
-      turn.append(turnBox, node('span', ` With no model choosing, rotate through the cameras by the clock (${director.min_shot_seconds}–${director.max_shot_seconds} s each)`)); settings.append(turn);
-      const lengths = node('label', 'Shot length, seconds: shortest ');
-      const shortest = document.createElement('input'); shortest.type = 'number'; shortest.min = 2; shortest.max = 600; shortest.value = director.min_shot_seconds;
-      const longest = document.createElement('input'); longest.type = 'number'; longest.min = 2; longest.max = 600; longest.value = director.max_shot_seconds;
-      const set = node('button', 'Set'); set.onclick = () => direct({ min_shot_seconds: Number(shortest.value), max_shot_seconds: Number(longest.value) });
-      lengths.append(shortest, node('span', ' longest '), longest, set); settings.append(lengths);
-      // With the model choosing, the longest length above does not apply: this does.
-      const stayRow = node('label', 'With the model choosing, move on after at most ');
-      const stay = document.createElement('input'); stay.type = 'number'; stay.min = 0; stay.max = 600; stay.value = director.max_stay_seconds || 0; stay.setAttribute('aria-label', 'Longest shot with the model, seconds');
-      const staySet = node('button', 'Set'); staySet.onclick = () => direct({ max_stay_seconds: Number(stay.value) });
-      stayRow.append(stay, node('span', ' s '), staySet);
-      settings.append(stayRow, node('small', director.max_stay_seconds ? ` Then it cuts to the best other camera with a picture, unless the shot on air is the only one the model rates worth showing.` : ' 0: it stays on a shot until the model rates another clearly better, however long that takes.'));
-      if (!aiOff && !director.ai_why_not && !director.cameras_told) { const untold = node('p', 'The model has not been told what any camera shows (Cameras page), so it rates them by your wishes alone and may find little worth cutting to.'); untold.className = 'recording-warning'; settings.append(untold); }
       const recording = director.recording;
-      const record = node('button', recording ? 'Stop recording programme' : 'Record programme to file'); record.className = recording ? 'danger' : 'primary';
-      // Starting asks first whether what the programme is set to be made of is there (concert.startChecked, startcheck.py).
-      record.onclick = async () => {
-        if (!recording) return concert.startChecked('record', anyway => direct({ record: true, ...(anyway ? { anyway: true } : {}) }));
-        if (await concert.sure('Stop recording the programme? The file is finished and checked.', { ok: 'Stop recording', danger: true })) direct({ record: false });
-      };
-      const recordRow = node('p', ''); recordRow.append(record, node('span', recording ? ` Recording: ${clock(recording.seconds)} · ${(recording.bytes / 1048576).toFixed(0)} MiB · ${recording.cuts} shot${recording.cuts === 1 ? '' : 's'} logged` : (director.recorder === 'engine' ? ` Saves the programme engine’s programme into ${director.folder} (OBS stays idle)` : ` Saves what OBS is showing into ${director.folder}`)));
-      if (recording) recordRow.className = 'activity running'; program.append(recordRow);
       if (recording && words().step && !director.recipe) {        // with a recipe loaded, its own Next step does this (recipe.js)
         // A step of the recipe, marked as it begins: "Step N: <text>" in the cut log, and markers in the edit (also the S key).
         const next = (recording.step_count || 0) + 1, mark = node('button', `Mark ${words().step} ${next}`); mark.id = 'mark-step'; mark.title = 'Shortcut: S';
@@ -1622,22 +1555,34 @@ async function drawAll() {
           if (got) direct({ step: (got.text || '').trim().slice(0, 120) });
         };
         const steps = (recording.steps || []).map(step => `${step.number}: ${step.text || '—'} at ${clock(step.offset_seconds)}`).join(' · ');
-        const stepRow = node('p', ''); stepRow.append(mark, node('span', steps ? ` Marked: ${steps}` : ' Mark each step as it begins: the editor finds it in the cut log and as markers beside the camera files.')); program.append(stepRow);
+        const stepRow = node('p', ''); stepRow.append(mark, node('span', steps ? ` Marked: ${steps}` : ' Mark each step as it begins: the editor finds it in the cut log and as markers beside the camera files.')); line.append(stepRow);
       }
-      const last = director.finished[director.finished.length - 1];
-      if (last) { const line = node('p', last.ok ? `Last recording: ${last.file} · ${clock(last.seconds)} · ${(last.bytes / 1048576).toFixed(0)} MiB · ${last.video}${last.audio ? ` + ${last.audio} sound` : ' · NO SOUND TRACK'} · ${last.cuts} shot${last.cuts === 1 ? '' : 's'} in its cut log` : `Last recording has a problem: ${last.detail} (${last.file})`); line.className = last.ok && last.audio ? 'activity done' : 'recording-warning'; program.append(line); }
+    });
+    // Details: what is read now and then in a show, not acted on. What warns in it is counted on its heading.
+    await paint(document.querySelector('#program-details'), director, async program => {
+      const recording = director.recording, last = director.finished[director.finished.length - 1];
+      const recordRow = node('p', recording ? `Recording: ${clock(recording.seconds)} · ${(recording.bytes / 1048576).toFixed(0)} MiB · ${recording.cuts} shot${recording.cuts === 1 ? '' : 's'} logged`
+        : director.recorder === 'engine' ? `Record show saves the programme engine’s programme into ${director.folder} (OBS stays idle)` : `Record show saves what OBS is showing into ${director.folder}`);
+      if (recording) recordRow.className = 'activity running'; program.append(recordRow);
+      if (last) {
+        const line = node('p', last.ok ? `Last recording: ${last.file} · ${clock(last.seconds)} · ${(last.bytes / 1048576).toFixed(0)} MiB · ${last.video}${last.audio ? ` + ${last.audio} sound` : ' · NO SOUND TRACK'} · ${last.cuts} shot${last.cuts === 1 ? '' : 's'} in its cut log` : `Last recording has a problem: ${last.detail} (${last.file})`); line.className = last.ok && last.audio ? 'activity done' : 'recording-warning'; program.append(line);
+        // Each camera's own file of a recording, and the edit of them, are with the recordings.
+        const more = node('p', ''), link = document.createElement('a'); link.href = concert.at('/recordings'); link.textContent = `Programme recordings${last.camera_files ? ', with each camera’s own file and the edit (EDL)' : ''} →`; more.append(link); program.append(more);
+      }
+      // The outgoing stream: OBS's own, to whatever service is set up in OBS, or while the programme comes from the
+      // programme engine, the engine's (concert.streamWords).
+      const stream = concert.streamWords(director), streamRow = node('p', stream.live ? `${stream.line.trim()} for ${clock(stream.seconds)}${stream.reconnecting ? ' · RECONNECTING' : ''}` : `${stream.line.trim()}.`);
+      if (stream.live) streamRow.className = stream.reconnecting ? 'recording-warning' : 'activity running'; program.append(streamRow);
       // A shot held a long while, said plainly with the director's reason.
       if (director.holding) {
         const h = director.holding, minutes = Math.floor(h.seconds / 60), seconds = h.seconds % 60;
         const line = node('p', `Holding ${h.camera_id ? named(h.camera_id) : `“${h.scene}”`} for ${minutes ? `${minutes} min ` : ''}${seconds} s${h.reason ? `: ${h.reason}` : ''}.${director.max_stay_seconds ? '' : ' Set “move on after at most” on the Director page to limit this.'}`);
         line.className = 'recording-warning'; program.append(line);
       }
-      // Each camera's own file of a recording, and the edit of them, are with the recordings.
-      if (last) { const more = node('small', ' '); const link = document.createElement('a'); link.href = '/recordings'; link.textContent = `Programme recordings${last.camera_files ? ', with each camera’s own file and the edit (EDL)' : ''} →`; more.append(link); program.append(more); }
       const cut = director.cuts[director.cuts.length - 1];
-      if (cut) program.append(node('small', `Last cut ${new Date(cut.at * 1000).toLocaleTimeString()}, ${cut.pair ? `split of ${listed(cut.pair.map(named))}` : cut.camera_id ? named(cut.camera_id) : `scene “${cut.scene}”`}: ${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}.`));
+      if (cut) program.append(node('p', `Last cut ${new Date(cut.at * 1000).toLocaleTimeString()}, ${cut.pair ? `split of ${listed(cut.pair.map(named))}` : cut.camera_id ? named(cut.camera_id) : `scene “${cut.scene}”`}: ${cut.reason}${cut.by === 'ai' && !/\bmodel\b/.test(cut.reason || '') ? ', chosen by the model' : ''}.`));
       const held = (director.stays || [])[(director.stays || []).length - 1];
-      if (held && (!cut || held.at > cut.at)) program.append(node('small', `Last look ${new Date(held.at * 1000).toLocaleTimeString()}: ${held.reason}.`));
+      if (held && (!cut || held.at > cut.at)) program.append(node('p', `Last look ${new Date(held.at * 1000).toLocaleTimeString()}: ${held.reason}.`));
       if (concert.shots(director) === 'ai' && director.looked) {
         // Look-ahead, camera by camera: whose pictures the model is seeing early, and for any that are not, since when and why.
         const phoneless = id => cameras.find(c => c.id === id)?.kind === 'network';       // a network camera is only ever seen through OBS
@@ -1665,43 +1610,247 @@ async function drawAll() {
         if (room && room.empty) program.append(node('small', `The room is empty: every camera rated 0 for ${clock(room.nobody_for_seconds || 0)}, so the model is asked only every ${room.every_seconds} s and the shots go round without it.`));
         else if (room && room.woke && nowSeconds - room.woke.at < 60) program.append(node('small', `The room woke ${Math.round(nowSeconds - room.woke.at)} s ago (${room.woke.why}): the model is asked at full pace again.`));
       }
-      // The outgoing stream: OBS's own, to whatever service is set up in OBS, or while the programme comes from the
-      // programme engine, the engine's (phase 3 step 2; concert.streamWords).
-      const streamSaid = concert.streamWords(director), live = streamSaid.live;
-      const stream = node('button', live ? streamSaid.stop : streamSaid.start); stream.className = live ? 'danger' : 'primary';
-      stream.onclick = async () => {
-        if (!live) return concert.startChecked('stream', anyway => direct({ stream: true, ...(anyway ? { anyway: true } : {}) }), () => concert.sure(streamSaid.ask, { ok: streamSaid.start }));
-        if (await concert.sure(streamSaid.askStop, { ok: streamSaid.stop, danger: true })) direct({ stream: false });
+      // The bar's shot switch, in words: each of its choices, the one in use marked, and what stops the AI.
+      const shots = concert.shots(director), memory = director.model_keeper?.local && director.model_keeper.frees
+        ? director.model_keeper.state === 'stopped' ? ' The model is stopped and its graphics memory is free: switching to AI loads it again, which takes up to 90 s.'
+        : director.model_keeper.stops_in != null ? ` The model stops in about ${Math.max(1, Math.ceil(director.model_keeper.stops_in / 60))} min to free its graphics memory, unless the AI is switched on again.` : '' : '';
+      program.append(node('h3', 'Who chooses the shots'));
+      const modes = node('ul', ''); modes.className = 'shot-modes';
+      for (const [value, word, about] of [['hand', 'By hand', 'The shot changes only when someone cuts: a picture above, the Stage map, a key or a called-out shot. The model is not asked.'],
+        ['rules', 'Rules', `Cut automatically every ${director.min_shot_seconds}–${director.max_shot_seconds} s without the model: timed rotation, whoever is talking, and the safety rules. The model is not asked.`],
+        ['ai', 'AI', `Only the model changes the shot: a camera stays on air for as long as it is rated best${director.max_stay_seconds ? `, up to ${director.max_stay_seconds} s` : ''}. The rules keep a camera with no picture off air, and choose while the model is slow or loading.`]]) {
+        if (value === 'ai' && (!director.ai_tier || director.ai_tier === 'none')) continue;       // No AI: the bar has no such choice
+        const item = node('li', ''); item.append(node('strong', `${word}${value === shots ? ' (now)' : ''}: `), node('span', about + (value === shots && value !== 'ai' ? memory : '') + (value === 'ai' && director.ai_why_not ? ` The AI cannot choose yet: ${director.ai_why_not}.` : ''))); modes.append(item);
+      }
+      program.append(modes);
+      const warns = program.querySelectorAll('.recording-warning').length;
+      foldSaid('#show-details', warns ? `${warns} thing${warns === 1 ? '' : 's'} to look at` : 'last recording, last cut, look-ahead', !!warns);
+    });
+    // How the shots are chosen: the Director page.
+    const settings = document.querySelector('#director-settings');
+    if (part === '/director') document.querySelector('#ai-fold').hidden = role !== 'admin';       // its panel is the administrator's (ai.js)
+    await paint([settings, document.querySelector('#looks-settings'), document.querySelector('#model-settings')], director, async (settings, looks, modelled) => {
+      settings.replaceChildren(node('h2', 'How shots are chosen'));
+      const post = body => api('/api/director', { method: 'POST', body: JSON.stringify(body) });
+      // A list or a tick box, saved as it is chosen, in the row it is put in.
+      const row = (into, key, label) => { const made = settingRow(label, key); into.append(made); return made; };
+      const chosen = (key, body) => saveSetting(key, () => post(body));
+      // At No AI (AI assistance, ai.py) there is no model: what needs one is left off, and the page says so.
+      const aiOff = director.ai_tier === 'none';
+      const number = (value, min, max, label) => { const field = document.createElement('input'); field.type = 'number'; field.min = min; field.max = max; field.step = 'any'; field.value = value; if (label) field.setAttribute('aria-label', label); return field; };
+      const lengths = node('label', 'Shot length, seconds: shortest '), shortest = number(director.min_shot_seconds, 2, 600, 'Shortest shot, seconds'), longest = number(director.max_shot_seconds, 2, 600, 'Longest shot, seconds');
+      savedTyped('shot_lengths', [shortest, longest], ([least, most]) => post({ min_shot_seconds: Number(least), max_shot_seconds: Number(most) }), { check: ([least, most]) => Number(least) > Number(most) ? 'the shortest shot cannot be longer than the longest.' : '' });
+      lengths.append(shortest, node('span', ' longest '), longest); row(settings, 'shot_lengths', lengths);
+      // With the model choosing, the longest length above does not apply: this does.
+      if (!aiOff) {
+        const stayRow = node('label', 'With the model choosing, move on after at most '), stay = number(director.max_stay_seconds || 0, 0, 600, 'Longest shot with the model, seconds');
+        savedTyped('max_stay_seconds', [stay], ([most]) => post({ max_stay_seconds: Number(most) }));
+        stayRow.append(stay, node('span', ' s ')); row(settings, 'max_stay_seconds', stayRow);
+        settings.append(node('small', director.max_stay_seconds ? 'Then it cuts to the best other camera with a picture, unless the shot on air is the only one the model rates worth showing.' : '0: it stays on a shot until the model rates another clearly better, however long that takes.'));
+      }
+      const fallback = node('label', 'Default shot, used when the model is not answering or the camera on air loses its picture ');
+      const pick = document.createElement('select');
+      for (const [value, text] of [['', 'none: stay on the current shot'], ...(director.scenes || []).map(scene => [scene, scene])]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.default_shot || '') === value; pick.append(option); }
+      pick.onchange = () => chosen('default_shot', { default_shot: pick.value || null });
+      fallback.append(pick); row(settings, 'default_shot', fallback);
+      if (director.default_shot && !(director.scenes || []).includes(director.default_shot)) { const gone = node('p', `The default shot “${director.default_shot}” is not a scene in OBS any more, so there is no fallback.`); gone.className = 'recording-warning'; settings.append(gone); }
+      // Favoured split screens: taken by the director whenever both cameras are worth showing (director.py favoured_pair).
+      const pairs = [], seenPairs = new Set();
+      for (const members of Object.values(director.splits || {})) { if (members.length !== 2) continue; const key = [...members].sort().join('|'); if (!seenPairs.has(key)) { seenPairs.add(key); pairs.push([...members]); } }
+      const favoured = new Set((director.favoured_splits || []).map(pair => [...pair].sort().join('|')));
+      if (pairs.length) {
+        const box = document.createElement('fieldset'); box.className = 'favoured-splits';
+        box.append(node('legend', 'Favoured split screens'));
+        for (const pair of pairs) {
+          const key = [...pair].sort().join('|'), line = node('label', ''), tick = document.createElement('input'); tick.type = 'checkbox'; tick.checked = favoured.has(key);
+          tick.onchange = () => { const next = new Set(favoured); if (tick.checked) next.add(key); else next.delete(key); chosen(`favoured:${key}`, { favoured_splits: [...next].map(k => k.split('|')) }); };
+          line.append(tick, node('span', ` ${pair.map(named).join(' and ')} side by side`)); row(box, `favoured:${key}`, line);
+        }
+        box.append(node('small', `With the model choosing, a ticked pair goes on air whenever both cameras show someone and no other camera is clearly better, without waiting for the model to ask. It stays a shot’s length at most (${director.max_shot_seconds || 18} s) unless the model wants it longer, then rests for 30 s.`));
+        looks.append(box);
+      }
+      // The model's, down to who is talking: left off at No AI.
+      if (!aiOff) {
+      const zoom = node('label', ''); const zoomBox = document.createElement('input'); zoomBox.type = 'checkbox'; zoomBox.checked = director.zoom; zoomBox.disabled = !!director.ai_why_not;      // set before the show: it works while the switch is at AI
+      zoomBox.onchange = () => chosen('zoom', { zoom: zoomBox.checked });
+      zoom.append(zoomBox, node('span', ` Let the model zoom in on the performer${director.zoom && director.zoomed > 1 ? ` · on air at ${director.zoomed}×${director.on_air && director.lenses?.[director.on_air]?.lens?.startsWith('telephoto') ? ' through the telephoto' : ''}` : ''}`)); row(settings, 'zoom', zoom);
+      // How far it may go: never fewer than this many rows of the camera's real picture, so the picture stays sharp.
+      const least = Number(director.zoom_least_height) || 720;
+      const leastRow = node('label', 'A zoom never shows less than ');
+      const leastPick = document.createElement('select'); leastPick.disabled = !director.zoom; leastPick.setAttribute('aria-label', 'Least of the camera’s picture a zoom shows');
+      for (const rows of [720, 1080, 1440]) { const option = document.createElement('option'); option.value = rows; option.textContent = `${rows}p`; option.selected = rows === least; leastPick.append(option); }
+      leastPick.onchange = () => chosen('zoom_least_height', { zoom_least_height: Number(leastPick.value) });
+      // What that allows from each size of camera (at most 3×; a zoom of less than about 1.1× is not made at all).
+      const reach = rows => { const times = Math.min(3, (rows - Math.ceil(rows * 16 / 1080) - 2) / least);      // less the timing strip, as framing() does
+        return times < 1.12 ? `none from ${rows === 2160 ? '4K' : `${rows}p`}` : `up to ${+times.toFixed(2)}× from ${rows === 2160 ? 'a 4K camera' : `${rows}p`}`; };
+      leastRow.append(leastPick, node('span', ` of the camera’s real picture: ${[2160, 1440, 1080].map(reach).join(', ')}. Higher keeps the picture sharper and zooms less.`));
+      row(looks, 'zoom_least_height', leastRow);
+      const focus = node('label', 'Zoom in on ');
+      const focusPick = document.createElement('select'); focusPick.disabled = !director.zoom;
+      for (const [value, text] of [['person', 'the whole person (zooms least)'], ['waist', 'head to waist'], ['chest', 'head and chest'], ['face', 'the face (zooms most)'], ['chest_only', 'the chest'], ['hips', 'the waist and hips'], ['hands', 'the hands'], ['face_hands', 'the face and hands together']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.zoom_focus || 'person') === value; focusPick.append(option); }
+      focusPick.onchange = () => chosen('zoom_focus', { zoom_focus: focusPick.value });
+      focus.append(focusPick); row(settings, 'zoom_focus', focus);
+      // A list of numbers to choose from, with the one set now among them even when it is not one of the usual.
+      const picker = (label, values, now, said, act) => {
+        const pick = document.createElement('select'); pick.setAttribute('aria-label', label);
+        for (const v of [...new Set([...values, ...(now == null ? [] : [Number(now)])])].sort((a, b) => a - b)) { const option = document.createElement('option'); option.value = v; option.textContent = said(v); option.selected = v === Number(now); pick.append(option); }
+        pick.onchange = () => act(Number(pick.value)); return pick;
       };
-      const streamRow = node('p', ''); streamRow.append(stream, node('span', live ? `${streamSaid.line} for ${clock(streamSaid.seconds)}${streamSaid.reconnecting ? ' · RECONNECTING' : ''}` : streamSaid.line));
-      if (live) streamRow.className = streamSaid.reconnecting ? 'recording-warning' : 'activity running'; program.append(streamRow);
+      // The model and OBS share one graphics chip (modelpace.py): rest the model while OBS draws frames late because of it.
+      if (director.pace && director.pace.watching && director.ai_tier !== 'none') {
+        const pace = director.pace, paceRow = node('label', ''), paceBox = document.createElement('input'); paceBox.type = 'checkbox'; paceBox.checked = pace.easing;
+        paceBox.onchange = () => chosen('ease_for_obs', { ease_for_obs: paceBox.checked });
+        const resting = pace.eased ? ` · resting ${pace.rest_per_second_of_work} s for each second it works${pace.at_most ? ' (the most allowed)' : ''}` : '';
+        paceRow.append(paceBox, node('span', ` Rest the model while OBS draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); row(modelled, 'ease_for_obs', paceRow);
+        // How far the easing may go: the share of frames the model's work may make late, and the longest rest.
+        const limits = node('label', 'Allow ');
+        const allowPick = picker('Share of frames the model may make late', [0.5, 1, 2, 5], pace.allowed_percent, v => `${v}%`, v => chosen('ease_limits', { ease_late_percent: v }));
+        const mostPick = picker('Longest rest for each second of work', [1, 2, 3, 4, 6], pace.most_rest, v => `${v} s`, v => chosen('ease_limits', { ease_most_rest: v }));
+        allowPick.disabled = mostPick.disabled = !pace.easing;
+        limits.append(allowPick, node('span', ' of frames late from the model’s work, resting it at most '), mostPick, node('span', ' for each second it works.')); row(modelled, 'ease_limits', limits);
+      }
+      // The model's pace by hand (modelpace.py): a rest after every answer whatever OBS or the engine is drawing, the two
+      // kinds of question taking turns, and the width of the pictures it is shown (smaller is fewer tokens, less of the chip).
+      if (director.pace && director.ai_tier !== 'none') {
+        const pace = director.pace;
+        const restRow = node('label', 'Rest the model ');
+        restRow.append(picker('Rest after each answer', [0, 0.5, 1, 1.5, 2, 3, 5], pace.rest_seconds, v => v ? `${v} s` : 'not at all', v => chosen('ai_rest_seconds', { ai_rest_seconds: v })),
+          node('span', ' after each answer, whatever the programme is drawing (each question takes about a second or two).')); row(modelled, 'ai_rest_seconds', restRow);
+        const turnsRow = node('label', ''), turnsBox = document.createElement('input'); turnsBox.type = 'checkbox'; turnsBox.checked = pace.one_at_a_time;
+        turnsBox.onchange = () => chosen('ai_one_at_a_time', { ai_one_at_a_time: turnsBox.checked });
+        turnsRow.append(turnsBox, node('span', ' Ask the model one thing at a time (shot ratings and zooms take turns; always so while it rests)')); row(modelled, 'ai_one_at_a_time', turnsRow);
+        const widthRow = node('label', 'Show the model pictures ');
+        widthRow.append(picker('Width of the pictures the model is shown', [320, 384, 448, 512, 640], pace.frame_width, v => `${v} wide`, v => chosen('ai_frame_width', { ai_frame_width: v })),
+          node('span', ': smaller is quicker and lighter on the graphics chip, but the model sees less.')); row(modelled, 'ai_frame_width', widthRow);
+        // An empty room (director.py stage_quiet): every camera rated 0 for a while, and the model is asked only now and then.
+        const empty = pace.empty_room;
+        if (empty) {
+          const emptyRow = node('label', 'When every camera has been rated 0 for ');
+          emptyRow.append(picker('How long every camera is rated 0 before the room is taken as empty', [0, 30, 60, 120, 300], empty.after_seconds, v => v ? (v < 120 ? `${v} s` : `${v / 60} min`) : 'off: always full pace', v => chosen('ai_empty_after_seconds', { ai_empty_after_seconds: v })),
+            node('span', ', ask the model only every '),
+            picker('Seconds between two ratings in an empty room', [8, 10, 12, 15, 20, 30], empty.every_seconds, v => `${v} s`, v => chosen('ai_empty_after_seconds', { ai_empty_every_seconds: v })),
+            node('span', `: the shots still go round, and anything heard or seen of someone brings it back at once.${empty.empty ? ' The room is empty now.' : empty.awake_by ? ` Not empty: ${empty.awake_by}.` : ''}`));
+          row(modelled, 'ai_empty_after_seconds', emptyRow);
+        }
+      }
+      // Following the performer's eyes: the camera they look into goes on air. Scored on this computer from the phones' pictures.
+      if (director.gaze) {
+        const gaze = director.gaze, gazeRow = node('label', ''), gazeBox = document.createElement('input'); gazeBox.type = 'checkbox'; gazeBox.checked = gaze.enabled;
+        gazeBox.onchange = () => chosen('gaze', { gaze: gazeBox.checked });
+        const looked = gaze.camera ? ` · looking at ${named(gaze.camera)}` : gaze.enabled && gaze.minutes != null ? ' · not looking at any camera: the other choices apply' : '';
+        gazeRow.append(gazeBox, node('span', ` Cut to the camera the performer is looking at${gaze.enabled && gaze.problem ? ` · not working: ${gaze.problem}` : looked}`)); row(looks, 'gaze', gazeRow);
+        const holdRow = node('label', 'Keep a shot the eyes chose at least ');
+        const hold = number(director.gaze_min_hold_seconds, 0.5, 60, 'Least time on air for a shot chosen by gaze, seconds'); hold.disabled = !gaze.enabled;
+        savedTyped('gaze_min_hold_seconds', [hold], ([least]) => post({ gaze_min_hold_seconds: Number(least) }));
+        holdRow.append(hold, node('span', ' s, so a glance does not cut ')); row(looks, 'gaze_min_hold_seconds', holdRow);
+        // A look into a camera ends the hold on a chosen shot: the host brings the camera back to them with no call.
+        const overRow = node('label', 'A new look into a camera ends the hold '), over = document.createElement('select'); over.disabled = !gaze.enabled;
+        for (const [value, text] of [['off', 'never: a chosen shot is held its full time'], ['calls', 'after a called-out shot (“cut to the stove”)'], ['all', 'after any chosen shot, called or by hand']]) { const o = node('option', text); o.value = value; o.selected = (director.gaze_overrides || 'off') === value; over.append(o); }
+        over.onchange = () => chosen('gaze_overrides', { gaze_overrides: over.value });
+        overRow.append(over); row(looks, 'gaze_overrides', overRow);
+        looks.append(node('small', 'Only a look that begins after the shot was chosen counts, so looking into the camera while calling a shot does not undo the call. By default after called-out shots in Cooking and Creator Studio, never elsewhere.'));
+        if (gaze.enabled && gaze.minutes != null) {
+          // How well the cut follows the eyes, over the last few minutes.
+          const value = (v, unit, digits = 1) => v == null ? '–' : `${Number(v).toFixed(digits)}${unit}`;
+          const scores = Object.entries(gaze.scores || {}).map(([id, s]) => `${named(id)} ${s.face ? Math.round(s.score * 100) + '%' : 'no face'}`).join(', ');
+          looks.append(node('small', `Over the last ${gaze.minutes} min: a look every ${value(gaze.every_seconds, ' s', 2)} (each takes ${value(gaze.look_seconds, ' s', 2)}, scoring ${value(gaze.score_ms, ' ms')} a picture) · `
+            + `look to cut ${value(gaze.react_seconds, ' s', 2)}${gaze.after_shown_seconds != null ? ` (${value(gaze.after_shown_seconds, ' s', 2)} after the programme showed the look)` : ''} · `
+            + `${value(gaze.switches_per_minute, '', 2)} cuts a minute, the eyes moved to another camera ${value(gaze.changes_per_minute, '', 2)} times a minute, ${gaze.held_back} held back as glances · `
+            + `looking at a camera ${gaze.looking_share == null ? '–' : Math.round(gaze.looking_share * 100) + '%'} of the time${scores ? ` · now: ${scores}` : ''}`));
+        }
+      }
+      const crowd = node('label', `${capital(words().crowd)} camera `);
+      const crowdPick = document.createElement('select');
+      for (const [value, text] of [['', 'none'], ...cameras.map(c => [c.id, c.name])]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.crowd_camera || '') === value; crowdPick.append(option); }
+      crowdPick.onchange = () => chosen('crowd_camera', { crowd_camera: crowdPick.value || null });
+      const every = number(director.crowd_every_seconds, 5, 3600, 'At most every, seconds'), most = number(director.crowd_max_seconds, 2, 120, 'For up to, seconds');
+      savedTyped('crowd_times', [every, most], ([apart, long]) => post({ crowd_every_seconds: Number(apart), crowd_max_seconds: Number(long) }));
+      crowd.append(crowdPick); row(settings, 'crowd_camera', crowd);
+      const crowdTimes = node('label', `Shown only when the ${words().crowd} is lively and ${director.event_mode?.speaking ? 'nobody is clearly the one to watch' : 'the stage is quiet'}, at most every `);
+      crowdTimes.append(every, node('span', ' s, for up to '), most, node('span', ' s ')); row(settings, 'crowd_times', crowdTimes);
+      if (director.sound) {
+        const sound = node('label', ''), soundBox = document.createElement('input'); soundBox.type = 'checkbox'; soundBox.checked = director.sound.enabled;
+        soundBox.onchange = () => chosen('audio_cues', { audio_cues: soundBox.checked });
+        const heard = Object.entries(director.sound.heard || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([key, level]) => `${(director.instruments || []).find(i => i[0] === key)?.[1] || key} ${Math.round(level * 100)}%`);
+        sound.append(soundBox, node('span', ` ${words().listen ? words().listen : director.event_mode?.music === false ? `Listen to the room: laughter and applause favour the ${words().crowd} camera` : director.event_mode?.mode && director.event_mode.mode !== 'concert' ? 'Listen for which instrument or voice is to the fore, and favour its camera' : 'Listen for which instrument is to the fore, and favour its camera'}${director.sound.enabled || director.sound.desk?.leads ? (director.sound.enabled && director.sound.problem && !director.sound.desk?.leads ? ` · not listening: ${director.sound.problem}` : heard.length ? ` · hearing ${heard.join(', ')}` : ' · nothing clearly to the fore') : ''}${director.sound.solo ? ` · SOLO: ${(director.instruments || []).find(i => i[0] === director.sound.solo.instrument)?.[1] || director.sound.solo.instrument} for ${Math.round(director.sound.solo.seconds)} s` : ''}`)); row(looks, 'audio_cues', sound).dataset.fix = 'listening';
+        // The mixing desk's channels whose roles were confirmed at sound check (deskfore.py): each one's own level says how
+        // strongly its instrument plays, in place of the guess from the mixed sound. Shown once any channel carries one.
+        const desk = director.sound.desk, carried = Object.entries(desk?.names || {});
+        if (desk && (carried.length || desk.on === false)) {
+          const line = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = desk.on !== false;
+          box.onchange = () => chosen('audio_cues_from_desk', { audio_cues_from_desk: box.checked });
+          const named = key => (director.instruments || []).find(i => i[0] === key)?.[1] || key;
+          const state = desk.on === false ? '' : desk.leads ? ' · following the desk now' : ' · the desk is not being heard (Sound › Mixing desk)';
+          const waiting = desk.leads && desk.waiting?.length ? ` · channel${desk.waiting.length === 1 ? '' : 's'} ${desk.waiting.join(', ')} not heard playing yet` : '';
+          line.append(box, node('span', ` Hear each instrument from its own channel on the mixing desk, as confirmed at sound check${carried.length ? `: ${carried.map(([key, who]) => `${named(key)} ← ${who}`).join('; ')}` : ''}${state}${waiting}`));
+          row(looks, 'audio_cues_from_desk', line);
+          // A camera linked to some of an instrument's channels follows those only (two guitarists, each their own camera).
+          const own = Object.entries(desk.own_names || {}).map(([id, keys]) => `${cameras.find(c => c.id === id)?.name || id} ← ${Object.entries(keys).map(([key, who]) => `${named(key)}: ${who}`).join('; ')}`);
+          looks.append(node('small', own.length ? `Each its own: ${own.join(' · ')}. Only the camera whose channels play out takes the solo.`
+            : 'Two players of one instrument (two guitarists)? Which camera shows whose channel is worked out by watching each picture move as each channel plays (Sound › Mixing desk); until then both cameras follow both.'));
+        }
+        // Not listening for want of something installable: the AI assistance panel has the steps, with buttons or commands.
+        if (director.sound.enabled && director.sound.problem && role === 'admin') {
+          const fix = node('button', 'Set up listening…');
+          fix.onclick = () => { document.querySelector('#ai-setup').querySelectorAll('details').forEach(d => { d.open = true; }); concert.reveal('#ai-setup'); };
+          looks.append(fix);
+        }
+      }
+      } else settings.append(node('p', `AI assistance is off (No AI): shots are chosen by hand, on the Live page or by timed rotation, and the safety rules still cut away from a camera that breaks. The model, zoom, listening and following the performer’s eyes come with Standard or Plus AI${role === 'admin' ? ': see AI set-up below' : ''}.`));
+      if (director.talk && director.event_mode?.speaking) {
+        // Who is talking, from each person's own microphone on a mixer (talk.py): the cameras are given their channel on the Cameras page.
+        const talk = director.talk, line = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = talk.switched_on;
+        box.onchange = () => chosen('talk', { talk: { enabled: box.checked } });
+        const who = talk.speaking?.length ? ` · talking: ${talk.speaking.map(named).join(', ')}` : talk.crosstalk ? ' · several talking at once: the wide shot' : talk.enabled && !talk.problem ? ` · nobody talking for ${Math.round(talk.silent_seconds)} s` : '';
+        const why = !talk.switched_on ? '' : !talk.device ? ' · give the mixer’s sound device below' : !Object.keys(talk.mics || {}).length ? ' · give each camera its microphone’s channel on the Cameras page' : talk.problem ? ` · not listening: ${talk.problem}` : '';
+        line.append(box, node('span', ` Switch to whoever is talking, from each person’s microphone on the mixer${why}${who}`)); row(looks, 'talk', line);
+        const deviceRow = node('label', 'Mixer’s sound device '), device = document.createElement('input'); device.type = 'text'; device.size = 28; device.value = talk.device || ''; device.placeholder = 'for example RODECaster Pro II'; device.spellcheck = false;
+        savedTyped('talk_device', [device], ([name]) => post({ talk: { device: name.trim() } }));
+        deviceRow.append(device); row(looks, 'talk_device', deviceRow);
+        const levels = Object.entries(talk.levels || {}).map(([channel, db]) => `${channel}: ${Math.round(db)} dB`).join(' · ');
+        looks.append(node('small', `A mixer or audio interface that gives the computer each microphone on its own channel. Without one, the model rates whoever is visibly speaking${director.event_mode?.mode === 'worship' ? ', and in a service the sound of speech favours the pastor’s and readers’ cameras' : ''}.${levels ? ` Levels now: ${levels}.` : ''}`));
+      }
+      const turn = node('label', ''); const turnBox = document.createElement('input'); turnBox.type = 'checkbox'; turnBox.checked = director.rotate; turnBox.onchange = () => chosen('rotate', { rotate: turnBox.checked });
+      turn.append(turnBox, node('span', ` With no model choosing, rotate through the cameras by the clock (${director.min_shot_seconds}–${director.max_shot_seconds} s each)`)); row(looks, 'rotate', turn);
+      if (!aiOff && !director.ai_why_not && !director.cameras_told) { const untold = node('p', 'The model has not been told what any camera shows (Cameras page), so it rates them by your wishes alone and may find little worth cutting to.'); untold.className = 'recording-warning'; settings.append(untold); }
       // A vision model that advises on the next shot: any server that speaks the OpenAI chat format.
       const ai = director.ai;
       if (ai && !aiOff) {
-        // Whether it chooses is the shot switch on the Show page (By hand, Rules, AI): one place, said on every page.
-        const where = concert.shots(director) === 'ai' ? `The model ${ai.model} is choosing the shots: the shot switch on the Show page is at AI. The rules still keep dead cameras off air, and take over while it is slow.`
-          : ai.configured ? `The model ${ai.model} chooses the shots when the shot switch on the Show page is at AI. It is at ${concert.shots(director) === 'rules' ? 'Rules' : 'By hand'} now.` : 'Give the model server address and model name below; then the shot switch on the Show page can be put at AI.';
-        settings.append(node('p', where));
+        // Whether it chooses is the bar's shot switch (By hand, Rules, AI): one place, on every page.
+        const where = concert.shots(director) === 'ai' ? `The model ${ai.model} is choosing the shots: the shot switch in the bar above is at AI. The rules still keep dead cameras off air, and take over while it is slow.`
+          : ai.configured ? `The model ${ai.model} chooses the shots when the shot switch in the bar above is at AI. It is at ${concert.shots(director) === 'rules' ? 'Rules' : 'By hand'} now.` : 'Give the model server address and model name below; then the shot switch in the bar above can be put at AI.';
+        modelled.prepend(node('p', where));
         const keeper = director.model_keeper;
         if (keeper?.local) {
           // The model on this computer: stopped while the AI is off, to free its graphics memory (modelkeep.py).
           const free = node('label', ''); const freeBox = document.createElement('input'); freeBox.type = 'checkbox'; freeBox.checked = keeper.frees;
-          freeBox.onchange = () => direct({ free_memory: freeBox.checked });
+          freeBox.onchange = () => chosen('free_memory', { free_memory: freeBox.checked });
           free.append(freeBox, node('span', ` Free the graphics memory while the AI is off: the model stops 5 min after the switch leaves AI, and loads again (up to 90 s) when it is put back or something else asks it${keeper.state === 'stopped' ? ' · stopped now' : keeper.state === 'starting' ? ' · loading now' : keeper.state === 'ready' ? ' · loaded now' : ''}`));
-          settings.append(free);
+          row(modelled, 'free_memory', free);
         }
-        const field = (text, value, width, type = 'text') => { const input = document.createElement('input'); input.type = type; input.value = value; input.size = width; input.spellcheck = false; input.autocomplete = 'off'; const row = node('label', text + ' '); row.append(input); settings.append(row); return input; };
-        const url = field('Model server address (chat completions)', ai.url, 52), model = field('Model name', ai.model, 28), key = field(`API key (${ai.key_set ? 'one is saved; leave empty to keep it' : 'if the server needs one'})`, '', 28, 'password');
-        key.autocomplete = 'new-password';
-        const wishes = document.createElement('textarea'); wishes.rows = 2; wishes.cols = 70; wishes.value = ai.guidance; wishes.placeholder = `What you want favoured, in your own words: e.g. ${words().brief || 'stay on whoever is singing; wide shot between songs.'}`;
+        // The model server is the administrator's (routes/director.py): anyone else reads it.
+        const mine = role === 'admin';
+        const field = (key, text, value, width, type = 'text') => { const input = document.createElement('input'); input.type = type; input.value = value; input.size = width; input.spellcheck = false; input.autocomplete = 'off'; input.disabled = !mine; const label = node('label', text + ' '); label.append(input); row(modelled, key, label); return input; };
+        modelled.append(node('h3', 'Model server'));
+        const url = field('ai_url', 'Model server address (chat completions)', ai.url, 52), model = field('ai_model', 'Model name', ai.model, 28);
+        savedTyped('ai_url', [url], ([address]) => post({ ai: { url: address.trim() } }), { check: ([address]) => addressWrong(address) });
+        savedTyped('ai_model', [model], ([name]) => post({ ai: { model: name.trim() } }));
+        if (mine) {
+          // Never shown: the manager says only that there is one. Left empty, the one it has stays.
+          const secret = field('ai_key', `API key (${ai.key_set ? 'one is saved; leave empty to keep it' : 'if the server needs one'})`, '', 28, 'password'); secret.autocomplete = 'new-password';
+          savedTyped('ai_key', [secret], ([typed]) => post({ ai: { key: typed } }), { secret: true });
+          modelled.append(node('small', 'Each is saved on leaving the field or pressing Enter. The key goes with every question to the address above, so change the key first if the new address is someone else’s server.'));
+        } else modelled.append(node('small', 'Which model server is used is for an administrator to change.'));
         // The standing brief. Wishes typed during the show go on top of it, in Scene Chat on the Show and Stage Shots pages.
-        const wishRow = node('label', 'Your wishes for the shots (the standing brief) '); wishRow.append(wishes); settings.append(wishRow);
-        settings.append(node('small', 'During the show, type wishes such as “more on the keyboards” in Scene Chat, on the Show page: they go on top of this brief.'));
-        const saveAi = node('button', 'Save model settings');
-        saveAi.onclick = () => { const body = { url: url.value.trim(), model: model.value.trim(), guidance: wishes.value }; if (key.value) body.key = key.value; direct({ ai: body }); };
-        settings.append(saveAi);
-        if (ai.last) { const said = node('small', ai.last.ok ? `Model’s last answer (${ai.last.ms} ms): rates ${Object.entries(ai.last.scores || {}).map(([identifier, score]) => `${named(identifier)} ${score}`).join(', ')}${ai.last.reason ? ` — ${ai.last.reason}` : ''}` : `Model’s last answer failed: ${ai.last.detail}. The rules are choosing meanwhile.`); if (!ai.last.ok) said.className = 'recording-warning'; settings.append(said); }
-      }
+        const wishes = document.createElement('textarea'); wishes.rows = 3; wishes.cols = 70; wishes.value = ai.guidance; wishes.maxLength = 2000; wishes.placeholder = `What you want favoured, in your own words: e.g. ${words().brief || 'stay on whoever is singing; wide shot between songs.'}`;
+        savedTyped('ai_guidance', [wishes], ([brief]) => post({ ai: { guidance: brief } }));
+        const wishRow = node('label', 'Your wishes for the shots (the standing brief) '); wishRow.append(wishes); row(settings, 'ai_guidance', wishRow);
+        settings.append(node('small', 'Saved on leaving it or pressing Enter; Shift and Enter begins a new line. During the show, type wishes such as “more on the keyboards” in Scene Chat, on the Live page: they go on top of this brief.'));
+        if (ai.last) { const said = node('small', ai.last.ok ? `Model’s last answer (${ai.last.ms} ms): rates ${Object.entries(ai.last.scores || {}).map(([identifier, score]) => `${named(identifier)} ${score}`).join(', ')}${ai.last.reason ? ` — ${ai.last.reason}` : ''}` : `Model’s last answer failed: ${ai.last.detail}. The rules are choosing meanwhile.`); if (!ai.last.ok) said.className = 'recording-warning'; modelled.append(said); }
+        foldSaid('#model-fold', [ai.model || 'no model named yet', director.pace?.eased ? 'resting now' : director.pace?.rest_seconds ? `rests ${director.pace.rest_seconds} s after each answer` : '', ai.last && !ai.last.ok ? 'its last answer failed' : ''].filter(Boolean).join(' · '), !!ai.last && !ai.last.ok);
+      } else { modelled.append(node('p', 'No AI: there is no model to set up or pace.')); foldSaid('#model-fold', 'no model: AI assistance is off'); }
+      if (!aiOff) settings.append(node('small', `What each camera shows${director.event_mode?.music === false ? '' : ', and how it zooms during a solo,'} are set on the Cameras page.`));
+      foldSaid('#looks-fold', [pairs.length ? `${favoured.size || 'no'} favoured split${favoured.size === 1 ? '' : 's'}` : '', !aiOff && director.gaze ? `eyes ${director.gaze.enabled ? 'followed' : 'not followed'}` : '', !aiOff && director.sound ? (director.sound.enabled ? director.sound.problem && !director.sound.desk?.leads ? 'not listening' : 'listening' : 'not listening') : '', director.rotate ? 'rotates without the model' : ''].filter(Boolean).join(' · '), !aiOff && !!director.sound?.enabled && !!director.sound.problem && !director.sound.desk?.leads);
     });
     // Keeping the feeds aligned in OBS: the switch, what it is aiming for, and what it last corrected.
     // How the phones find the manager: by its address alone, or by a name that follows it to whatever address it has.
@@ -1709,7 +1858,7 @@ async function drawAll() {
     const operator = role !== 'admin';               // a tester (users.py) sees what an operator does
     document.body.classList.toggle('operator', operator);
     const who = document.querySelector('#who') || (() => { const made = node('p', ''); made.id = 'who'; document.querySelector('header').append(made); return made; })();
-    who.textContent = role === 'tester' ? 'Logged in as a tester: look at anything here; change it only while an administrator has testing allowed (Users page) and OBS is neither recording nor streaming, or only recording a test run they confirmed.' : operator ? `Logged in as an operator${away ? ' from the camera network' : ''}: cameras, streams, recording and shots. Updating, pairing, deleting from the phones and passwords are for the administrator, at the manager PC.` : '';
+    who.textContent = role === 'tester' ? 'Logged in as a tester: look at anything here; change it only while an administrator has testing allowed (System › Users) and OBS is neither recording nor streaming, or only recording a test run they confirmed.' : operator ? `Logged in as an operator${away ? ' from the camera network' : ''}: cameras, streams, recording and shots. Updating, pairing, deleting from the phones and passwords are for the administrator, at the manager PC.` : '';
     // Locations: sets of cameras and settings for different places, switching between them, and going back.
     const placesPanel = document.querySelector('#locations');
     await paint(placesPanel, !operator, async (placesPanel) => {
@@ -1806,7 +1955,7 @@ async function drawAll() {
         restart.onclick = async () => { if (await concert.sure('Restart the manager? The cameras drop for a few seconds and reconnect by themselves. OBS, the streams and a recording in progress are not interrupted, but shots are not chosen automatically until it is back.')) { ask({ restart: true }, restart, 'Restarting…'); setTimeout(() => location.reload(), 6000); } };
         row.append(check, restart); updatePanel.append(row);
         if (!up.restartable) updatePanel.append(node('small', 'The manager is not running as its service here, so it cannot restart itself.'));
-        if (found?.problem) { const line = node('p', `Could not compare versions: ${found.problem}.`); line.className = 'recording-warning'; updatePanel.append(line); }
+        if (found?.problem) { const line = node('p', `${found.problem[0].toUpperCase()}${found.problem.slice(1)}.`); line.className = 'recording-warning'; updatePanel.append(line); }
         if (found?.newer && !busy && work?.state !== 'installed') {
           updatePanel.append(node('small', `What is new in ${found.latest}:`));
           const list = node('ul', ''); for (const change of found.changes) list.append(node('li', change)); if (found.more) list.append(node('li', `…and ${found.more} more`)); updatePanel.append(list);
@@ -1821,6 +1970,36 @@ async function drawAll() {
         else updatePanel.append(node('small', `Looks for newer versions in ${up.repository}${up.repository_chosen ? ' (set by hand)' : ', this installation’s own copy'}, on the ${up.branch} branch.`));
       }
     });
+    // The support file (support.py): made at a press and saved by the browser; nothing is sent. With the phones' crashes.
+    const supportPanel = document.querySelector('#support');
+    await paint(supportPanel, !operator, async (supportPanel) => {
+      let help = null; try { help = await api('/api/support'); } catch (error) { help = null; }
+      if (!help) return false;
+      supportPanel.replaceChildren(node('h2', 'Support file'), node('p', 'When something has gone wrong and you want help: one file with the logs of the last days, what the checks say, the settings and what each camera last reported. It is saved on this computer and sent nowhere; look through it, then pass it on yourself.'));
+      const make = node('button', supportBusy ? 'Making the file…' : 'Make a support file'); make.disabled = supportBusy;
+      make.onclick = async () => {
+        supportBusy = true; supportSaid = ''; make.disabled = true; make.textContent = 'Making the file…';
+        try {
+          const response = await fetch('/api/support/file', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: '{}' });
+          if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || `HTTP ${response.status}`);
+          const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'mcvsaid-support.zip';
+          const link = document.createElement('a'); link.href = URL.createObjectURL(await response.blob()); link.download = name; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+          supportSaid = `Made: ${name}, in this browser’s downloads.`;
+        } catch (error) { supportSaid = `Not made: ${error.message}`; }
+        supportBusy = false; refresh();
+      };
+      supportPanel.append(make);
+      if (supportSaid) { const line = node('p', supportSaid); line.setAttribute('role', 'status'); if (supportSaid.startsWith('Not')) line.className = 'recording-warning'; supportPanel.append(line); }
+      const inside = node('ul', ''); for (const part of help.contents) inside.append(node('li', part.what));
+      supportPanel.append(node('small', 'In it:'), inside, node('small', 'Left out: passwords and keys, and what was said or typed (voice calls, scripts, recipes, chat). People, locations, Wi-Fi names and network addresses are replaced by stand-ins. The names you gave the cameras stay.'));
+      if (help.crashes.length) {
+        supportPanel.append(node('h3', 'Camera app crashes'));
+        const kinds = { crash: 'crashed', native: 'crashed in native code', anr: 'stopped answering', memory: 'closed by Android: out of memory', resources: 'closed by Android: used too much', signal: 'killed', start: 'could not start' };
+        const list = node('ul', '');
+        for (const one of help.crashes) list.append(node('li', `${new Date(one.at * 1000).toLocaleString()} · ${one.camera}${one.app_version ? `, app ${one.app_version}` : ''}: ${kinds[one.kind] || one.kind}${one.error ? ` (${one.error})` : ''}`));
+        supportPanel.append(list);
+      }
+    });
     // Who else can get in: the operator's password, the dashboard on the camera network, and who is logged in now.
     const accessPanel = document.querySelector('#access');
     await paint(accessPanel, !operator, async (accessPanel) => {
@@ -1830,7 +2009,7 @@ async function drawAll() {
         const change = async body => { try { return await api('/api/access', { method: 'POST', body: JSON.stringify(body) }); } catch (error) { concert.fail(error); return null; } finally { refresh(); } };
         // The accounts themselves, each a name with its own password and role, are on the Users page.
         const accounts = node('p', access.operators ? `${access.operators} operator account${access.operators === 1 ? '' : 's'}. ` : 'No operator accounts, so only administrators can log in. ');
-        const manage = document.createElement('a'); manage.href = '/users'; manage.textContent = 'Add people, change their roles and passwords on the Users page.'; accounts.append(manage);
+        const manage = document.createElement('a'); manage.href = '/users'; manage.textContent = 'Add people, change their roles and passwords under System › Users.'; accounts.append(manage);
         accessPanel.append(accounts);
         // The dashboard on the camera network, for a tablet.
         const net = access.network, offer = node('label', ''), box = document.createElement('input'); box.type = 'checkbox'; box.checked = net.wanted;
@@ -1842,7 +2021,7 @@ async function drawAll() {
         else if (net.running) {
           accessPanel.append(node('small', `On the tablet, joined to the camera Wi-Fi, open ${net.addresses[0]}${net.addresses.length > 1 ? ` (or ${net.addresses.slice(1).join(', ')})` : ''}. If this computer has a firewall, open the port once: sudo ufw allow in ${net.interface ? `on ${net.interface} ` : ''}to any port ${net.port} proto tcp`));
           accessPanel.append(node('small', `To stop the tablet warning about the certificate: on the tablet open ${net.addresses[0]}authority.crt, install the profile it downloads, then switch on full trust for “MCVSAID (this installation)” (on an iPad: Settings › General › About › Certificate Trust Settings). This is done once; it covers this dashboard and Stage Shots.`));
-          if (!access.operators) { const need = node('small', 'Nobody can log in from the network until there is an operator account (Users page).'); need.className = 'recording-warning'; accessPanel.append(need); }
+          if (!access.operators) { const need = node('small', 'Nobody can log in from the network until there is an operator account (System › Users).'); need.className = 'recording-warning'; accessPanel.append(need); }
         }
         // Administering from the camera network (twofactor.py): switched on here at the PC, with an authenticator code.
         const remote = access.remote_admin;
@@ -1857,7 +2036,7 @@ async function drawAll() {
             change({ remote_admin: on.checked });
           };
           label.append(on, node('span', ' Let administrators work from the camera network, with an authenticator code')); block.append(label);
-          if (!remote.admins_with_code) { const need = node('small', 'No administrator has an authenticator code yet: set one up on the Users page first.'); need.className = 'recording-warning'; block.append(need); }
+          if (!remote.admins_with_code) { const need = node('small', 'No administrator has an authenticator code yet: set one up under System › Users first.'); need.className = 'recording-warning'; block.append(need); }
           else block.append(node('small', `${remote.admins_with_code} of ${remote.admins} administrator${remote.admins === 1 ? '' : 's'} ${remote.admins_with_code === 1 ? 'has' : 'have'} a code. One without a code is an operator on the network.`));
           if (remote.on && !net.wanted) { const need = node('small', 'Offer the dashboard to the camera network (above) for this to be used.'); need.className = 'recording-warning'; block.append(need); }
           block.append(node('p', away ? 'Kept to the manager PC (changed only there):' : 'Keep these to this PC, out of reach of an administrator on the network:'));
@@ -2126,7 +2305,7 @@ async function drawAll() {
             const line = node('p', `Suggested for the sizes set now: ${where}, for about ${s.cpu_percent}% of the processor and ${s.gpu_percent}% of the decoder${s.fits ? '' : ': MORE THAN THIS PC SHOULD CARRY. Lower some stream sizes'}.`);
             if (!s.fits) line.className = 'recording-warning';
             decodingPanel.append(line);
-            if (differs) { const apply = node('button', 'Use the suggestion'); apply.onclick = async () => { if (await concert.sure('Change where the cameras are decoded as suggested? A camera\'s picture in OBS restarts as it changes; one on air changes once it is off air.')) ask({ apply: 'suggested' }); }; decodingPanel.append(apply); }
+            if (differs) { const apply = node('button', 'Use the suggestion'); apply.onclick = async () => { if (await concert.sure('Change where the cameras are decoded as suggested? A camera\'s picture in OBS restarts as it changes; one on air changes once it is off air.', { ok: 'Move the cameras' })) ask({ apply: 'suggested' }); }; decodingPanel.append(apply); }
           }
         } else decodingPanel.append(node('p', 'Not measured yet on this computer.'));
       }
@@ -2225,22 +2404,22 @@ async function drawAll() {
     });
     const syncPanel = document.querySelector('#obs-sync');
     await paint(syncPanel, sync, async (syncPanel) => {
-      syncPanel.replaceChildren(node('h2', 'Timing in OBS'));
+      syncPanel.replaceChildren();
+      const post = body => api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify(body) }), stepSet = (key, body) => saveSetting(key, () => post(body)), row = (key, label) => { const made = settingRow(label, key); syncPanel.append(made); return made; };
       const label = node('label', ''); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = sync.enabled;
-      box.onchange = async () => { try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify({ enabled: box.checked }) }); } catch (error) { concert.fail(error); } refresh(); };
-      label.append(box, node('span', ' Keep camera feeds aligned in OBS automatically')); syncPanel.append(label);
+      box.onchange = () => stepSet('sync_enabled', { enabled: box.checked });
+      label.append(box, node('span', ' Keep camera feeds aligned in OBS automatically')); row('sync_enabled', label);
       // A camera out of step with the others (rotation.py): left out of the shots until it is lined up again, and, only
       // when asked for, swapped for another while a person chooses the shots.
-      const stepSet = async change => { try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify(change) }); } catch (error) { concert.fail(error); } refresh(); };
       const stepRow = node('label', ''), stepBox = document.createElement('input'); stepBox.type = 'checkbox'; stepBox.checked = sync.rotation !== false; stepBox.disabled = !sync.enabled;
-      stepBox.onchange = () => stepSet({ rotation: stepBox.checked });
+      stepBox.onchange = () => stepSet('rotation', { rotation: stepBox.checked });
       stepRow.append(stepBox, node('span', ' Keep a camera that is out of step with the others off the programme until it is lined up again'));
       const handRow = node('label', ''), handBox = document.createElement('input'); handBox.type = 'checkbox'; handBox.checked = !!sync.rotation_by_hand; handBox.disabled = !sync.enabled || sync.rotation === false;
-      handBox.onchange = () => stepSet({ rotation_by_hand: handBox.checked });
+      handBox.onchange = () => stepSet('rotation_by_hand', { rotation_by_hand: handBox.checked });
       handRow.append(handBox, node('span', ' Also while I choose the shots: swap a camera that has been out of step on air for a minute for one that is in step'));
       const outMs = Math.round(sync.out_of_step_ms || 150);
-      syncPanel.append(stepRow, node('small', `Out of step means its picture is shown ${outMs} ms or more before or after the others, by the timing in its picture. While the director chooses the shots it does not cut to such a camera, takes it off air if it is on, and chooses it again once it reads in step. One camera always stays: the nearest in step. A camera you put on air yourself is left for as long as your choice is held.`),
-        handRow, node('small', 'Off unless you switch it on. Ten seconds before the swap it is said across the top of every page, with Keep it on air to call it off; choosing another shot calls it off too. The camera is lined up off air and put back once it is in step, if the stand-in is still the shot. With this off, a camera out of step is only labelled while you choose the shots.'));
+      row('rotation', stepRow); syncPanel.append(node('small', `Out of step means its picture is shown ${outMs} ms or more before or after the others, by the timing in its picture. While the director chooses the shots it does not cut to such a camera, takes it off air if it is on, and chooses it again once it reads in step. One camera always stays: the nearest in step. A camera you put on air yourself is left for as long as your choice is held.`),
+        settingRow(handRow, 'rotation_by_hand'), node('small', 'Off unless you switch it on. Ten seconds before the swap it is said across the top of every page, with Keep it on air to call it off; choosing another shot calls it off too. The camera is lined up off air and put back once it is in step, if the stand-in is still the shot. With this off, a camera out of step is only labelled while you choose the shots.'));
       const astray = Object.entries(sync.out_of_step || {});
       if (astray.length) {
         const kept = director?.rotation?.kept_in || {};
@@ -2255,25 +2434,16 @@ async function drawAll() {
       if ((sync.wandering || []).length) summary += ` · ${sync.wandering.map(identifier => cameras.find(c => c.id === identifier)?.name || identifier).join(', ')} wandering: held at a steady delay`;
       const line = node('p', summary); if (sync.problem || reading.some(s => s.status === 'out of sync')) line.className = 'recording-warning'; syncPanel.append(line);
       const audio = document.createElement('input'); audio.type = 'text'; audio.size = 18; audio.placeholder = 'none'; audio.value = sync.audio_input || '';
-      const save = node('button', 'Set'); save.onclick = async () => { try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify({ audio_input: audio.value.trim() || null }) }); result.textContent = audio.value.trim() ? `Soundboard input “${audio.value.trim()}” will be delayed to match the pictures.` : 'No soundboard input is being delayed.'; } catch (error) { concert.fail(error); } refresh(); };
-      const row = node('label', 'Soundboard audio input in OBS (delayed to match the pictures) '); row.append(audio, save); syncPanel.append(row);
+      savedTyped('audio_input', [audio], ([name]) => post({ audio_input: name.trim() || null }));
+      const audioRow = node('label', 'Soundboard audio input in OBS (delayed to match the pictures) '); audioRow.append(audio); row('audio_input', audioRow);
       const most = sync.most_hold_ms || 3000;
-      const hold = document.createElement('input'); hold.type = 'number'; hold.min = 0; hold.max = most; hold.step = 100; hold.value = sync.hold_ms || 0; hold.setAttribute('aria-label', 'Look-ahead in milliseconds');
-      const holdSaid = node('small', '');
-      const holdSet = node('button', 'Set');
-      holdSet.onclick = async () => {
-        const wanted = Number(hold.value);
-        // Said beside the box, not at the foot of the page: a refused number looked like a button that did nothing.
-        if (!Number.isFinite(wanted) || wanted < 0 || wanted > most) { holdSaid.textContent = `Enter 0 to ${most} ms.`; holdSaid.className = 'recording-warning'; return; }
-        try { await api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify({ hold_ms: wanted }) }); holdAsked = wanted; hold.blur(); } catch (error) { holdSaid.textContent = error.message; holdSaid.className = 'recording-warning'; return; }
-        await refresh();
-      };
-      hold.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); holdSet.click(); } });
+      const hold = document.createElement('input'); hold.type = 'number'; hold.min = 0; hold.max = most; hold.step = 'any'; hold.value = sync.hold_ms || 0; hold.setAttribute('aria-label', 'Look-ahead in milliseconds');
+      savedTyped('hold_ms', [hold], async ([wanted]) => { await post({ hold_ms: Number(wanted) }); holdAsked = Number(wanted); });
       // What is set, and where the cameras are now: the two differ for a few seconds after a change, and showing only
       // the second made a change that had been taken look as if it had not.
-      const where = !sync.target_ms ? '' : holdAsked && Math.abs(sync.target_ms - holdAsked) >= 60 ? `(set to ${holdAsked} ms; the cameras are at ${sync.target_ms} ms and follow within about ten seconds) ` : `(the cameras are at ${sync.target_ms} ms) `;
+      const where = !sync.target_ms ? '' : holdAsked && Math.abs(sync.target_ms - holdAsked) >= 60 ? `(set to ${holdAsked} ms; the cameras are at ${sync.target_ms} ms and follow within about ten seconds)` : `(the cameras are at ${sync.target_ms} ms)`;
       if (holdAsked && sync.target_ms && Math.abs(sync.target_ms - holdAsked) < 60) holdAsked = 0;
-      const holdRow = node('label', 'Look-ahead: keep the programme at least '); holdRow.append(hold, node('span', ` ms behind real life ${where}`), holdSet, holdSaid, node('small', `0 to ${most}. 0 means no more than the slowest camera needs. More gives the shot chooser longer to look, and to change its mind, before a moment is on air; the recording and stream run that much later, and a shot chosen by hand lands that much ahead of what the audience sees. ${most > 6000 ? 'The camera relay holds it, compressed: about 3 MB a second for a 4K camera. A network camera over NDI is held in OBS as pictures instead, about 0.4 GB more for each second of a 4K one.' : 'With the camera relay off OBS holds it in system memory: at 5000 ms about 1.5 GB for a 4K camera and 0.65 GB for a 1440p one. Up to 8000 ms with the relay on.'}`)); syncPanel.append(holdRow);
+      const holdRow = node('label', 'Look-ahead: keep the programme at least '); holdRow.append(hold, node('span', ` ms behind real life ${where}`)); row('hold_ms', holdRow); syncPanel.append(node('small', `0 to ${most}. 0 means no more than the slowest camera needs. More gives the shot chooser longer to look, and to change its mind, before a moment is on air; the recording and stream run that much later, and a shot chosen by hand lands that much ahead of what the audience sees. ${most > 6000 ? 'The camera relay holds it, compressed: about 3 MB a second for a 4K camera. A network camera over NDI is held in OBS as pictures instead, about 0.4 GB more for each second of a 4K one.' : 'With the camera relay off OBS holds it in system memory: at 5000 ms about 1.5 GB for a 4K camera and 0.65 GB for a 1440p one. Up to 8000 ms with the relay on.'}`));
       const called = identifier => cameras.find(c => c.id === identifier)?.name || identifier;
       // A camera that fell well behind after a stall: say so, and count down to the restart of its OBS source.
       for (const [identifier, state] of Object.entries(sync.cameras || {})) if (state.fell_behind_ms) {
@@ -2281,6 +2451,8 @@ async function drawAll() {
         const warn = node('p', `${called(identifier)} has fallen ${state.fell_behind_ms} ms behind its normal. ${due ? `Its OBS source restarts in ${Math.max(0, Math.round(due.at - Date.now() / 1000))} s: about 8 seconds without its picture, so cut away from it now.` : sync.enabled ? 'If it stays behind, its OBS source will be restarted.' : 'Switch automatic alignment on to have its OBS source restarted, or restart that source in OBS by hand.'}`);
         warn.className = 'recording-warning'; syncPanel.append(warn);
       }
+      const good = reading.filter(s => s.status === 'in sync' || s.status === 'corrected').length, behind = Object.values(sync.cameras || {}).filter(s => s.fell_behind_ms).length;
+      foldSaid('#timing-fold', sync.problem ? 'OBS sync cannot run' : [reading.length ? `${good} of ${reading.length} aligned` : 'nothing to line up yet', astray.length && `${astray.length} out of step`, behind && `${behind} fallen behind`, !sync.enabled && 'measuring only'].filter(Boolean).join(' · '), !!sync.problem || astray.length > 0 || behind > 0);
       const last = (sync.corrections || []).slice(-1)[0];
       if (last) syncPanel.append(node('small', last.restart ? `Last action ${new Date(last.at * 1000).toLocaleTimeString()}: restarted ${called(last.camera_id)}’s OBS source (it was ${last.was_ms - last.normal_ms} ms behind its normal).`
         : `Last correction ${new Date(last.at * 1000).toLocaleTimeString()}: ${called(last.camera_id)} delay ${last.from_ms} → ${last.to_ms} ms (was ${Math.abs(last.error_ms)} ms ${last.error_ms < 0 ? 'early' : 'late'}).`));
@@ -2289,36 +2461,46 @@ async function drawAll() {
     const readyPanel = document.querySelector('#ready');
     await paint(readyPanel, ready && part === '/', async (readyPanel) => {
       readyPanel.replaceChildren(); readyPanel.className = `ready-${ready.state}`;
-      const count = ready.worth_checking.length;
+      const count = ready.worth_checking.length, counted = concert.counted(cameras).length;
       readyPanel.append(node('strong', ready.state === 'ok' ? 'Ready for a show' : ready.state === 'warn' ? `Ready, with ${count} thing${count === 1 ? '' : 's'} worth a look` : 'Not ready'));
-      readyPanel.append(node('span', ready.state === 'ok' ? ` · this computer ${ready.cameras ? `and ${ready.cameras === 1 ? 'its camera' : `all ${ready.cameras} cameras`} ` : ''}checked${clocks_set_automatically ? ', clocks kept set' : ''}${ready.cameras ? '' : ' · no cameras paired yet'}` : ''));
-      for (const item of ready.stopping) { const line = node('p', `✖ ${item}`); line.className = 'fail'; readyPanel.append(line); }
-      if (ready.worth_checking.length) {
-        const shown = ready.state === 'fail' || readyOpen;
-        for (const item of shown ? ready.worth_checking : []) { const line = node('p', `! ${item}`); line.className = 'warn'; readyPanel.append(line); }
-        if (ready.state !== 'fail') { const more = node('button', readyOpen ? 'Hide' : `See the ${count}`); more.onclick = () => { readyOpen = !readyOpen; refresh(); }; readyPanel.append(more); }
-      }
-      // OBS closed on this computer (obsapp.py): started from here. Not offered while the programme comes from the
-      // programme engine and OBS is not needed (obs.unneeded): a press would open what the show does without.
-      if (obs && obs.state === 'closed' && !obs.unneeded && (obs.can_start || obs.starting)) readyPanel.append(startObsButton(obs));
-      // A camera OBS has no source for is put right from here.
-      if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) readyPanel.append(scenesButton());
-      if (scenesSaid) readyPanel.append(node('p', scenesSaid));
-      // The programme's sound late against its picture (mixlate.py, the System check's Programme sound): put right from here.
+      readyPanel.append(node('span', ready.state === 'ok' ? ` · this computer ${counted ? `and ${counted === 1 ? 'its camera' : `all ${counted} cameras`} ` : ''}checked${clocks_set_automatically ? ', clocks kept set' : ''}${counted ? '' : ' · no cameras paired yet'}` : ''));
+      // Each with the button that opens its control (nav.js warningRows). While the show goes out, what threatens it comes
+      // first and the rest is under Later; before it, what stops the show, then on asking what is worth a look.
+      // What this page does itself is done from the row: OBS closed on this computer (obsapp.py; not offered while the
+      // programme comes from the programme engine and OBS is not needed, obs.unneeded: a press would open what the show does
+      // without), a camera OBS has no source for, and the programme's sound late against its picture (mixlate.py).
       const mixLate = (answer.system?.checks || []).find(check => check.id === 'programme_mix' && check.status !== 'ok' && check.detail.includes('start the mix afresh'));
-      if (mixLate) readyPanel.append(mixRestartButton(Boolean(director?.recording || director?.streaming)));
+      const here = {};
+      if (obs && obs.state === 'closed' && !obs.unneeded && (obs.can_start || obs.starting)) here['Start OBS'] = () => startObsButton(obs);
+      if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) here['Refresh OBS scenes'] = () => scenesButton();
+      if (mixLate) here['Start the mix afresh'] = () => mixRestartButton(Boolean(director?.recording || director?.streaming));
+      const rows = concert.warningRows(answer, here), stopping = concert.warnings(answer).filter(item => item.status === 'fail').length;
+      const calm = concert.goingOut(answer) && !concert.warnings(answer).some(item => item.threat);
+      if (calm) {
+        // One line: the bar has the warnings, each with its button.
+        readyPanel.className = 'ready-ok'; const said = node('span', count ? ` · ${count} thing${count === 1 ? '' : 's'} for later, under the warnings in the bar above` : ` · this computer and ${counted === 1 ? 'its camera' : `all ${counted} cameras`} checked`);
+        readyPanel.replaceChildren(node('strong', 'Nothing threatens the show now'), said);
+      } else if (concert.goingOut(answer)) readyPanel.append(...rows);
+      else {
+        readyPanel.append(...(ready.state === 'fail' || readyOpen ? rows : rows.slice(0, stopping)));
+        if (count && ready.state !== 'fail') { const more = node('button', readyOpen ? 'Hide' : `See the ${count}`); more.onclick = () => { readyOpen = !readyOpen; refresh(); }; readyPanel.append(more); }
+      }
+      // ...or under the list, where its row is not shown.
+      const does = [...readyPanel.querySelectorAll('.warning-row button')].map(button => button.dataset.fix);
+      for (const make of Object.values(here)) { const button = make(); if (!does.includes(button.dataset.fix)) readyPanel.append(button); }
+      if (scenesSaid && !calm) readyPanel.append(node('p', scenesSaid));
       if (mixRestartSaid && (mixLate || mixRestartSaid.startsWith('The mix was not'))) readyPanel.append(node('p', mixRestartSaid));
-      // The light no longer the one the colour LUTs in use were made in (lightsetups.py): said whether or not the rest
-      // is unfolded, with the way to the Colour page, where every camera is put on another setup with one press.
-      const lightMoved = (answer.system?.checks || []).find(check => check.id === 'colour_light' && check.status !== 'ok');
-      if (lightMoved && !(ready.state === 'fail' || readyOpen)) { const line = node('p', `! ${lightMoved.label}: ${lightMoved.detail} `); line.className = 'warn'; readyPanel.append(line); }
-      if (lightMoved && role === 'admin') { const go = document.createElement('a'); go.href = '/colour'; go.textContent = 'Colour page › Lighting setups'; readyPanel.append(go); }
+      // The light no longer the one the colour LUTs in use were made in (lightsetups.py): its row is shown whether or not
+      // the rest is unfolded or folded under Later, with its button to the Colour page's lighting setups.
+      const light = concert.warnings(answer).find(item => item.id === 'colour_light');
+      if (light && ![...readyPanel.querySelectorAll('.warning-row')].some(row => !row.closest('details:not([open])') && row.textContent.includes(light.text))) readyPanel.append(concert.warningRow(light));
     }, { loose: true });
     // Actions for every camera at once.
     const fleet = document.querySelector('#fleet');
     await paint(fleet, true, async (fleet) => {
-      fleet.replaceChildren(node('h2', 'All cameras'));
-      const online = cameras.filter(c => c.online);
+      fleet.replaceChildren();
+      const shown = concert.counted(cameras), online = shown.filter(c => c.online), FLEET = offered(phone_recording, cameras);
+      const recordingNow = online.filter(c => c.telemetry?.recording).length;
       // Starting and stopping apart, so that one is not pressed for the other: the starts first and larger, then how the
       // cameras stand, then the stops in red in a box of their own further down.
       for (const [heading, actions] of [['Start', FLEET.filter(a => !a.danger)], ['Stop', [...FLEET.filter(a => a.danger)].sort((a, b) => FLEET.indexOf(b) - FLEET.indexOf(a))]]) {
@@ -2336,9 +2518,13 @@ async function drawAll() {
           row.append(button);
         }
         fleet.append(row);
-        if (heading === 'Start') fleet.append(node('p', fleetBusy ? (fleetNote || 'Working…') : `${online.length} of ${cameras.length} cameras online · armed ${online.filter(armedNow).length} · streaming ${online.filter(streamingNow).length} · recording ${online.filter(c => c.telemetry?.recording).length}`));
+        if (heading === 'Start') fleet.append(node('p', fleetBusy ? (fleetNote || 'Working…') : `${online.length} of ${shown.length} cameras online · armed ${online.filter(armedNow).length} · streaming ${online.filter(streamingNow).length}${phone_recording || recordingNow ? ` · recording on the phone ${recordingNow}` : ''}`));
       }
       if (fleetNote && !fleetBusy) { const note = node('p', fleetNote); note.className = fleetNote.includes('FAILED') || fleetNote.includes('Not included') ? 'recording-warning' : 'activity done'; fleet.append(note); }
+      const streaming = online.filter(streamingNow).length, armed = online.filter(armedNow).length, short = shown.filter(c => c.online && c.thermal?.projection?.lasts_show === false).length;
+      foldSaid('#all-cameras', [fleetBusy ? 'working…' : !shown.length ? 'none paired yet' : streaming ? `${streaming === shown.length ? '' : `${streaming} of `}${shown.length} streaming` : armed ? `none streaming, ${armed} armed` : 'none streaming',
+        recordingNow && `${recordingNow} recording on the phone`, short && `${short} may not last the show`].filter(Boolean).join(' · '), !!short);
+      openAllCameras(streaming, concert.goingOut(answer));
     });
     // The recordings on this computer: the programme, each camera's own file of it with the edit, and the colour LUTs that go with them.
     const pcPanel = document.querySelector('#pc-recordings');
@@ -2347,7 +2533,7 @@ async function drawAll() {
       if (!operator) try { colour = await api('/api/colour'); } catch (error) { colour = null; }
       const clock = seconds => `${Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}:` : ''}${String(Math.floor(seconds / 60) % 60).padStart(Math.floor(seconds / 3600) ? 2 : 1, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
       pcPanel.replaceChildren(node('h2', 'Programme recordings'));
-      const where = node('p', `${director.recorder === 'engine' ? 'The programme engine records the programme (OBS stays idle)' : 'OBS records the programme'} into ${director.folder}. Recording is started and stopped on the `); const showLink = document.createElement('a'); showLink.href = window.concert.at('/'); showLink.textContent = 'Show page'; where.append(showLink, node('span', '.')); pcPanel.append(where);
+      const where = node('p', `${director.recorder === 'engine' ? 'The programme engine records the programme (OBS stays idle)' : 'OBS records the programme'} into ${director.folder}. Recording is started and stopped on the `); const showLink = document.createElement('a'); showLink.href = window.concert.at('/'); showLink.textContent = 'Live page'; where.append(showLink, node('span', '.')); pcPanel.append(where);
       if (director.folder_problem) { const lost = node('p', `${director.recording ? 'The programme is no longer being recorded' : 'Nothing can be recorded'}: ${director.folder_problem}. Connect it, or choose another folder below.`); lost.className = 'recording-warning'; pcPanel.append(lost); }
       // Where the programme is recorded, and the drives connected now, each a press away (POST /api/settings/recordings-folder).
       if (!operator) {
@@ -2356,7 +2542,9 @@ async function drawAll() {
           const form = document.createElement('form'); form.id = 'recordings-folder';
           const label = node('label', 'Record into '), path = document.createElement('input'); path.type = 'text'; path.size = 48; path.required = true; path.spellcheck = false; path.autocomplete = 'off'; path.setAttribute('aria-label', 'Recordings folder');
           path.value = folderDraft ?? places.folder; path.oninput = () => { folderDraft = path.value; };
-          const save = node('button', folderSaving ? 'Checking the folder…' : 'Save folder'); save.type = 'submit'; save.disabled = folderSaving || !!director.recording; label.append(path); form.append(label, save);
+          const save = node('button', folderSaving ? 'Checking the folder…' : 'Save folder'); save.type = 'submit'; save.disabled = folderSaving || !!director.recording; label.append(path);
+          const browse = node('button', 'Browse…'); browse.type = 'button'; browse.disabled = save.disabled; browse.onclick = async () => { const got = await window.concert.browse({ title: 'Where should recordings go?', start: places.problem ? null : places.folder, ok: 'Record into this folder' }); if (got) { path.value = folderDraft = got.path; form.requestSubmit(); } };
+          form.append(label, browse, save);
           form.onsubmit = async event => {
             event.preventDefault(); folderSaving = true; save.disabled = true; save.textContent = 'Checking the folder…';
             try { const saved = await api('/api/settings/recordings-folder', { method: 'POST', body: JSON.stringify({ path: path.value }) }); folderDraft = null; folderSaid = { ok: true, text: `Recording into ${saved.folder}. ${saved.note}` }; }
@@ -2425,6 +2613,12 @@ async function drawAll() {
             left.className = 'recording-warning'; item.append(left);
           }
         } else item.append(node('small', 'No camera files: camera files (below) were off while it was recorded.'));
+        // Its credits (credits.py): what stands of them, and the page they are filled in on.
+        if (done.ok && done.credits) {
+          const line = node('p', done.credits === 'carried' ? 'Its credits were carried over from the show before: check them. ' : done.credits === 'empty' ? 'Nobody was in its credits when it stopped. ' : ''), go = document.createElement('a');
+          go.href = window.concert.at(`/credits#${encodeURIComponent((done.file || '').split('/').pop())}`); go.className = 'button'; go.textContent = 'Credits ›';
+          line.append(go); item.append(line);
+        }
         // Its social cut, and the editor, a press away (the page of their own in the Library).
         if (done.ok && files?.state === 'made') {
           const name = (done.file || '').split('/').pop(), go = document.createElement('a');
@@ -2479,6 +2673,15 @@ async function drawAll() {
       };
       if (paired.length) { const list = node('ul', ''); for (const c of paired) list.append(node('li', `${c.name}: ${said(c)}`)); silencePanel.append(list); }
     });
+    // Recording on the phones: off, since they only stream and the camera relay keeps each one's file on this computer.
+    const recordingPanel = document.querySelector('#phone-recording');
+    await paint(recordingPanel, phone_silence !== undefined, async (recordingPanel) => {
+      recordingPanel.replaceChildren(node('h3', 'Recording on the phones'));
+      const label = node('label', ''); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = !!phone_recording;
+      box.onchange = async () => { try { await api('/api/settings/phone-recording', { method: 'POST', body: JSON.stringify({ enabled: box.checked }) }); } catch (error) { concert.fail(error); } refresh(); };
+      label.append(box, node('span', ' Show the buttons that start recording on the phones themselves'));
+      recordingPanel.append(label, node('small', ' Off, the phones only stream: the programme is recorded on this computer, and the camera relay can keep each camera’s own file here. Recording on a phone as well runs a second encoder, which makes it hotter. A phone that is recording always shows its Stop. This changes only what the dashboard shows.'));
+    });
     // Power (plug.py): the smart plugs the coolers' and gimbals' USB charger hubs are on, each with what is on its
     // charger, switched from here and nowhere else. Set up by an administrator; switched by operators too, here and
     // from the Cameras page once a plug is set up.
@@ -2486,7 +2689,8 @@ async function drawAll() {
     // This computer kept awake through a show (keepawake.py): on the Power page, and a word on the Show page when it matters.
     if (keep_awake && !editing(awakePanel) && !awakeAdding) drawKeepAwake(keep_awake);   // not under a time being added
     if (keep_awake) drawAwakeAlert(keep_awake);
-    if (power?.plugs.some(p => p.configured)) drawPlugSwitches(power); else document.querySelector('#plug-switch').hidden = true;
+    const plugged = !!power?.plugs.some(p => p.configured);
+    document.querySelector('#power-fold').hidden = part !== '/cameras' || !plugged; if (plugged) drawPlugSwitches(power);
     // Which app version the manager offers, and whether cameras take it by themselves.
     const panel = document.querySelector('#release');
     await paint(panel, true, async (panel) => {
@@ -2513,7 +2717,7 @@ async function drawAll() {
         const all = node('button', ready.length ? `Update ${ready.length} camera${ready.length === 1 ? '' : 's'} now` : 'Update cameras now');
         all.disabled = !ready.length || updatingAll; all.className = 'primary';
         all.onclick = async () => {
-          if (!await concert.sure(`Update ${ready.map(c => c.name).join(', ')} to ${release.version_name} now, one after another? Each disarms, disconnects for about half a minute and comes back unarmed.`)) return;
+          if (!await concert.sure(`Update ${ready.map(c => c.name).join(', ')} to ${release.version_name} now, one after another? Each disarms, disconnects for about half a minute and comes back unarmed.`, { ok: `Update ${ready.length} camera${ready.length === 1 ? '' : 's'}` })) return;
           updatingAll = true; refresh();
           const failures = [];
           for (const camera of ready) { const failure = await updateCamera(camera, release, false); if (failure) { failures.push(`${camera.name}: ${failure}`); break; } }
@@ -2539,7 +2743,7 @@ async function drawAll() {
           const publish = node('button', `Publish ${tag} to the cameras`); publish.disabled = githubBusy;
           publish.onclick = async () => {
             const then = app_auto_update ? 'Automatic updates are on: unarmed cameras start taking it, one at a time, within a minute. Cameras that are streaming or recording wait.' : 'Automatic updates are off: cameras take it when you press “Update cameras now”.';
-            if (!await concert.sure(`Publish ${tag} as the app offered to the cameras? ${then}`)) return;
+            if (!await concert.sure(`Publish ${tag} as the app offered to the cameras? ${then}`, { ok: 'Publish to the cameras' })) return;
             githubBusy = true; refresh();
             try { const done = await api('/api/app-release/github', { method: 'POST', body: JSON.stringify({ tag }) }); result.textContent = `Published app ${done.published.version_name} from ${tag}.`; githubApp = null; }
             catch (error) { concert.fail(error); }
@@ -2573,14 +2777,16 @@ async function drawAll() {
       if (kept) {
         const ask = async (body, said) => { try { const answer = await api('/api/bands', { method: 'POST', body: JSON.stringify(body) }); bandSaid = said ? said(answer) : ''; return answer; } catch (error) { bandSaid = error.message; return null; } finally { refresh(); } };
         const loaded = kept.bands.find(band => band.id === kept.loaded);
-        const profile = words().profile; bandPanel.replaceChildren(node('h2', capital(profile)));
-        bandPanel.append(node('p', loaded ? `Set up for ${loaded.name}${kept.changed ? ', with changes made since that are not saved to it' : ''}.` : kept.bands.length ? `No ${profile} profile is loaded. Load one, or set the cameras up below and save it as one.` : `Set up what each camera shows below, then save it as a ${profile} profile to bring it back in one step next time.`));
+        const profile = words().profile; bandPanel.replaceChildren();
+        const heading = document.querySelector('#bands-fold h2'); if (heading.textContent !== `${capital(profile)} profiles`) heading.textContent = `${capital(profile)} profiles`;
+        foldSaid('#bands-fold', loaded ? `set up for ${loaded.name}${kept.changed ? ', with changes not saved' : ''}` : kept.bands.length ? `${kept.bands.length} saved, none loaded` : 'none saved yet');
+        bandPanel.append(node('p', loaded ? `Set up for ${loaded.name}${kept.changed ? ', with changes made since that are not saved to it' : ''}.` : kept.bands.length ? `No ${profile} profile is loaded. Load one, or set the cameras up above and save it as one.` : `Set up what each camera shows on its card, then save it as a ${profile} profile to bring it back in one step next time.`));
         if (kept.bands.length) {
           const pick = document.createElement('select'); pick.setAttribute('aria-label', `${capital(profile)} profile`);
           for (const band of kept.bands) { const option = document.createElement('option'); option.value = band.id; option.textContent = `${band.name} · ${band.cameras} camera${band.cameras === 1 ? '' : 's'}${band.instruments.length ? `: ${band.instruments.map(key => (director?.instruments || []).find(i => i[0] === key)?.[1] || director?.role_names?.[key] || key.replace(/^custom:/, '')).join(', ')}` : ''}`; option.selected = band.id === (bandPicked || kept.loaded || kept.bands[0].id); pick.append(option); }
           pick.onchange = () => { bandPicked = pick.value; };
           const chosen = () => kept.bands.find(band => band.id === pick.value);
-          const load = node('button', 'Load'); load.onclick = async () => { const band = chosen(); if (!kept.changed && !loaded || await concert.sure(`Set the cameras up for ${band.name}? What each camera shows, the stage picture and the zoom choices are replaced. How they are now is kept as a restore point.`)) ask({ load: band.id }, answer => `Set up for ${answer.loaded.name}.${answer.loaded.left_out ? ` ${answer.loaded.left_out} thing${answer.loaded.left_out === 1 ? '' : 's'} in the profile ${answer.loaded.left_out === 1 ? 'is' : 'are'} for cameras this location no longer has, and ${answer.loaded.left_out === 1 ? 'was' : 'were'} left out.` : ''}`); };
+          const load = node('button', 'Load'); load.onclick = async () => { const band = chosen(); if (!kept.changed && !loaded || await concert.sure(`Set the cameras up for ${band.name}? What each camera shows, the stage picture and the zoom choices are replaced. How they are now is kept as a restore point.`, { ok: `Set up for ${band.name}` })) ask({ load: band.id }, answer => `Set up for ${answer.loaded.name}.${answer.loaded.left_out ? ` ${answer.loaded.left_out} thing${answer.loaded.left_out === 1 ? '' : 's'} in the profile ${answer.loaded.left_out === 1 ? 'is' : 'are'} for cameras this location no longer has, and ${answer.loaded.left_out === 1 ? 'was' : 'were'} left out.` : ''}`); };
           const over = node('button', 'Save over it'); over.onclick = async () => { const band = chosen(); if (await concert.sure(`Replace the profile for ${band.name} with how the cameras are set up now?`)) ask({ save_over: band.id }, () => `Saved over ${band.name}.`); };
           const rename = node('button', 'Rename'); rename.onclick = async () => { const band = chosen(); const got = await concert.ask({ title: `Rename this ${profile} profile`, fields: [{ name: 'name', label: 'Name', value: band.name }], ok: 'Rename' }); const name = got?.name?.trim(); if (name && name !== band.name) ask({ rename: { id: band.id, name } }); };
           const remove = node('button', 'Remove'); remove.className = 'danger'; remove.onclick = async () => { const band = chosen(); if (await concert.sure(`Remove the ${profile} profile for ${band.name}? The cameras stay set up as they are; only the saved profile goes.`)) { bandPicked = ''; ask({ remove: band.id }, () => `Removed the profile for ${band.name}.`); } };
@@ -2654,7 +2860,7 @@ async function drawAll() {
       const camera = paired.find(c => c.slot === slot);
       if (camera?.in_use === false) continue;              // set aside here: in the short list below, not a card
       if (camera && isStageBeacon(camera)) continue;      // a stage beacon: a line below, not a card
-      const card = node('article', ''); card.className = 'camera-card';
+      const card = node('article', ''); card.className = 'camera-card'; if (camera) card.id = `card-${camera.id}`;       // gone to by the warnings (nav.js cameraFix)
       // The card is a summary: name, a chip per fact, temperature, battery and storage, whether it is ready, anything
       // wrong, and the next step. Everything else is under "Controls and settings", in groups, each opened when wanted.
       const key = camera ? camera.id : `slot-${slot}`;
@@ -2767,22 +2973,25 @@ async function drawAll() {
             : send(camera, command, command === 'camera.arm' && t.capabilities?.stream_only_arm ? { local_recording: false } : {}, label);
           return button;
         };
-        const nextStep = !camera.online ? null : !t.armed ? 'camera.arm' : !sending ? 'stream.start' : !t.recording ? 'recording.start' : null;   // the filled button
-        controls.append(command('Arm', 'camera.arm'), command('Start stream', 'stream.start'), command('Start recording', 'recording.start'));
+        const nextStep = !camera.online ? null : !t.armed ? 'camera.arm' : !sending ? 'stream.start' : !t.recording && phone_recording ? 'recording.start' : null;   // the filled button
+        // Recording on the phone is offered only where the administrator has it so (System › Cameras); its stop, whenever it records.
+        controls.append(command('Arm', 'camera.arm'), command('Start stream', 'stream.start'));
+        if (phone_recording) controls.append(command('Start recording', 'recording.start'));
         if (nextStep) controls.children[['camera.arm', 'stream.start', 'recording.start'].indexOf(nextStep)].className = 'primary';
-        stops.append(command('Stop recording', 'recording.stop', true), command('Stop stream', 'stream.stop', true), command('Disarm', 'camera.disarm', true));
+        if (phone_recording || t.recording) stops.append(command('Stop recording', 'recording.stop', true));
+        stops.append(command('Stop stream', 'stream.stop', true), command('Disarm', 'camera.disarm', true));
         more.append(controls, stops);
         // On the summary: the next step to start, and (apart, to the right) the one that undoes the last. Each asks as it
         // does under the fold. An offline camera can be told nothing, so it has neither.
         if (camera.online) {
-          const next = !t.armed ? ['Arm', 'camera.arm'] : !sending ? ['Start stream', 'stream.start'] : !t.recording ? ['Start recording', 'recording.start'] : null;
+          const next = !t.armed ? ['Arm', 'camera.arm'] : !sending ? ['Start stream', 'stream.start'] : !t.recording && phone_recording ? ['Start recording', 'recording.start'] : null;
           const undo = t.recording ? ['Stop recording', 'recording.stop'] : sending ? ['Stop stream', 'stream.stop'] : t.armed ? ['Disarm', 'camera.disarm'] : null;
           const first = next ? command(...next) : node('span', ''); if (next) first.className = 'primary';
           actions.append(first);
           if (undo) actions.append(command(...undo, true));
         }
         // Local recording is a deliberate step: say so.
-        if (t.armed && !t.recording && !recordsWithStream(camera)) more.append(node('small', 'The phone is not recording. Recording starts only when you press “Start recording”.'));
+        if (phone_recording && t.armed && !t.recording && !recordsWithStream(camera)) more.append(node('small', 'The phone is not recording. Recording starts only when you press “Start recording”.'));
 
         // Picture & stream: how it captures and sends.
         const latency = document.createElement('select');
@@ -2795,7 +3004,7 @@ async function drawAll() {
         }
         latency.disabled = !camera.online || busy.has(camera.id) || capturing || (t.armed !== false && !t.capabilities?.idle_settings);
         latency.onchange = () => send(camera, 'settings.update', { latency_ms: Number(latency.value) }, 'Change latency');
-        const latencyRow = node('label', 'Latency '); latencyRow.append(latency);
+        const latencyRow = node('label', 'Latency '); latencyRow.dataset.fix = 'latency'; latencyRow.append(latency);
         picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency. On Wi-Fi choose 500 ms or more: OBS sync holds every camera to one delay, so a longer latency does not put this one out of step.'));
         // The phone's send queue: what it keeps waiting while the Wi-Fi cannot take it. Full, it drops the oldest, which
         // OBS heard as sound lagging and restarted (2026-12-09, 19:38: a 1.4 s stall, 32 items).
@@ -2826,7 +3035,7 @@ async function drawAll() {
             if ((height > 1080 || said?.warnings?.length) && !await concert.sure(`${camera.name}: switch its stream to ${sizes[height][0]}? Larger pictures make the phone run hotter and use more of the network. It applies the next time the stream starts.${ahead}`)) { refresh(); return; }
             send(camera, 'settings.update', { video_height: height, video_bitrate_mbps: sizes[height][1] }, `Set stream to ${sizes[height][0]}`);
           };
-          const sizeRow = node('label', 'Stream size '); sizeRow.append(size);
+          const sizeRow = node('label', 'Stream size '); sizeRow.dataset.fix = 'stream-size'; sizeRow.append(size);
           picture.append(sizeRow, node('small', 'Stream picture size at 30 fps. Stop the stream and recording to change it.'));
           // The stream's codec, where the phone has a hardware HEVC encoder (camera app 0.9.106 on). Its own recording stays H.264.
           if (t.capabilities?.video_codecs?.includes('hevc')) {
@@ -2903,7 +3112,7 @@ async function drawAll() {
           (c.error ? alerts : picture).append(line);
         }
         // One press: stop what is running, set the port, and start the same things again.
-        const port = node('button', `Send to UDP ${camera.srt_port} (its OBS input)`); port.title = 'Stops this camera briefly, points it at its assigned OBS port, then restarts what was running';
+        const port = node('button', `Send to UDP ${camera.srt_port} (its OBS input)`); port.dataset.fix = 'port'; port.title = 'Stops this camera briefly, points it at its assigned OBS port, then restarts what was running';
         port.disabled = !camera.online || busy.has(camera.id);
         port.onclick = async () => {
           const streaming = t.streaming || t.capture?.streamRequested, recording = t.recording;
@@ -2945,7 +3154,7 @@ async function drawAll() {
           if (release && !app.updating) {
             // Always shown, so it is clear where updating happens; greyed out with the reason when it cannot run.
             const capturingNow = app.update_available && (app.blocked_reason || '').startsWith('Stop stream');
-            const update = node('button', app.update_available ? `Update now to ${release.version_name}` : 'Up to date');
+            const update = node('button', app.update_available ? `Update now to ${release.version_name}` : 'Up to date'); update.dataset.fix = 'update';
             update.disabled = !app.update_available || !camera.online || busy.has(camera.id) || updatingAll || !(app.can_update || capturingNow);
             update.onclick = async () => {
               if (await concert.sure(capturingNow ? `Update ${camera.name} to ${release.version_name}? This STOPS its stream and recording first. It then disconnects for about half a minute and comes back unarmed; you start it again afterwards.`
@@ -2994,7 +3203,7 @@ async function drawAll() {
         }
         const tools = node('div', ''); tools.className = 'camera-controls';
         tools.append(command('Status', 'status.get'), command('Telemetry', 'metrics.get'), command('Restart stream', 'stream.restart'), command('Reboot phone', 'system.reboot', true));
-        upkeep.append(tools);
+        tools.children[2].dataset.fix = 'restart-stream'; upkeep.append(tools);
         if (role === 'admin') { const manage = node('div', ''); manage.className = 'camera-controls'; manage.append(renameButton(camera), asideButton(camera), removeButton(camera)); upkeep.append(manage); }
       } else if (role === 'admin') {
         // An empty slot is where a new camera goes: say how.
@@ -3295,7 +3504,14 @@ async function drawAll() {
         turn.append(node('small', ' Pair the gimbal with the phone once (Hohem’s app does it), then close Hohem’s app: it holds the gimbal while it is open.'));
       }
       for (const group of [shots, picture, upkeep, chill, turn]) if (group.childElementCount > 1) more.append(group);
-      if (more.childElementCount > 1) card.append(more);
+      const following = more.querySelector(':scope > .network-follow'); if (following && upkeep.parentNode === more) upkeep.before(following);
+      if (more.childElementCount > 1) {
+        // Open, the card has the whole width: its readings and buttons on one side, its groups on the other (style.css).
+        const [, ...inside] = more.children, groups = inside.filter(each => each.matches('details.fold')), rest = inside.filter(each => !groups.includes(each));
+        const side = (name, children) => { const made = node('div', ''); made.className = name; made.append(...children); return made; }, body = node('div', ''); body.className = 'card-body';
+        if (rest.length) body.append(side('card-now', rest)); if (groups.length) body.append(side('card-groups', groups));
+        more.append(body); card.append(more);
+      }
       grid.append(card);
       } catch (error) { console.error(error); grid.append(failedCard(`Camera ${slot}`, error)); }
     }

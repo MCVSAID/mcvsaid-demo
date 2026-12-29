@@ -53,7 +53,7 @@ document.querySelector('#add').onsubmit = async e => {
   e.preventDefault();
   try {
     const done = await api('/api/network-cameras', { name: nameBox.value, ndi_name: ndiBox.value, slot: Number(slotBox.value) });
-    result.textContent = `${done.name} is added in slot ${done.slot}. Press “Refresh OBS scenes” on the Show page to make its source and scenes in OBS.`;
+    result.textContent = `${done.name} is added in slot ${done.slot}. Press “Refresh OBS scenes” on the Live page to make its source and scenes in OBS.`;
     nameBox.value = ''; ndiBox.value = '';
   } catch (error) { concert.fail(error); }
   refresh();

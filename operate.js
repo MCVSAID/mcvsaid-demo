@@ -1,15 +1,16 @@
 'use strict';
-// The Operate page: the cameras chosen here, live from the camera relay (no look-ahead, about a fifth of a second behind
-// real life), steered with Xbox controllers through the browser's Gamepad API (no driver or plugin), or the buttons.
+// The Operate page: every camera as a small picture (monitor.js), and one chosen camera large, live from the camera relay
+// (no look-ahead, about a fifth of a second behind real life), with its controls beside it: steered with Xbox controllers
+// through the browser's Gamepad API (no driver or plugin), or the buttons. Choosing a camera never puts it on air.
 // Each controller drives one camera at a time (LB/RB to change); its readings go to the manager ten times a second while
 // a stick or trigger is held (/api/operate/control), and the phone stops its gimbal by itself half a second after the last.
 // A network PTZ camera is shown and steered here too: its picture from OBS, its moves over its own control API (the
 // manager stops it when the readings stop), its presets as its Positions.
 let csrf = '', state = null;
 // A setup tech (users.py) has this page to set each gimbal camera's positions before the show: aiming, zoom and the
-// Positions under each picture, and nothing that cuts, arms, streams or records.
+// Positions beside its picture, and nothing that cuts, arms, streams or records.
 const tech = () => window.concert?.session?.role === 'tech';
-// How quick aiming and zooming are, 1 to 10, each kept in this browser (the bar's Aim and Zoom). 2026-10-25: "incredibly
+// How quick aiming and zooming are, 1 to 10, each kept in this browser (View and controller settings). 2026-10-25: "incredibly
 // slow" on a tablet, at the old default of a sixth of the gimbal's speed for a full push; 6 is now 60% of it.
 const DEFAULT_AIM = 6, DEFAULT_ZOOM = 6;
 const kept = (key, fallback) => { try { const n = Number(localStorage.getItem(key)); return n >= 1 && n <= 10 ? Math.round(n) : fallback; } catch (error) { return fallback; } };
@@ -49,9 +50,6 @@ async function enter(session) {
   csrf = session.csrf; document.querySelector('#password').value = ''; document.querySelector('#login').hidden = true; document.querySelector('#operate').hidden = false;
   if (window.concert) { window.concert.session = session; window.concert.nav(session.role); }
   document.body.classList.toggle('setup-tech', session.role === 'tech');
-  // A setup tech is often on a phone with no controller: the on-screen arrows at first, unless this browser chose.
-  let chose = null; try { chose = localStorage.getItem('operate.onscreen'); } catch (error) { /* none */ }
-  if (session.role === 'tech' && chose === null) { onscreen = true; document.querySelector('#onscreen').checked = true; }
   await refresh(); window.concert.every(refresh, 1000);        // not while the page is hidden
   // Read about sixty times a second, on a timer rather than animation frames, which a browser stops for a page not in view.
   setInterval(() => poll(performance.now()), 16);
@@ -62,15 +60,17 @@ document.querySelector('#login').onsubmit = async e => {
 };
 fetch('/api/session').then(r => r.ok ? r.json() : null).then(session => { if (session) enter(session); }).catch(() => {});
 
-// Which cameras are shown: kept in this browser. At first, every camera in use, up to six (each shown is decoded live).
+// Cameras shown: the ones a controller's LB and RB go through, and those shown large together when that is asked for
+// (operate.several). Kept in this browser. At first, every camera in use, up to six (each shown large is decoded live).
 // A camera added since the choice was made is shown too, until it is unticked: the choice is kept with the cameras
 // there were to choose from (operate.cameras.known), so one never offered is told from one turned off. (A network
 // camera added after the phones was left out, and looked as if Operate did not have it.) A choice kept before that
 // list was has only network cameras counted as new: they are the kind that came after it.
+const inUse = () => state.cameras.filter(c => c.in_use !== false);
 function chosen() {
   let ids = null, known = null;
   try { ids = JSON.parse(localStorage.getItem('operate.cameras') || 'null'); known = JSON.parse(localStorage.getItem('operate.cameras.known') || 'null'); } catch (error) { ids = null; }
-  const usable = state.cameras.filter(c => c.in_use !== false);
+  const usable = inUse();
   if (!Array.isArray(ids)) ids = usable.slice(0, 6).map(c => c.id);
   else {
     const added = usable.filter(c => !ids.includes(c.id) && (Array.isArray(known) ? !known.includes(c.id) : isNetwork(c)));
@@ -81,7 +81,50 @@ function chosen() {
 function keepChoice(ids) {
   try { localStorage.setItem('operate.cameras', JSON.stringify(ids)); localStorage.setItem('operate.cameras.known', JSON.stringify(state.cameras.map(c => c.id))); } catch (error) { /* kept for this visit only */ }
 }
-function choose(ids) { keepChoice(ids); draw(); }
+function choose(ids) {
+  keepChoice(ids);
+  // A controller on a camera just left out is given another (poll); the camera chosen here stays, shown or not.
+  for (const [index, id] of drives) if (!ids.includes(id) && id !== selected) drives.delete(index);
+  draw();
+}
+
+// The one camera chosen here, large with its controls (kept in this browser). The first controller and the choice go
+// together: choosing a camera gives it to that controller, and LB/RB on it chooses. Any other controller has a camera
+// of its own, shown large too, without the controls. Choosing never cuts: Put on air does.
+let selected = null, several = false;
+try { selected = localStorage.getItem('operate.selected'); several = localStorage.getItem('operate.several') === '1'; } catch (error) { /* this visit only */ }
+function selection() {
+  const all = inUse();
+  if (!all.some(c => c.id === selected)) {
+    const shown = chosen();               // not a phone showing the stage beacon to the others, if there is another
+    selected = (shown.find(c => isNetwork(c) || !c.telemetry?.beacon?.on) || shown[0] || all[0])?.id ?? null;
+  }
+  return selected;
+}
+function drive(index, id) {
+  drives.set(index, id);
+  if ([...drives.keys()][0] === index) { selected = id; keep('operate.selected', id); }
+  draw();
+}
+function select(id, show = false) {
+  const first = [...drives.keys()][0];
+  if (first !== undefined) drive(first, id); else { selected = id; keep('operate.selected', id); draw(); }
+  // On a phone the camera opens under the small pictures: brought just into view, down to its Put on air.
+  const tile = tiles.get(id);
+  if (show && tile) (tile.querySelector('.cut button') || tile.querySelector('.picture')).scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+// The cameras a controller goes through: the Cameras shown, with the one chosen and any being driven.
+function drivable() {
+  const ids = new Set([...chosen().map(c => c.id), selection(), ...drives.values()]);
+  return inUse().filter(c => ids.has(c.id));
+}
+// The cameras large on the page: the chosen one first, then other controllers' and, when asked for, every camera shown.
+function large() {
+  const id = selection(), also = new Set([...drives.values(), ...(several ? chosen().map(c => c.id) : [])]);
+  return [...inUse().filter(c => c.id === id), ...inUse().filter(c => c.id !== id && also.has(c.id))];
+}
+document.querySelector('#several').checked = several;
+document.querySelector('#several').onchange = event => { several = event.target.checked; keep('operate.several', several ? '1' : '0'); if (state) draw(); };
 // A network PTZ camera (netcams.py): no phone and no gimbal. Its picture comes from OBS, and it is turned and zoomed
 // over its own control API once its card has the address (has_control), with the same stick, arrows and triggers.
 const isNetwork = camera => camera?.kind === 'network';
@@ -108,6 +151,7 @@ const pictureUrls = new Map(), stalls = new Map();
 // No frame for 5 seconds: hide the last one and say it is being waited for.
 function stalled(id) {
   const tile = tiles.get(id); if (!tile) return;
+  tile.classList.remove('early');
   tile.querySelector('img').hidden = true; const line = tile.querySelector('.said'); line.hidden = false; line.textContent = 'Waiting for its picture…';
 }
 // None while the page is hidden (another tab, a locked tablet): the manager then stops decoding them for this page.
@@ -121,13 +165,13 @@ function pictures() {
   socket.onmessage = event => {
     if (typeof event.data === 'string') {
       const said = JSON.parse(event.data), tile = tiles.get(said.id);
-      if (tile) { tile.querySelector('img').hidden = true; const line = tile.querySelector('.said'); line.hidden = false; line.textContent = `No live picture: ${said.error}`; }
+      if (tile) { tile.classList.remove('early'); tile.querySelector('img').hidden = true; const line = tile.querySelector('.said'); line.hidden = false; line.textContent = `No live picture: ${said.error}`; }
       return;
     }
     const bytes = new Uint8Array(event.data), length = bytes[0], id = new TextDecoder().decode(bytes.subarray(1, 1 + length));
     const tile = tiles.get(id); if (!tile) return;
     const url = URL.createObjectURL(new Blob([bytes.subarray(1 + length)], { type: 'image/jpeg' }));
-    tile.querySelector('img').src = url;
+    tile.classList.remove('early'); tile.querySelector('img').src = url;
     clearTimeout(stalls.get(id)); stalls.set(id, setTimeout(() => stalled(id), 5000));
     const before = pictureUrls.get(id); pictureUrls.set(id, url); if (before) URL.revokeObjectURL(before);
   };
@@ -152,121 +196,163 @@ const followContext = camera => ({ role: window.concert?.session?.role || 'opera
 
 function draw() {
   if (!state) return;
-  const shown = chosen(), director = state.director || {};
+  const shown = chosen(), onPage = large(), director = state.director || {};
   const name = id => state.cameras.find(c => c.id === id)?.name || id;
-  const programme = document.querySelector('#programme'), onAirNow = director.pair ? `On air: ${director.pair.map(name).join(' + ')}` : director.on_air ? `On air: ${name(director.on_air)}` : director.scene ? `On air: ${director.scene}` : '';
-  if (programme.textContent !== onAirNow) programme.textContent = onAirNow;       // a live region: written to only when it changes
+  // The programme as every Live view says it: what is on air, what is next, and a shot of yours being held.
+  const programme = document.querySelector('#programme'), said = tech() ? { word: 'On air', suffix: '' } : window.concert.programme(director), next = director.planned ? director.planned.pair || [director.planned.camera_id] : [];
+  const what = director.pair ? director.pair.map(name).join(' + ') : director.on_air ? name(director.on_air) : director.scene || '', held = window.concert.held(director).split(/(?= for )/);
+  const line = what ? [`${said.word}: ${what}${said.suffix}`, next.length ? `next: ${next.map(name).join(' + ')}` : '', held[0]].filter(Boolean).join(' · ') : '';
+  // A live region: written to only when its words change. The seconds to go ride in a part hidden from screen readers.
+  if (programme.dataset.said !== line) { programme.dataset.said = line; programme.replaceChildren(line, node('span', '')); programme.lastChild.setAttribute('aria-hidden', 'true'); }
+  if (programme.lastChild) programme.lastChild.textContent = line && held[1] || '';
   drawProgramme(director);
-  drawEvery(state.cameras.filter(c => c.in_use !== false));
+  drawEvery(inUse());
   drawAuto(state.auto);
   document.querySelector('#main-stage').disabled = !director.default_shot;
   document.querySelector('#main-stage').title = director.default_shot ? `Put ${director.default_shot} on air. Controller: View` : 'No stage shot is set: choose a default shot on the Director page';
-  // The list of cameras to show.
+  // The list of cameras shown.
   if (!document.querySelector('#chooser').open || !choices.childElementCount) {
-    choices.replaceChildren(...state.cameras.filter(c => c.in_use !== false).map(camera => {
-      const label = node('label'), box = document.createElement('input'); box.type = 'checkbox'; box.checked = shown.some(c => c.id === camera.id);
-      box.onchange = () => choose([...choices.querySelectorAll('input')].map((b, i) => b.checked ? state.cameras.filter(c => c.in_use !== false)[i].id : null).filter(Boolean));
+    choices.replaceChildren(...inUse().map(camera => {
+      const label = node('label'), box = document.createElement('input'); box.type = 'checkbox'; box.checked = shown.some(c => c.id === camera.id); box.value = camera.id;
+      box.onchange = () => choose([...choices.querySelectorAll('input:checked')].map(b => b.value));
       label.append(box, node('span', ` ${camera.name}${camera.gimbal?.address ? ' (gimbal)' : isNetwork(camera) ? ' (network)' : ''}`)); return label;
     }));
   }
-  // A tile for each camera shown; its picture is the live feed, set once so the stream is not restarted.
-  for (const [id, tile] of tiles) if (!shown.some(c => c.id === id)) { tile.querySelector('img').src = ''; clearTimeout(stalls.get(id)); tile.remove(); tiles.delete(id); }
-  for (const camera of shown) {
-    let tile = tiles.get(camera.id);
-    if (!tile) {
-      tile = node('article', undefined, 'feed'); tile.dataset.id = camera.id;
-      const picture = node('div', undefined, 'picture'), img = document.createElement('img'), said = node('div', 'Waiting for its picture…', 'said');
-      img.alt = `${camera.name}, live`; img.hidden = true;       // shown only once a frame has loaded: no broken-image icon
-      img.onload = () => { img.hidden = false; said.hidden = true; };
-      if (window.concertDemo?.feed) {
-        img.onerror = () => { img.hidden = true; said.hidden = false; said.textContent = 'No live picture (is the camera streaming, and the relay on?). Trying again…'; setTimeout(() => { img.src = feed(camera.id, true); }, 3000); };
-        img.src = feed(camera.id);
-      }
-      picture.append(img, said);
-      tile.append(node('h2'), picture, onscreenPad(camera.id), node('p', '', 'line'), node('div', undefined, 'buttons'), node('div', undefined, 'positions'), node('div', undefined, 'shows'), node('div', undefined, 'follow'));
-      tile.onclick = event => { if (event.target.closest('button')) return; const index = [...drives.keys()][0]; if (index !== undefined) { drives.set(index, camera.id); draw(); } };
-      feeds.append(tile); tiles.set(camera.id, tile);
-    }
-    const onAir = director.on_air === camera.id || (director.pair || []).includes(camera.id);
-    const drivers = [...drives].filter(([, id]) => id === camera.id).map(([index]) => index);
-    tile.classList.toggle('on-air', onAir); tile.classList.toggle('driven', drivers.length > 0);
-    if (drivers.length) tile.style.setProperty('--driver', COLOURS[drivers[0] % COLOURS.length]);
-    const heading = tile.querySelector('h2'); heading.replaceChildren(node('span', camera.name));
-    if (onAir) heading.append(node('span', 'ON AIR', 'badge air'));
-    for (const index of drivers) { const badge = node('span', `Controller ${index + 1}`, 'badge'); badge.style.background = COLOURS[index % COLOURS.length]; badge.style.color = '#101820'; heading.append(badge); }
-    const t = camera.telemetry || {}, gimbal = camera.gimbal;
-    if (camera.online && t.recording) heading.append(node('span', 'REC', 'badge rec'));
-    const heat = temperature(camera); if (heat) heading.append(heat);
-    const zoom = t.zoom_percent ? ` · zoom ${(t.zoom_percent / 100).toFixed(1)}×` : '';
-    const line = tile.querySelector('.line');
-    const network = isNetwork(camera), steered = steerable(camera);
-    const about = network ? `Network camera · ${!camera.online ? 'OBS has no source for it yet (Refresh OBS scenes)' : !t.streaming ? 'no picture from it in OBS' : steered ? 'aim and zoom it from here' : 'cut only: give its control address on its card to aim and zoom it'}${camera.delay_ms ? ` · picture held ${camera.delay_ms} ms in OBS` : ''}`
-      : !camera.online ? 'Offline' : gimbal?.summary || (gimbal ? 'Gimbal not connected' : 'No gimbal: zoom and cut only');
-    line.textContent = `${about}${camera.lens_now ? '' : zoom}${director.gimbal_out?.[camera.id] ? ` · kept off air: ${director.gimbal_out[camera.id]}` : ''}`;
-    if (camera.lens_now) line.append(' ', window.lensChip(camera.lens_now));
-    const buttons = tile.querySelector('.buttons'); buttons.replaceChildren();
-    if (!tech()) {
-      const take = node('button', onAir ? 'On air' : 'Put on air'); take.disabled = onAir || !camera.online; take.onclick = () => act('/api/director', { take: camera.id }).then(refresh);
-      buttons.append(take);
-    }
-    // Back to no zoom (1x), kept on the phone, for a camera left zoomed in.
-    if (camera.online && (t.zoom_percent || 100) !== 100) {
-      const reset = node('button', 'Reset zoom'); reset.title = `Back to 1x (now ${((t.zoom_live_percent || t.zoom_percent) / 100).toFixed(1)}x), and kept on the phone`;
-      reset.onclick = () => resetZoom(camera, t);
-      buttons.append(reset);
-    }
-    const pad = tile.querySelector('.onscreen');
-    pad.hidden = !onscreen;
-    for (const b of pad.querySelectorAll('[data-pan], [data-tilt]')) b.disabled = network ? !steered : !camera.online || !gimbal?.connected;
-    for (const b of pad.querySelectorAll('[data-zoom]')) b.disabled = network ? !steered : !camera.online;
-    if (!tech()) buttons.append(...autoButtons(camera, state.auto));
-    // Arming, streaming and recording, as on its card: only what fits the camera's state; stopping asks first.
-    if (camera.online && !tech()) buttons.append(...(network ? networkCapture(camera, t) : capture(camera, t)));
-    if (steered) {
-      const stop = node('button', 'Stop camera'); stop.title = 'Stop it turning and zooming. Controller: press B'; stop.onclick = () => stopCamera(camera.id);
-      // Its home: where Set home kept it (one of the camera's own presets, with its zoom), else the camera's own.
-      const homeSet = !!camera.netfollow?.home?.set;
-      const home = node('button', 'Go home'); home.title = `${homeSet ? 'Turn it back to its home position, and its zoom there' : 'No home set here yet, so this is the camera’s own home (straight ahead): aim it, then Set home'}. Controller: press the right stick`;
-      home.onclick = () => goHome(camera.id);
-      const sethome = node('button', homeSet ? 'Set home again' : 'Set home'); sethome.title = 'Keep where it points now, and its zoom, as its home position (saved on the camera as one of its presets)';
-      sethome.onclick = () => act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'set' }).then(done => { if (done) result.textContent = done.did || `${camera.name}: home set`; refresh(); });
-      buttons.append(stop, home, sethome);
-    }
-    if (gimbal?.connected) {
-      const stop = node('button', 'Stop gimbal'); stop.title = 'Stop the gimbal moving (the stream carries on). Controller: press B'; stop.onclick = () => send(camera.id, 'gimbal.stop');
-      buttons.append(stop);
-      // Its home position (gimbal.point to angles kept here): set where it points now, and go back there.
-      if (gimbal.home) {
-        const home = node('button', 'Go home'); home.disabled = !gimbal.home.set || gimbal.home.stale;
-        home.title = !gimbal.home.set ? 'No home position yet: aim it, then Set home' : gimbal.home.stale ? 'The phone restarted since Set home: aim it where its home was and Set home again, which brings its saved positions back too' : 'Turn it back to its home position (stops following). Controller: press the right stick';
-        home.onclick = () => goHome(camera.id);
-        const sethome = node('button', gimbal.home.set ? 'Set home again' : 'Set home'); sethome.title = 'Keep where it points now as its home position';
-        sethome.onclick = () => act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'set' }).then(done => { if (done) result.textContent = `${camera.name}: home set${done.restored ? `; ${done.restored}` : ''}`; refresh(); });
-        buttons.append(home, sethome);
-        // After a phone restart: home and the positions found again from what it sees (matchhome.py), nobody aiming it.
-        if (gimbal.home.findable) {
-          const find = node('button', 'Find home'); find.title = 'The phone restarted: find its home and positions again from what it sees. It stops, zooms out, turns to check and ends at home';
-          find.onclick = async () => {
-            if (onAir && !await window.concert.sure(`${camera.name} is on air: Find home turns it and zooms out, and the audience sees it. Go ahead?`, { ok: 'Find home', danger: true })) return;
-            result.textContent = `${camera.name}: finding home…`;
-            act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'find', on_air: onAir }).then(done => { if (done) result.textContent = done.did; refresh(); });
-          };
-          buttons.append(find);
-        }
-      }
-    }
-    drawPositions(tile.querySelector('.positions'), camera, onAir);
-    // What it shows: the camera card's own control (shows.js), the same setting; for every camera, gimbal or not.
-    const shows = tile.querySelector('.shows');
-    if (director.camera_focus !== undefined && !tech()) window.whatItShows.into(shows, camera, director, { ...showsContext, studio: state.creator });
-    else { shows.replaceChildren(); delete shows.dataset.signature; }
-    // Whom its gimbal follows and its follow plan: the camera card's own control (follow.js), the same setting.
-    const follow = tile.querySelector('.follow');
-    if (gimbal?.connected && t.capabilities?.gimbal_follow && !tech()) window.gimbalFollow.into(follow, camera, followContext(camera));
-    else { follow.replaceChildren(); delete follow.dataset.signature; }
+  // The large pictures: the chosen camera with its controls, then any others. A picture is the live feed, set once so
+  // the stream is not restarted.
+  for (const [id, tile] of tiles) if (!onPage.some(c => c.id === id)) { letGo(tile); tile.querySelector('img').src = ''; clearTimeout(stalls.get(id)); tile.remove(); tiles.delete(id); }
+  for (const camera of onPage) {
+    if (!tiles.has(camera.id)) tiles.set(camera.id, largeTile(camera));
+    drawTile(tiles.get(camera.id), camera, director);
   }
-  drawPads(shown);
+  onPage.forEach((camera, index) => { const tile = tiles.get(camera.id); if (feeds.children[index] !== tile) feeds.insertBefore(tile, feeds.children[index] || null); });
+  feeds.classList.toggle('none', !onPage.length);
+  drawPads(drivable());
+  window.operateMonitor?.draw();
   pictures();
+}
+
+function largeTile(camera) {
+  const tile = node('article', undefined, 'feed'); tile.dataset.id = camera.id;
+  const picture = node('div', undefined, 'picture'), img = document.createElement('img'), said = node('div', 'Waiting for its picture…', 'said');
+  img.alt = `${camera.name}, live`; img.hidden = true;       // shown only once a frame has loaded: no broken-image icon
+  img.onload = () => { img.hidden = false; said.hidden = !tile.classList.contains('early'); };
+  if (window.concertDemo?.feed) {
+    img.onerror = () => { img.hidden = true; said.hidden = false; said.textContent = 'No live picture (is the camera streaming, and the relay on?). Trying again…'; setTimeout(() => { img.src = feed(camera.id, true); }, 3000); };
+    img.src = feed(camera.id);
+  } else {
+    // Until the live one comes, its last small picture, dimmed under the words that say it is awaited.
+    const early = window.operateMonitor?.last(camera.id);
+    if (early) { tile.classList.add('early'); img.src = early; clearTimeout(stalls.get(camera.id)); stalls.set(camera.id, setTimeout(() => stalled(camera.id), 5000)); }
+  }
+  picture.append(img, said);
+  const controls = node('div', undefined, 'controls'), aiming = node('div', undefined, 'aiming'), phone = node('div', undefined, 'phone');
+  aiming.append(node('h3', 'Aim and zoom'), onscreenPad(camera.id), node('div', undefined, 'buttons aim-buttons'));
+  phone.append(node('h3', 'This camera'), node('div', undefined, 'buttons capture'));
+  controls.append(node('div', undefined, 'buttons cut'), aiming, node('div', undefined, 'buttons auto'), node('div', undefined, 'positions'), node('div', undefined, 'follow'), node('div', undefined, 'shows'), phone);
+  const view = node('div', undefined, 'view'); view.append(picture, node('p', '', 'line'));
+  tile.append(node('h2'), view, controls);
+  tile.onclick = event => { if (camera.id !== selected && !event.target.closest('button')) select(camera.id); };
+  return tile;
+}
+
+// Buttons brought up to date in place, told apart by their key, so that one keeps the keyboard's focus and a press is not
+// lost to the page's reading of the state each second.
+function put(box, made) {
+  const before = new Map([...box.children].map(b => [b.dataset.key, b]));
+  const now = made.map(b => {
+    const was = before.get(b.dataset.key); if (!was) return b;
+    if (was.textContent !== b.textContent) was.textContent = b.textContent;
+    was.title = b.title; was.className = b.className; was.disabled = b.disabled; was.onclick = b.onclick;
+    if (b.hasAttribute('aria-pressed')) was.setAttribute('aria-pressed', b.getAttribute('aria-pressed'));
+    return was;
+  });
+  if (now.length !== box.children.length || now.some((b, i) => b !== box.children[i])) box.replaceChildren(...now);
+}
+const clear = box => { box.replaceChildren(); delete box.dataset.signature; };
+
+function drawTile(tile, camera, director) {
+  const mine = camera.id === selected, onAir = director.on_air === camera.id || (director.pair || []).includes(camera.id);
+  const drivers = [...drives].filter(([, id]) => id === camera.id).map(([index]) => index), stands = window.concert.stands(director, camera.id);
+  tile.classList.toggle('selected', mine); tile.classList.toggle('on-air', onAir); tile.classList.toggle('off', stands?.kind === 'off'); tile.classList.toggle('driven', drivers.length > 0);
+  if (drivers.length) tile.style.setProperty('--driver', COLOURS[drivers[0] % COLOURS.length]);
+  const heading = tile.querySelector('h2'); heading.replaceChildren(node('span', camera.name));
+  if (stands) heading.append(node('span', stands.word, `mark ${stands.kind}`));
+  for (const index of drivers) { const badge = node('span', `Controller ${index + 1}`, 'badge'); badge.style.background = COLOURS[index % COLOURS.length]; badge.style.color = '#101820'; heading.append(badge); }
+  const t = camera.telemetry || {}, gimbal = camera.gimbal;
+  if (camera.online && t.recording) heading.append(node('span', 'REC', 'badge rec'));
+  const heat = temperature(camera); if (heat) heading.append(heat);
+  const zoom = t.zoom_percent ? ` · zoom ${(t.zoom_percent / 100).toFixed(1)}×` : '';
+  const line = tile.querySelector('.line');
+  const network = isNetwork(camera), steered = steerable(camera);
+  const about = network ? `Network camera · ${!camera.online ? 'OBS has no source for it yet (Refresh OBS scenes)' : !t.streaming ? 'no picture from it in OBS' : steered ? 'aim and zoom it from here' : 'cut only: give its control address on its card to aim and zoom it'}${camera.delay_ms ? ` · picture held ${camera.delay_ms} ms in OBS` : ''}`
+    : !camera.online ? 'Offline' : gimbal?.summary || (gimbal ? 'Gimbal not connected' : 'No gimbal: zoom and cut only');
+  line.textContent = `${about}${camera.lens_now ? '' : zoom}${director.gimbal_out?.[camera.id] ? ` · kept off air: ${director.gimbal_out[camera.id]}` : ''}`;
+  if (camera.lens_now) line.append(' ', window.lensChip(camera.lens_now));
+  const make = (key, label, title, onclick) => { const b = node('button', label); b.dataset.key = key; if (title) b.title = title; b.onclick = onclick; return b; };
+
+  const cut = [];
+  if (!tech()) {
+    const take = make('take', onAir ? stands.word : 'Put on air', onAir ? '' : `Put ${camera.name} on air`, () => act('/api/director', { take: camera.id }).then(refresh));
+    take.disabled = onAir || !camera.online; if (mine) take.className = 'primary';
+    cut.push(take);
+  }
+  if (!mine) cut.push(make('controls', 'Controls', `Choose ${camera.name}: its controls beside its picture (does not put it on air)`, () => select(camera.id, true)));
+  put(tile.querySelector('.cut'), cut);
+
+  const pad = tile.querySelector('.onscreen'), aiming = tile.querySelector('.aiming'), phone = tile.querySelector('.phone');
+  if (!mine || !onscreen) pad.release();
+  pad.hidden = !onscreen;
+  aiming.hidden = phone.hidden = !mine;
+  if (!mine) { for (const box of ['.aim-buttons', '.auto', '.positions', '.follow', '.shows', '.capture']) clear(tile.querySelector(box)); return; }
+
+  for (const b of pad.querySelectorAll('[data-pan], [data-tilt]')) b.disabled = network ? !steered : !camera.online || !gimbal?.connected;
+  for (const b of pad.querySelectorAll('[data-zoom]')) b.disabled = network ? !steered : !camera.online;
+  // A camera with nothing to turn has no arrows, only its zoom.
+  pad.querySelector('.aim').hidden = network ? !steered : !gimbal;
+  const aim = [];
+  // Back to no zoom (1x), kept on the phone, for a camera left zoomed in.
+  if (camera.online && (t.zoom_percent || 100) !== 100)
+    aim.push(make('reset', 'Reset zoom', `Back to 1x (now ${((t.zoom_live_percent || t.zoom_percent) / 100).toFixed(1)}x), and kept on the phone`, () => resetZoom(camera, t)));
+  if (steered) {
+    // Its home: where Set home kept it (one of the camera's own presets, with its zoom), else the camera's own.
+    const homeSet = !!camera.netfollow?.home?.set;
+    aim.push(make('stop', 'Stop camera', 'Stop it turning and zooming. Controller: press B', () => stopCamera(camera.id)),
+      make('home', 'Go home', `${homeSet ? 'Turn it back to its home position, and its zoom there' : 'No home set here yet, so this is the camera’s own home (straight ahead): aim it, then Set home'}. Controller: press the right stick`, () => goHome(camera.id)),
+      make('sethome', homeSet ? 'Set home again' : 'Set home', 'Keep where it points now, and its zoom, as its home position (saved on the camera as one of its presets)',
+        () => act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'set' }).then(done => { if (done) result.textContent = done.did || `${camera.name}: home set`; refresh(); })));
+  }
+  if (gimbal?.connected) {
+    aim.push(make('stop', 'Stop gimbal', 'Stop the gimbal moving (the stream carries on). Controller: press B', () => send(camera.id, 'gimbal.stop')));
+    // Its home position (gimbal.point to angles kept here): set where it points now, and go back there.
+    if (gimbal.home) {
+      const home = make('home', 'Go home', !gimbal.home.set ? 'No home position yet: aim it, then Set home' : gimbal.home.stale ? 'The phone restarted since Set home: aim it where its home was and Set home again, which brings its saved positions back too' : 'Turn it back to its home position (stops following). Controller: press the right stick', () => goHome(camera.id));
+      home.disabled = !gimbal.home.set || gimbal.home.stale;
+      aim.push(home, make('sethome', gimbal.home.set ? 'Set home again' : 'Set home', 'Keep where it points now as its home position',
+        () => act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'set' }).then(done => { if (done) result.textContent = `${camera.name}: home set${done.restored ? `; ${done.restored}` : ''}`; refresh(); })));
+      // After a phone restart: home and the positions found again from what it sees (matchhome.py), nobody aiming it.
+      if (gimbal.home.findable) aim.push(make('find', 'Find home', 'The phone restarted: find its home and positions again from what it sees. It stops, zooms out, turns to check and ends at home', async () => {
+        if (onAir && !await window.concert.sure(`${camera.name} is on air: Find home turns it and zooms out, and the audience sees it. Go ahead?`, { ok: 'Find home', danger: true })) return;
+        result.textContent = `${camera.name}: finding home…`;
+        act(`/api/cameras/${encodeURIComponent(camera.id)}/gimbal-home`, { action: 'find', on_air: onAir }).then(done => { if (done) result.textContent = done.did; refresh(); });
+      }));
+    }
+  }
+  put(tile.querySelector('.aim-buttons'), aim);
+  aiming.hidden = !aim.length && (!onscreen || (network && !steered));
+  put(tile.querySelector('.auto'), tech() ? [] : autoButtons(camera, state.auto));
+  drawPositions(tile.querySelector('.positions'), camera, onAir);
+  // Whom its gimbal follows and its follow plan: the camera card's own control (follow.js), the same setting.
+  const follow = tile.querySelector('.follow');
+  if (gimbal?.connected && t.capabilities?.gimbal_follow && !tech()) window.gimbalFollow.into(follow, camera, followContext(camera));
+  else clear(follow);
+  // What it shows: the camera card's own control (shows.js), the same setting; for every camera, gimbal or not.
+  const shows = tile.querySelector('.shows');
+  if (director.camera_focus !== undefined && !tech()) window.whatItShows.into(shows, camera, director, { ...showsContext, studio: state.creator });
+  else clear(shows);
+  // Arming and streaming, as on its card: only what fits the camera's state; stopping asks first.
+  const work = camera.online && !tech() ? (network ? networkCapture(camera, t) : capture(camera, t)) : [];
+  put(tile.querySelector('.capture'), work); phone.hidden = !work.length;
 }
 
 // Positions: a gimbal camera's saved targets (gimbaltargets.py, the same as on its card and Remote's keys), set up here
@@ -355,8 +441,9 @@ function goPosition(cameraId, index) {
   act(`/api/cameras/${encodeURIComponent(cameraId)}/gimbal-targets`, { action: 'go', id: target.id }).then(answer => { if (answer?.did) result.textContent = answer.did; refresh(); });
 }
 
-// The capture controls of a tile: Arm when not armed; once armed, the stream and the recording each started or
-// stopped, and Disarm when it is doing neither. Stopping asks first, with the card's words; starting syncs the phone's
+// The chosen camera's capture controls: Arm when not armed; once armed, the stream started or stopped, and Disarm when it
+// is doing nothing. The phones stream and do not record (2026-12-22): Record is offered only when the manager says
+// phones may (phone_recording), but one that is recording always has its Stop. Stopping asks first, with the card's words; starting syncs the phone's
 // clock first when it is off, as the card does.
 const WARN = { 'stream.stop': 'This can interrupt capture.', 'recording.stop': 'This can interrupt capture.',
   'camera.disarm': 'Disarm stops the capture service. Remote Arm only works on a phone set up as device owner; otherwise someone must tap Arm on the phone.' };
@@ -364,9 +451,11 @@ const WARN = { 'stream.stop': 'This can interrupt capture.', 'recording.stop': '
 function networkCapture(camera, t) {
   const stopped = !!t.stream_stopped, label = stopped ? 'Start stream' : 'Stop stream', command = stopped ? 'stream.start' : 'stream.stop';
   const b = node('button', label); if (!stopped) b.className = 'danger';
-  b.onclick = async () => {
+  b.dataset.key = command;
+  b.onclick = async event => {
+    const pressed = event.currentTarget;
     if (WARN[command] && !await window.concert.sure(`${label} on ${camera.name}?\nNothing of it reaches this computer until it is started again, and the director does not choose it.`, { ok: label, danger: true })) return;
-    b.disabled = true;
+    pressed.disabled = true;
     await send(camera.id, command);
     refresh();
   };
@@ -376,9 +465,11 @@ function capture(camera, t) {
   const streaming = !!(t.streaming || t.capture?.streamRequested), made = [];
   const button = (label, command, danger) => {
     const b = node('button', label); if (danger) b.className = 'danger';
-    b.onclick = async () => {
+    b.dataset.key = command;
+    b.onclick = async event => {
+      const pressed = event.currentTarget;
       if (WARN[command] && !await window.concert.sure(`${label} on ${camera.name}?\n${WARN[command]}`, { ok: label, danger: true })) return;
-      b.disabled = true;
+      pressed.disabled = true;
       const clockOff = ['stream.start', 'recording.start'].includes(command) && t.capabilities?.time_sync && typeof camera.clock_offset_ms === 'number' && Math.abs(camera.clock_offset_ms) > 20;
       if (clockOff) await send(camera.id, 'time.sync');
       await send(camera.id, command, command === 'camera.arm' && t.capabilities?.stream_only_arm ? { local_recording: false } : {});
@@ -386,9 +477,10 @@ function capture(camera, t) {
     };
     return b;
   };
-  if (!t.armed) return [button('Arm', 'camera.arm')];
+  if (!t.armed && !t.recording) return [button('Arm', 'camera.arm')];
   made.push(streaming ? button('Stop stream', 'stream.stop', true) : button('Start stream', 'stream.start'));
-  made.push(t.recording ? button('Stop recording', 'recording.stop', true) : button('Record', 'recording.start'));
+  if (t.recording) made.push(button('Stop recording', 'recording.stop', true));
+  else if (state.phone_recording === true) made.push(button('Record', 'recording.start'));
   if (!streaming && !t.recording) made.push(button('Disarm', 'camera.disarm', true));
   return made;
 }
@@ -414,10 +506,11 @@ async function resetZoom(camera, t) {
   refresh();
 }
 
-// On-screen controls (a choice kept in this browser): under each picture, arrows that aim its gimbal while held and
-// buttons that zoom while held, sent as a controller's readings are (/api/operate/control), for a person without one.
-let onscreen = false;
-try { onscreen = localStorage.getItem('operate.onscreen') === '1'; } catch (error) { /* off */ }
+// On-screen controls (a choice kept in this browser; there until turned off): beside the chosen camera's picture, arrows
+// that aim its gimbal while held and buttons that zoom while held, sent as a controller's readings are
+// (/api/operate/control), for a person without one.
+let onscreen = true;
+try { onscreen = localStorage.getItem('operate.onscreen') !== '0'; } catch (error) { /* on */ }
 document.querySelector('#onscreen').checked = onscreen;
 document.querySelector('#onscreen').onchange = event => { onscreen = event.target.checked; try { localStorage.setItem('operate.onscreen', onscreen ? '1' : '0'); } catch (error) { /* this visit */ } draw(); };
 const HELD_PAN = 45, HELD_ZOOM = 0.6;
@@ -448,9 +541,13 @@ function onscreenPad(id) {
   const zoom = node('div', undefined, 'zoom');
   zoom.append(hold('−', 'Zoom out (hold)', { zoom: -HELD_ZOOM }, 'zoom'), node('span', 'Zoom'), hold('+', 'Zoom in (hold)', { zoom: HELD_ZOOM }, 'zoom'));
   pad.append(aim, zoom);
-  window.addEventListener('blur', release);
+  pad.release = release;
   return pad;
 }
+// Let go of whatever is held: the window left, or its camera no longer the chosen one (a button taken off the page is
+// never told that it was let go of, and would steer on).
+const letGo = tile => tile.querySelector('.onscreen').release();
+window.addEventListener('blur', () => { for (const tile of tiles.values()) letGo(tile); });
 
 // The programme: recorded to a file, and OBS's own stream, as on the Show page. Stopping either asks first.
 document.querySelector('#record').onclick = async () => {
@@ -492,7 +589,7 @@ function autoButtons(camera, auto) {
       b.setAttribute('aria-pressed', String(on)); b.classList.toggle('held', !on);
       b.title = `${camera.name}'s own tracker${camera.netfollow?.tracking == null ? ' (not set from here yet: it is as the camera was left)' : ''}. On, it frames its own subject${camera.netfollow?.armed ? ', aimed from the stage' : ' where it points'}; off, it stays where you aim it. Controller: X`;
       b.onclick = () => autoSend({ kind, on: !on }, camera.id);
-      made.push(b); continue;
+      b.dataset.key = kind; made.push(b); continue;
     }
     if (kind === 'tracking' && !(auto.tracking.gimbals || []).includes(camera.id)) continue;
     const mine = auto[kind].cameras[camera.id]; if (!mine) continue;
@@ -500,11 +597,11 @@ function autoButtons(camera, auto) {
     b.setAttribute('aria-pressed', String(mine.own)); b.classList.toggle('held', !mine.on);
     b.title = `${word}, ${about}, for ${camera.name}. Off, it holds where it is; on again, it takes up from there.`;
     b.onclick = () => autoSend({ kind, on: !mine.own }, camera.id);
-    made.push(b);
+    b.dataset.key = kind; made.push(b);
   }
   const whole = node('button', 'Whole picture'); whole.title = `${camera.name}'s whole picture now, and its automatic crop zoom off, for a zoom gone wrong`;
   whole.onclick = () => autoSend({ kind: 'zoom', whole: true }, camera.id);
-  made.push(whole);
+  whole.dataset.key = 'whole'; made.push(whole);
   return made;
 }
 
@@ -516,6 +613,9 @@ function drawProgramme(director) {
   const said = window.concert.streamWords(director);
   stream.textContent = said.live ? `${said.stop} ${clock(said.seconds || 0)}${said.reconnecting ? ' · reconnecting' : ''}` : said.start;
   stream.classList.toggle('danger', !!said.live);
+  // Folded, the Whole show group still says what is going on.
+  const going = [director.recording ? `recording ${clock(director.recording.seconds || 0)}` : '', said.live ? `streaming ${clock(said.seconds || 0)}${said.reconnecting ? ', reconnecting' : ''}` : ''].filter(Boolean).join(' · ');
+  document.querySelector('#whole-show-said').textContent = going ? ` · ${going}` : '';
 }
 
 // Arm all cameras and Start all camera streams, on every camera in use here and not only those shown: the dashboard's
@@ -584,7 +684,7 @@ function drawPads(shown) {
   box.replaceChildren(...connected.map(pad => {
     const row = node('p'), pick = document.createElement('select');
     for (const camera of shown) { const option = node('option', camera.name); option.value = camera.id; option.selected = drives.get(pad.index) === camera.id; pick.append(option); }
-    pick.onchange = () => { drives.set(pad.index, pick.value); draw(); };
+    pick.onchange = () => drive(pad.index, pick.value);
     const swatch = node('span', '■ '); swatch.style.color = COLOURS[pad.index % COLOURS.length];
     row.append(swatch, node('span', `Controller ${pad.index + 1} drives `), pick, node('span', ` · aim ${aimLevel} of 10 (d-pad up / down), zoom ${zoomLevel} of 10`));
     return row;
@@ -602,20 +702,20 @@ const aimSaid = document.querySelector('#aim-said'), zoomSaid = document.querySe
 aimInput.value = aimSaid.textContent = String(aimLevel); zoomInput.value = zoomSaid.textContent = String(zoomLevel);
 aimInput.oninput = () => setAim(Number(aimInput.value)); zoomInput.oninput = () => setZoom(Number(zoomInput.value));
 function step(index, delta) {
-  const shown = chosen(); if (!shown.length) return;
+  const shown = drivable(); if (!shown.length) return;
   const at = Math.max(0, shown.findIndex(c => c.id === drives.get(index)));
-  drives.set(index, shown[(at + delta + shown.length) % shown.length].id); draw();
+  drive(index, shown[(at + delta + shown.length) % shown.length].id);
 }
 function poll(time) {
   if (!state || !navigator.getGamepads) return;
-  const shown = chosen();
+  const shown = drivable();
   for (const pad of navigator.getGamepads()) {
     if (!pad || pad.mapping !== 'standard') continue;
     if (!drives.has(pad.index) || !shown.some(c => c.id === drives.get(pad.index))) {
-      // A new controller drives a shown camera no other controller has, or else the first.
-      const free = shown.find(c => ![...drives.values()].includes(c.id)) || shown[0];
+      // A new controller drives the camera chosen here, or, another having it, a shown one that no controller has.
+      const taken = [...drives.values()], free = shown.find(c => c.id === selection() && !taken.includes(c.id)) || shown.find(c => !taken.includes(c.id)) || shown[0];
       if (!free) continue;
-      drives.set(pad.index, free.id); draw();
+      drive(pad.index, free.id);
     }
     const camera = drives.get(pad.index), last = pads.get(pad.index) || { buttons: [], sent: 0, active: false };
     const pressed = i => pad.buttons[i]?.pressed && !last.buttons[i];
@@ -655,3 +755,5 @@ function poll(time) {
 }
 window.addEventListener('gamepadconnected', () => draw());
 window.addEventListener('gamepaddisconnected', event => { const camera = drives.get(event.gamepad.index); drives.delete(event.gamepad.index); pads.delete(event.gamepad.index); if (camera) api('/api/operate/control', { camera_id: camera, pan: 0, tilt: 0, zoom: 0 }).catch(() => {}); draw(); });
+// What monitor.js, whose small pictures are what a camera is chosen from, needs of this page.
+window.operateView = { select, selected: () => state ? selection() : null, drivers: id => [...drives].filter(([, camera]) => camera === id).map(([index]) => index), colour: index => COLOURS[index % COLOURS.length] };

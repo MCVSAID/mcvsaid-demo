@@ -152,7 +152,9 @@ document.querySelector('#testing-key-cancel').onclick = () => act(() => api('/ap
 function draw() {
   drawTesting();
   const table = document.querySelector('#accounts');
-  const head = el('tr'); for (const title of ['Name', 'Role', 'Logged in', 'Added', 'From the network', '']) head.append(el('th', title));
+  const titles = ['Name', 'Role', 'Logged in', 'Added', 'From the network', ''];
+  const head = el('tr'); for (const title of titles) head.append(el('th', title));
+  table.setAttribute('role', 'table'); head.setAttribute('role', 'row'); for (const cell of head.cells) cell.setAttribute('role', 'columnheader');
   table.replaceChildren(head);
   const admins = state.users.filter(u => u.role === 'admin').length;
   for (const user of state.users) {
@@ -185,7 +187,11 @@ function draw() {
     const remove = el('button', 'Remove'); remove.type = 'button'; remove.className = 'danger'; remove.disabled = user.role === 'admin' && admins === 1;
     remove.onclick = async () => { if (await concert.sure(`Remove ${who}?\nThey can no longer log in, and are logged out everywhere now.`, { ok: 'Remove', danger: true })) { await act(() => api(`/api/users/${user.id}`, { remove: true }), who); if (user.you) location.reload(); } };
     actions.append(rename, reset, own, remove);
+    name.className = 'who';
     row.append(name, role, el('td', user.logged_in ? `${user.logged_in} ${user.logged_in === 1 ? 'device' : 'devices'}` : '—'), el('td', day(user.since)), secondStep(user, who), actions);
+    // On a narrow screen each row is a card (people.css): its cells say what they are. The roles keep it a table to a screen reader.
+    row.setAttribute('role', 'row');
+    [...row.cells].forEach((cell, n) => { cell.setAttribute('role', 'cell'); if (n && titles[n]) cell.dataset.label = titles[n]; });
     table.append(row);
   }
 }

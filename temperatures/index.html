@@ -1,9 +1,11 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=75aae9a744f2"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Temperatures · MCVSAID</title><link rel="stylesheet" href="/style.css">
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=19a159e52b36"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Temperatures · Health · MCVSAID</title><link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/temperatures.css">
-<body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Temperatures</h1></header>
+<body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Health: Temperatures</h1></header>
 <form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
 <main id="history" hidden>
-<p>Each phone's temperature, kept from every run so one show can be set beside another. A run is a stretch in which at least one camera was streaming or recording.</p>
+<p>How hot each phone is, and was in each show.</p>
+<details class="fold"><summary>How this works</summary>
+<p>Each phone's temperature is kept from every run, so one show can be set beside another. A run is a stretch in which at least one camera was streaming or recording.</p></details>
 <div id="controls"><label>Show <select id="view"></select></label><label>Compare with <select id="compare"></select></label></div>
 <p id="empty" hidden></p>
 <div class="viz-root" id="chart" hidden><div id="legend"></div><svg id="plot" role="img" aria-label="Phone temperatures over time"></svg><div id="tip" hidden></div></div>

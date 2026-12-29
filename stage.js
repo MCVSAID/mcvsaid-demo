@@ -121,16 +121,23 @@ function draw() {
     const seconds = Date.now() / 1000, held = director.hold_until && director.hold_until > seconds ? Math.ceil(director.hold_until - seconds) : 0;
     const soloName = solo && ((director.instruments || []).find(i => i[0] === solo.instrument)?.[1] || solo.instrument);
     const said = window.concert ? window.concert.programme(director) : { word: 'On air', suffix: '', blank: false };
+    // The bar along the top (nav.js drawBar) has the shot switch, and says when performers are recognised: neither is said
+    // again here. Whoever has no bar (a Stage Shots phone), or none of that in it, has them here. The switch is the bar's
+    // from the start, before its first answer, so that no camera's button moves when it fills; the notice stays in the line
+    // until the bar is seen to show it.
+    const shown = id => !!document.querySelector(id)?.getClientRects().length;
+    const barSwitch = !!window.concert?.sees?.() && shown('#control-bar') && (!window.concert.latest || shown('#bar-shots .shot-switch')), barNotice = shown('#bar-people');
     const nowText = `${said.word}: ${pair.length ? listed(pair.map(named)) + ' (split screen)' : director.on_air ? named(director.on_air) : director.scene || 'nothing known'}${said.suffix}`
       + (planned.length ? ` · next: ${listed(planned.map(named))}` : '')
-      + (director.enabled ? held ? ' · automatic resumes shortly' : window.concert?.shots(director) === 'ai' ? ' · the AI is choosing' : ' · choosing by the rules, without the AI' : ' · by hand: the AI is off')
+      + (barSwitch ? '' : director.enabled ? held ? '' : window.concert?.shots(director) === 'ai' ? ' · the AI is choosing' : ' · choosing by the rules, without the AI' : ' · by hand: the AI is off')
       + (soloName ? ` · solo heard: ${soloName}` : '') + (director.problem ? ` · ${director.problem}` : '')
-      + (state.people_recognition ? ' · Performer recognition: ON' : '');
+      + (state.people_recognition && !barNotice ? ' · Performer recognition: ON' : '') + (held ? ' · held by you' : '');
     // A live region: written to only when its words change. The seconds to go ride in a part hidden from screen readers.
     if (now.dataset.said !== nowText) { now.dataset.said = nowText; now.textContent = nowText; now.append(node('span', '')); now.lastChild.setAttribute('aria-hidden', 'true'); }
-    now.lastChild.textContent = held ? ` (${held} s)` : '';
+    now.lastChild.textContent = held ? ` for ${held} s more` : '';
     // The shot switch, as on the Show page: by hand, the rules, or the AI (nav.js shotSwitch), with the AI badge beside it.
-    if (window.concert?.shotSwitch) {
+    buttons.auto.hidden = barSwitch;
+    if (window.concert?.shotSwitch && !barSwitch) {
       const ai = window.concert.aiState(director), drawn = `${window.concert.shots(director)}|${director.ai_why_not || ''}|${director.ai_tier}|${ai ? ai.kind + ai.text : ''}`;
       if (buttons.auto.dataset.drawn !== drawn) {
         buttons.auto.dataset.drawn = drawn;
@@ -163,6 +170,8 @@ function draw() {
   const along = new Map(), rows = { wide: [], crowd: [] };
   cameras.forEach(c => { if (kindOf(c) !== 'single') rows[kindOf(c)].push(c); });
   for (const row of Object.values(rows)) row.map(c => [c, place(c).x]).sort((a, b) => a[1] - b[1] || a[0].slot - b[0].slot).forEach(([c], i) => along.set(c.id, i));
+  // On air while the programme goes out, else only in the programme (nav.js programme), as the Live page's other views say it.
+  const onAirWord = window.concert ? window.concert.programme(director).word : 'On air';
   zones.wide.hidden = !rows.wide.length; zones.crowd.hidden = !rows.crowd.length;
   cameras.forEach(camera => {
     let tile = tiles.get(camera.id);
@@ -178,11 +187,11 @@ function draw() {
     const live = usable.has(camera.id), kept = live ? null : director.kept_out?.[camera.id], on = camera.id === director.onAir || camera.id === director.on_air || pair.includes(camera.id), next = !on && planned.includes(camera.id);
     tile.children[0].textContent = shows(camera); tile.children[1].textContent = camera.name;
     // While picking a split, a camera's place in it comes first: one on air may be picked too.
-    tile.children[2].textContent = picked.includes(camera.id) ? `PICKED · ${picked.indexOf(camera.id) + 1}` : on ? 'ON AIR' : next ? 'NEXT' : !camera.online ? 'OFFLINE' : kept ? kept.label.toUpperCase() : !live ? 'NO PICTURE'
+    tile.children[2].textContent = picked.includes(camera.id) ? `PICKED · ${picked.indexOf(camera.id) + 1}` : on ? onAirWord.toUpperCase() : next ? 'NEXT' : kept ? kept.label.toUpperCase() : !live ? 'NO PICTURE'
       : solo && (director.camera_focus?.[camera.id] || []).includes(solo.instrument) ? 'SOLO' : '';
-    tile.classList.toggle('on-air', on); tile.classList.toggle('next', next); tile.classList.toggle('dead', !live && !on); tile.classList.toggle('picked', picked.includes(camera.id));
+    tile.classList.toggle('on-air', on); tile.classList.toggle('off', on && onAirWord !== 'On air'); tile.classList.toggle('next', next); tile.classList.toggle('dead', !live && !on); tile.classList.toggle('picked', picked.includes(camera.id));
     tile.classList.toggle('selected', arranging && selected === camera.id);
-    tile.setAttribute('aria-label', `${shows(camera)}, ${camera.name}${on ? ', on air' : next ? ', next' : kept ? `, ${kept.label.toLowerCase()}` : !live ? ', no picture' : ''}; ${markWords(camera)}`);
+    tile.setAttribute('aria-label', `${shows(camera)}, ${camera.name}${on ? `, ${onAirWord.toLowerCase()}` : next ? ', next' : kept ? `, ${kept.label.toLowerCase()}` : !live ? ', no picture' : ''}; ${markWords(camera)}`);
     if (kind !== 'single') tile.style.order = String(along.get(camera.id));
     size(tile, camera); aim(tile, camera);
   });
