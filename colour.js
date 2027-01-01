@@ -33,7 +33,7 @@
   // What Match the cameras by themselves did, a camera a line.
   const matched = match => `Matched to ${match.reference}${match.checked ? ', each camera looked at by the AI first' : ' (no AI to look whether they show the same thing: check them yourself)'}. `
     + (match.left_out?.length ? `Left out of colour matching: ${match.left_out.join(', ')}. ` : '')
-    + Object.values(match.cameras).map(c => `${c.name}: ${c.problem ? c.problem : c.own_only ? 'matched by its own settings, with no correction over them (a chart is what would tell one)' : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}, in OBS`}`
+    + Object.values(match.cameras).map(c => `${c.name}: ${c.problem ? c.problem : c.own_only ? 'matched by its own settings, with no correction over them (a chart is what would tell one)' : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}, ${window.concert.obsOn() ? 'in OBS' : 'in use'}`}`
       + (c.camera ? `; its own settings ${c.camera.why || (c.camera.changed ? `set to ${c.camera.now}` : `left at ${c.camera.now}`)}${c.camera.left?.length ? ` (${c.camera.left.join('; ')})` : ''}` : '')).join('. ');
 
   function select(options, value, change, label) {
@@ -87,7 +87,7 @@
     status.replaceChildren();
     const table = document.createElement('table'); table.className = 'colour-table';
     const head = document.createElement('tr');
-    for (const title of ['Camera', 'White balance', 'Exposure', 'Supports', 'Calibration', 'LUT in OBS']) head.append(node('th', title));
+    for (const title of ['Camera', 'White balance', 'Exposure', 'Supports', 'Calibration', window.concert.obsOn() ? 'LUT in OBS' : 'LUT in use']) head.append(node('th', title));
     table.append(head);
     for (const camera of state.cameras) {
       const row = document.createElement('tr'), c = camera.colour, a = c?.actual, s = camera.support;
@@ -204,7 +204,7 @@
       ? 'Point every camera at the same thing (the stage, as lit for the show, with some grey and some colour in it), set white balance and exposure above first, then take pictures. Box the view they share on each picture if they frame it differently. The cameras are made to look like the one chosen; nothing is made "accurate" without a chart. Its ΔE scores are rougher than a chart’s: a drop by half or more is a good match. Run it again whenever the light changes.'
       : 'Light the chart as the stage will be, point every camera at it (filling a fair part of the picture, with no glare), set white balance and exposure above first, then take pictures. Run it again whenever the light changes.'));
     calibration.append(node('small', scene ? 'Point every camera at the same thing, set white balance and exposure above, then take pictures.' : 'Light the chart as the stage will be, point every camera at it, set white balance and exposure above, then take pictures.'), how);
-    const take = node('button', 'Take pictures from OBS'); take.disabled = busy;
+    const take = node('button', window.concert.obsOn() ? 'Take pictures from OBS' : 'Take pictures'); take.disabled = busy;
     take.onclick = () => ask('/api/colour/capture', { cameras: chosen.size ? [...chosen] : 'all' }, answer => {
       for (const camera of state.cameras) {
         const before = camera.calibration?.corners; if (!before || !answer.cameras[camera.id]?.ok) continue;
@@ -222,19 +222,19 @@
     fitReady();
     fit.onclick = () => ask('/api/colour/calibrate', scene ? { kind: 'scene', reference: form.reference, cameras: ready().map(c => c.id), corners: Object.fromEntries(ready().filter(c => boxes[c.id]).map(c => [c.id, boxes[c.id]])) }
       : { kind: form.kind, reference: form.reference, corners: Object.fromEntries(ready().map(c => [c.id, corners[c.id]])) },
-      answer => outcomeLine(answer.cameras) + (Object.values(answer.cameras).some(r => r.delta_e) ? '. Put the LUTs in OBS when they look right.' : ''));
-    const apply = node('button', 'Put every LUT in OBS'); apply.disabled = busy || !state.cameras.some(c => c.calibration && !c.calibration.reference);
+      answer => outcomeLine(answer.cameras) + (Object.values(answer.cameras).some(r => r.delta_e) ? `. Put the LUTs ${window.concert.obsOn() ? 'in OBS' : 'on the pictures'} when they look right.` : ''));
+    const apply = node('button', window.concert.obsOn() ? 'Put every LUT in OBS' : 'Put every LUT on the pictures'); apply.disabled = busy || !state.cameras.some(c => c.calibration && !c.calibration.reference);
     apply.onclick = () => ask('/api/colour/obs', { cameras: state.cameras.filter(c => c.calibration && !c.calibration.reference).map(c => c.id), on: true }, answer => outcomeLine(answer.cameras));
     // Pictures from an earlier light: seen 2026-11-22, three evening matches fitted on 13:51's pictures, none the wiser.
     const oldest = Math.min(...ready().map(c => c.capture.when)), age = Date.now() / 1000 - oldest;
-    const stale = ready().length && age > 15 * 60 ? node('p', `These pictures were taken ${age >= 5400 ? `${Math.round(age / 3600)} h` : `${Math.round(age / 60)} min`} ago, at ${when(oldest)}: a match fitted on them is of the light then. Take pictures from OBS again first, or use Match the cameras by themselves.`) : null;
+    const stale = ready().length && age > 15 * 60 ? node('p', `These pictures were taken ${age >= 5400 ? `${Math.round(age / 3600)} h` : `${Math.round(age / 60)} min`} ago, at ${when(oldest)}: a match fitted on them is of the light then. Take pictures${window.concert.obsOn() ? ' from OBS' : ''} again first, or use Match the cameras by themselves.`) : null;
     if (stale) stale.className = 'recording-warning';
     calibration.append(node('p', ''), take, fit, apply, ...(stale ? [stale] : []));
     // The whole match in one go, with nobody at a phone (Calibrate.match): what the steps above do by hand.
     const alone = node('p', '');
     const go = node('button', 'Match the cameras by themselves'); go.disabled = busy || state.cameras.filter(c => c.online).length < 2;
     go.onclick = () => ask('/api/colour/match', { cameras: chosen.size ? [...chosen] : 'all', ...(scene && form.reference !== 'chart' ? { reference: form.reference } : {}) }, answer => matched(answer.match));
-    alone.append(go, node('small', ' Point the cameras at the same view first. It locks the camera the others are matched to afresh on the light now (a lock kept from earlier is taken again), takes new pictures, has the AI look whether each camera shows the same thing (when the AI is set up), sets a network camera’s own white balance and exposure where that is allowed, then fits each LUT and puts the good ones in OBS. About a minute.'));
+    alone.append(go, node('small', ' Point the cameras at the same view first. It locks the camera the others are matched to afresh on the light now (a lock kept from earlier is taken again), takes new pictures, has the AI look whether each camera shows the same thing (when the AI is set up), sets a network camera’s own white balance and exposure where that is allowed, then fits each LUT and puts the good ones ' + (window.concert.obsOn() ? 'in OBS' : 'on the pictures') + '. About a minute.'));
     calibration.append(alone);
     const grid = node('div', ''); grid.className = 'colour-pictures';
     for (const camera of state.cameras) if (camera.capture) grid.append(picture(camera));
@@ -246,14 +246,14 @@
   const stops = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
   const chartMatched = m => m.why ? m.why : `Matched to ${m.reference} on the chart${m.by && m.by.startsWith('by itself') ? ' by itself' : ''}. `
     + (m.released ? `${m.released.name}’s white balance was held where it gave the chart a cast: let go to automatic first. ` : '')
-    + (m.reference_cast ? `${m.reference_cast}. ` : '') + Object.values(m.cameras).map(c => `${c.name}: ${c.problem ? c.problem : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}${c.in_obs ? ', in OBS' : ''}`}`
+    + (m.reference_cast ? `${m.reference_cast}. ` : '') + Object.values(m.cameras).map(c => `${c.name}: ${c.problem ? c.problem : `ΔE ${c.delta_e.before.mean} → ${c.delta_e.after.mean}${c.in_obs ? (window.concert.obsOn() ? ', in OBS' : ', in use') : ''}`}`
     + (c.camera ? `; its own settings ${c.camera.why || (c.camera.changed ? `set to ${c.camera.now}` : `left at ${c.camera.now}`)}` : '')).join('. ');
   function paintChart() {
     chart.replaceChildren(node('h3', 'The colour chart by the beacon'));
     const c = state.chart;
     if (!c) return;
     const last = c.last, cams = last ? Object.values(last.cameras || {}) : [];
-    chart.append(node('small', 'An X-Rite ColorChecker left standing beside the stage beacon, where the cameras see it. Each camera’s picture is looked over for it (no corners to click), and it is read as OBS shows it after every beacon run'
+    chart.append(node('small', 'An X-Rite ColorChecker left standing beside the stage beacon, where the cameras see it. Each camera’s picture is looked over for it (no corners to click), and it is read ' + (window.concert.obsOn() ? 'as OBS shows it ' : '') + 'after every beacon run'
       + (c.minutes ? ` and every ${c.minutes} minutes` : '') + '. Each camera is set against the reference camera on it (not against the chart’s printed colours, which two cameras miss alike in the cyans). '
       + `A camera more than ${c.thresholds.drift_de} ΔE further off than its last match left it (and at least ${c.thresholds.floor_de}) is matched again${c.auto ? ' by itself' : ' when asked'}; never while it is on programme.`));
     const line = node('p', '');
@@ -307,13 +307,13 @@
   // -- lighting setups: a set of LUTs for each light, one press to put every camera on one (lightsetups.py) ----------
   const setupSaid = answer => {
     const lines = Object.entries(answer.cameras || {}).map(([id, r]) => `${named(id)}: ${r.lut ? `its LUT from ${when(r.when)}` : r.none}`);
-    const obs = answer.obs?.problem ? ` OBS: ${answer.obs.problem}.` : '';
+    const obs = answer.obs?.problem && window.concert.obsOn() ? ` OBS: ${answer.obs.problem}.` : '';
     return `Every camera on “${answer.setup}”. ${lines.join(' · ')}.${obs}`;
   };
   function paintSetups() {
     setups.replaceChildren(node('h3', 'Lighting setups'));
     const list = state.setups || [], light = state.light || {}, warning = light.warning, latest = light.latest;
-    setups.append(node('small', 'A colour match is of the light it was made in. Each match is kept in the setup in use; another setup keeps its own LUTs, made in its own light. Putting the cameras on a setup changes every camera’s LUT at once, in the programme engine within a second and in OBS while it is open. A camera with no LUT in a setup shows its own colours.'));
+    setups.append(node('small', 'A colour match is of the light it was made in. Each match is kept in the setup in use; another setup keeps its own LUTs, made in its own light. Putting the cameras on a setup changes every camera’s LUT at once, in the programme engine within a second' + (window.concert.obsOn() ? ' and in OBS while it is open' : '') + '. A camera with no LUT in a setup shows its own colours.'));
     if (warning) { const w = node('p', `! ${warning.said}`); w.className = 'recording-warning'; setups.append(w); }
     if (!list.length) setups.append(node('p', 'None yet: the first colour match makes one, named from the light it was made in.'));
     for (const setup of list) {

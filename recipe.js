@@ -463,6 +463,7 @@
 
   // OBS has stopped asking for the overlay (overlay.py, Overlay.watch): nothing laid over the programme shows.
   function notShown(o) {
+    if (!window.concert.obsOn()) return node('span', '');
     const warn = node('p', `OBS is not showing the overlay: its browser source has not asked for it for ${Math.round(o.quiet / 60) ? `${Math.round(o.quiet / 60)} min` : `${o.quiet} s`}, so the recipe, QR code and captions do not reach the programme. ${o.reloads ? 'The manager has asked OBS to load it again. ' : ''}If it stays like this, in OBS open the source “MCVSAID · Overlay” and press Refresh cache of current page, or restart OBS.`);
     warn.className = 'recording-warning'; return warn;
   }
@@ -512,10 +513,10 @@
     const shown = o.showing || {};
     box.append(node('p', `The recipe goes on the side away from the cook: ${shown.on ? `the ${shown.side} now` : 'right, until the cook has been found'}. A step popped up goes there too; the QR code goes in the lower corner on the cook’s side, with an ingredient named just above it, and a recipe too long for its panel says how many steps are out of sight.`));
     const obs = node('p', '');
-    if (!o.obs) obs.append(button('Add the overlay to OBS', () => overlay({ obs: true }), 'Puts a browser source on top in every programme scene'), node('small', ' Needed once: OBS shows the overlay in every programme scene.'));
+    if (!o.obs) obs.append(button(window.concert.obsOn() ? 'Add the overlay to OBS' : 'Add the overlay to the programme', () => overlay({ obs: true }), window.concert.obsOn() ? 'Puts a browser source on top in every programme scene' : 'The programme engine lays it over the stream'), node('small', window.concert.obsOn() ? ' Needed once: OBS shows the overlay in every programme scene.' : ' Needed once: the programme engine lays it over the stream.'));
     else {
-      obs.append(node('span', o.problem ? `OBS: ${o.problem} ` : `In OBS: on top in ${o.scenes} scene${o.scenes === 1 ? '' : 's'}. `), button('Take it out of the programme', () => overlay({ obs: false })));
-      if (o.problem) obs.className = 'recording-warning';
+      obs.append(node('span', !window.concert.obsOn() ? 'The overlay is laid over the stream. ' : o.problem ? `OBS: ${o.problem} ` : `In OBS: on top in ${o.scenes} scene${o.scenes === 1 ? '' : 's'}. `), button('Take it out of the programme', () => overlay({ obs: false })));
+      if (o.problem && window.concert.obsOn()) obs.className = 'recording-warning';
     }
     box.append(obs);
     if (o.obs && o.quiet) box.append(notShown(o));

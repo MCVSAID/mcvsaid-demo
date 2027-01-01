@@ -15,7 +15,7 @@ const recordsWithStream = c => !c.telemetry?.capabilities?.explicit_recording &&
 const network = c => c.kind === 'network';
 const beacon = c => !!c.telemetry?.beacon?.on;
 const NETWORK_STREAMS = {
-  'stream.start': { targets: c => c.online && !!c.telemetry?.stream_stopped, skipped: c => !c.online && c.telemetry?.stream_stopped ? 'OBS has no source for it' : null },
+  'stream.start': { targets: c => c.online && !!c.telemetry?.stream_stopped, skipped: c => !c.online && c.telemetry?.stream_stopped ? (window.concert?.obsOn() === false ? 'not coming in' : 'OBS has no source for it') : null },
   'stream.stop': { targets: c => c.online && !c.telemetry?.stream_stopped, skipped: () => null },
 };
 const phonesOnly = action => {

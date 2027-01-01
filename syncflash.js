@@ -49,7 +49,7 @@ function measured(run) {
     return 'Timed. ' + cameras.map(c => `${c.name}: ${c.why ? `not timed (${c.why})` : `${c.own_ms} ms late by itself, held by ${c.held_ms} ms`}`).join('; ');
   }
   const cameras = run.result?.calibration?.cameras || {};
-  return 'Measured. ' + Object.entries(cameras).map(([name, r]) => `${name}: ${r.set_ms != null ? `lip sync ${r.set_ms} ms` : `not measured (${r.why})`}`).join('; ');
+  return 'Measured. ' + Object.entries(cameras).map(([name, r]) => `${name}: ${r.set_ms != null ? `lip sync ${r.set_ms} ms` : r.stream ? `sound ${Math.abs(r.stream.ms)} ms ${r.stream.ms >= 0 ? 'later' : 'earlier'} than its picture (kept for the programme engine)` : `not measured (${r.why})`}`).join('; ');
 }
 let csrf = '', watching = null;
 async function call(path, body) {

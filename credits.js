@@ -28,10 +28,10 @@
   // Those made for this kind of event first.
   const allowed = () => { const only = kit()?.styles.allowed, may = only?.length ? state.styles.filter(s => only.includes(s.key)) : state.styles, first = state.suggested.map(key => may.find(s => s.key === key)).filter(Boolean); return [...first, ...may.filter(s => !first.includes(s))]; };
   const styled = () => state.styles.find(s => s.key === style());
-  const style = () => { const may = key => key && allowed().some(s => s.key === key); return [draft.style, kit()?.styles.usual, ...state.suggested].find(may) || allowed()[0].key; };
-  const PLACES = [['end', 'At the end'], ['start', 'At the start, before the show'], ['show-start', 'At the start of the whole show, at the end of its social cuts'], ['over', 'Over the opening of the whole show, its sound carrying on; at the end of its social cuts']];
+  const style = () => { const may = key => key && allowed().some(s => s.key === key); return [draft.style, kit()?.styles.usual, ...(draft.place === 'over' ? ['video'] : []), ...state.suggested].find(may) || allowed()[0].key; };
+  const PLACES = [['over', 'Over the opening, the sound carrying on (usual)'], ['start', 'At the start, before the show'], ['show-start', 'At the start of the whole show, at the end of its social cuts'], ['end', 'At the end']];
   // Where they go on 'programme' or 'cuts', in words.
-  const first = what => draft.place === 'start' || (draft.place === 'show-start' && what === 'programme');
+  const first = what => draft.place === 'start' || (draft.place === 'over' && what === 'cuts') || (draft.place === 'show-start' && what === 'programme');
   const people = () => state.sections.reduce((n, s) => n + draft[s.key].length, 0);
   const sent = () => ({ ...draft, style: style() });
 
@@ -286,7 +286,7 @@
     const placeLabel = make('label', 'Where they go '); placeLabel.append(where); const place = make('p'); place.append(placeLabel, about); const over = make('div'); over.id = 'credits-over';
     const handles = document.createElement('select'); for (const [value, text] of [['first', 'The first each person gives'], ...state.platforms.map(p => [p.key, `${p.name} only`]), ['none', 'None: names alone']]) { const o = make('option', text); o.value = value; handles.append(o); }
     handles.value = draft.handles || 'first'; handles.onchange = () => { draft.handles = handles.value; touched(); lookSoon(0); };
-    const pace = document.createElement('select'); for (const [value, text] of [['', 'Quick up front, usual at the end'], ['quick', 'Quick'], ['full', 'Usual']]) { const o = make('option', text); o.value = value; pace.append(o); }
+    const pace = document.createElement('select'); for (const [value, text] of [['', 'Chosen for you: quick up front, usual at the end or over the show'], ['quick', 'Quick'], ['full', 'Usual']]) { const o = make('option', text); o.value = value; pace.append(o); }
     pace.value = draft.pace || ''; pace.onchange = () => { draft.pace = pace.value || null; looks = strip = null; touched(); lookSoon(0); };
     const paceLabel = make('label', 'Length '); paceLabel.append(pace); const speed = make('p'); speed.append(paceLabel, make('small', ' Quick names everyone too, as large, but each for less time, and leaves out the last line and the words “Special thanks”.'));
     const handlesLabel = make('label', 'Handles on screen '); handlesLabel.append(handles); const reach = make('p'); reach.append(handlesLabel, make('small', ' Large, under each name. Ask first: a handle leads strangers to someone’s account.'));

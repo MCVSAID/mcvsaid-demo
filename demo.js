@@ -1090,22 +1090,34 @@
     }
     if (!state) return refused('Not in the demo', 404);
     const kit = state.kits.find(k => k.id === (body?.id ?? query.get('id'))); state.opened = null;
+    // The cards in a kit's own style, as they were drawn: a genre's and a look's announcement, and every card of a kit as it came.
+    if (path === '/api/brands/cards') {
+      const given = body?.kit || kit || {}, same = one => ['fonts', 'colours', 'cards'].every(k => JSON.stringify(Object.entries(one[k] || {}).sort()) === JSON.stringify(Object.entries(given[k] || {}).sort())), preset = state.cards.presets.find(same);
+      const names = [kit && same(kit) && `kit-${kit.id}-${body.kind}`, preset && `preset-${preset.key}`, kit?.cards && kit.cards.start === given.cards?.start && `kit-${kit.id}-${body.kind}`, `look-${given.cards?.start || 'beat'}`].filter(Boolean);
+      for (const name of names) { const drawn = await creditLooks(`style-${name}`); if (drawn) return answer({ ...drawn, advice: ['In the demo these pictures stay as they were drawn: a genre and a look show their announcement, and your other changes are kept, not drawn.'] }); }
+      return refused('In the demo these pictures could not be fetched.', 409);
+    }
     if (path === '/api/brands/load' || (path === '/api/brands/file' && !query.get('remove'))) return refused('In the demo no file is read: on your own manager, the kit is loaded here.', 409);
     if (path === '/api/brands/usual') state.usual = kit?.id || null;
     else if (path === '/api/brands/file') { if (kit) delete kit.files[query.get('slot')]; }
     else if (path === '/api/brands/remove') { state.kits = state.kits.filter(k => k !== kit); if (state.usual === kit?.id) state.usual = null; }
+    else if (path === '/api/brands/copy') {
+      const name = String(body?.name || '').trim(); if (!kit || !name) return refused('Give the brand kit a name: the organisation it is for'); if (state.kits.some(k => k.name.toLowerCase() === name.toLowerCase())) return refused(`There is a brand kit called ${name} already`);
+      const made = JSON.parse(JSON.stringify({ ...kit, ...body.kit, id: `kit-${Date.now()}`, name, files: kit.files, advice: [] })); state.kits.push(made); state.opened = made.id;
+    }
     else {
       const given = body?.kit; if (!given?.name?.trim()) return refused('Give the brand kit a name: the organisation it is for');
       if (state.kits.some(k => k !== kit && k.name.toLowerCase() === given.name.trim().toLowerCase())) return refused(`There is a brand kit called ${given.name.trim()} already`);
       if (kit) Object.assign(kit, given, { name: given.name.trim() });
       else {
-        const made = { id: `kit-${Date.now()}`, name: given.name.trim(), colours: { background: null, text: null, accent: null }, logo: { where: 'end', width: 40, clear: 10, smallest: 120 },
-          wording: { performers: '', music: '', production: '', thanks: '', capitals: true, closing: '' }, styles: { allowed: [], usual: null }, files: {}, advice: [], ...(given.colours ? given : {}) };
+        const made = { id: `kit-${Date.now()}`, name: given.name.trim(), fonts: { heading: null, name: null, role: null }, cards: null, colours: { background: null, text: null, accent: null }, logo: { where: 'end', width: 40, clear: 10, smallest: 120 },
+          wording: { performers: '', music: '', production: '', thanks: '', capitals: true, closing: '' }, styles: { allowed: [], usual: null }, files: {}, advice: [], ...(given.colours ? given : {}) }; made.name = given.name.trim();
         state.kits.push(made); state.opened = made.id;
       }
     }
     const credits = S.answers['/api/credits'];
     if (credits) credits.brands = { usual: state.usual, kits: state.kits.map(k => ({ id: k.id, name: k.name, colours: Object.values(k.colours).some(Boolean), styles: k.styles })) };
+    if (S.answers['/api/packs']) S.answers['/api/packs'].kits = state.kits.map(k => ({ id: k.id, name: k.name, own: !!k.cards }));
     save(); return answer(state);
   }
   async function creditsPost(path, body) {
@@ -1142,6 +1154,62 @@
   // A camera's picture at a moment of the show: in the demo, the camera's recorded picture, whatever the moment.
   window.concertDemo = Object.assign(window.concertDemo || {}, {
     still: name => { const camera = (cams()?.cameras || []).find(c => c.name === name); return camera ? `/api/colour/preview/${encodeURIComponent(camera.id)}` : null; } });
+  // A marketing pack (bandpack.py): the one the demonstration manager planned. Its picks are approved and changed here as there; what is made of them
+  // is said to be made, after half a minute, and there is no video of it: there is no footage in the demo.
+  const packJob = () => { const state = S.answers['/api/social-cuts'], job = (state || S.answers['/api/packs']).job; return String(job?.task).startsWith('pack') ? job : null; };
+  const packStart = (task, name, show) => { const job = { state: 'making', task, recording: name, show, stage: 'starting', share: 0, detail: 'in the demo there is no footage', since: now(), model: null, tall: true }; (S.answers['/api/social-cuts'] || S.answers['/api/packs']).job = job; save(); return job; };
+  function packCount(pack) {
+    pack.waiting = pack.items.filter(i => i.on && !i.approved).length; pack.unmade = pack.items.filter(i => i.on && !i.made).length;
+    if (pack.cleared && (pack.unmade || pack.items.filter(i => i.on).length !== pack.cleared.count)) { pack.cleared = null; pack.was_cleared = true; } if (pack.kit) pack.kit.stands = !!pack.cleared; save(); return pack;
+  }
+  function packsRead(query) {
+    const all = S.answers['/api/packs'], pack = S.answers['/api/packs#pack'], job = packJob();
+    if (job?.state === 'making') {
+      const share = Math.min(1, (now() - job.since) / (job.task === 'pack' ? 30 : 8)), todo = pack.items.filter(i => i.on && !i.made); job.share = Math.round(share * 1000) / 1000;
+      job.stage = job.task === 'pack' ? `${(todo[Math.min(todo.length - 1, Math.floor(share * todo.length))] || pack.items[0]).name}: making the pictures` : job.task === 'pack-kit' ? 'making the kit' : 'listening to the music';
+      if (share >= 1) {
+        if (job.task === 'pack') for (const item of todo) item.made = { files: [], pictures: {}, notes: ['In the demo there is no footage, so there is no video of it to watch'], at: now() };
+        if (job.task === 'pack-kit') { const on = pack.items.filter(i => i.on), places = {}; for (const i of on) for (const p of i.places) places[p.name] = (places[p.name] || 0) + 1; pack.kit = { zip: null, posts: Object.values(places).reduce((a, b) => a + b, 0), places, left_out: [], unread: on.length, folder: `Packs/${pack.name}`, stands: true }; }
+        Object.assign(job, { state: 'made', share: 1, at: now(), result: { task: job.task, name: pack.name, made: todo.length, there: 0, failed: [], took_seconds: 30 } }); packCount(pack);
+      }
+      save();
+    }
+    return { ...all, live: false, job, pack: query.get('name') === pack?.name ? pack : null };
+  }
+  const packWords = query => ({ item: query.get('item'), words: (S.answers['/api/packs/words'] || {})[query.get('item')] || [] });
+  function packsPost(path, body) {
+    const pack = S.answers['/api/packs#pack']; if (!pack) return answer({ detail: 'In the demo there is no such pack.' }, 409);
+    if (path === '/api/packs/plan') return answer({ detail: 'In the demo there is no footage to look through: on your own computer the finder picks the moments of your show here.' }, 409);
+    if (path === '/api/packs/preview') {
+      const worn = body.brand || S.answers['/api/packs'].usual || 'plain';
+      // A kit made in the demo with a style of its own: another's that was drawn stands in.
+      const kits = S.answers['/api/packs'].kits, mine = kits.find(k => k.id === worn);
+      const standIn = async () => { if (body.look === 'own' && mine?.own) for (const k of kits) { const found = k.own && k !== mine && await creditLooks(`cards-${k.id}-own`); if (found) return { ...found, kit: mine.name, advice: [] }; } return creditLooks(`cards-plain-${body.look}`); };
+      return creditLooks(`cards-${worn}-${body.look}`).then(async drawn => drawn || await standIn()).then(drawn => drawn ? answer({ ...drawn, advice: [...drawn.advice, 'In the demo these cards stay as they were drawn: the looks and the kits are real, the words are not yours.'] }) : answer({ detail: 'In the demo these pictures could not be fetched.' }, 409));
+    }
+    if (packJob()?.state === 'making') return answer({ detail: 'the pack is being made: wait for it, or stop it' }, 409);
+    if (path === '/api/packs/make') return pack.waiting ? answer({ detail: `approve the picks first: ${pack.waiting} are not` }, 409) : answer(packStart('pack', pack.name, body.show));
+    if (path === '/api/packs/kit') return pack.cleared ? answer(packStart('pack-kit', pack.name, body.show)) : answer({ detail: 'somebody in the band has to say first that these clips may be public' }, 409);
+    if (path === '/api/packs/clear') {
+      if (!String(body.by || '').trim()) return answer({ detail: 'write who in the band said that these clips may be public' }, 400);
+      if (pack.unmade) return answer({ detail: 'make the clips first' }, 400);
+      pack.cleared = { by: body.by.trim(), at: now(), count: pack.items.filter(i => i.on).length }; return answer(packCount(pack));
+    }
+    const change = body.change || {}, item = pack.items.find(i => i.id === change.item), untitled = i => i.kind === 'song' && !(i.title || '').trim();
+    if (change.do === 'approve' && change.all) { for (const i of pack.items) if (i.on && !untitled(i)) i.approved = true; return answer(packCount(pack)); }
+    if (change.do === 'style') { Object.assign(pack.options, { look: change.look || pack.options.look, brand: change.brand || null, credits: change.credits || 'usual', named: change.named || {} }); for (const i of pack.items) if (i.made) { i.made = null; i.was = true; } return answer(packCount(pack)); }
+    if (!item) return answer({ detail: 'that clip is not in the pack' }, 400);
+    if (change.do === 'approve') { if (change.approved !== false && untitled(item)) return answer({ detail: `${item.name} needs the song’s title first` }, 400); item.approved = change.approved !== false; }
+    else if (change.do === 'on') item.on = !!change.on;
+    else if (change.do === 'title') { item.title = String(change.title || '').trim(); item.problem = item.title ? null : `${item.name} needs the song’s title first`; item.made = null; }
+    else if (change.do === 'day') item.post_on = change.post_on || null;
+    else if (change.do === 'words') { const w = ((S.answers['/api/packs/words'] || {})[item.id] || []).find(x => x.place === change.place); if (w) Object.assign(w, { text: change.text ?? w.text, title: change.title ?? w.title, read: !!change.read }); }
+    else if (change.do === 'put') { const s = item.stretches[change.stretch]; if (!s || change.to - change.from < 1) return answer({ detail: 'a stretch is a second or longer' }, 400); item.long += (change.to - change.from) - (s.to - s.from); Object.assign(s, { from: change.from, to: change.to, why: 'chosen by hand', clean: null }); item.approved = false; item.made = null; }
+    else if (change.do === 'drop') { if (item.stretches.length < 2) return answer({ detail: 'a clip has at least one stretch: leave the whole clip out instead' }, 400); const [s] = item.stretches.splice(change.stretch, 1); item.long -= s.to - s.from; item.approved = false; item.made = null; }
+    else if (change.do === 'swap') return answer({ detail: 'In the demo there is no footage to take another moment from.' }, 409);
+    else return answer({ detail: 'that is no change to a pack' }, 400);
+    return answer(packCount(pack));
+  }
   function socialPost(path, body) {
     const state = S.answers['/api/social-cuts'];
     if (path === '/api/social-cuts/review') {
@@ -1162,6 +1230,8 @@
       if (!kept.some(c => c.id === body.id)) return answer({ detail: 'no correction with that id is kept' }, 404);
       state.corrections = kept.filter(c => c.id !== body.id); save(); return answer({ removed: body.id });
     }
+    if (path === '/api/social-cuts/songs/find') return answer({ detail: 'In the demo there is no footage to look for songs in.' }, 409);
+    if (path === '/api/social-cuts/songs') return answer({ detail: 'In the demo there is no footage to make a song from.' }, 409);
     if (path === '/api/social-cuts/previews') return answer({ detail: 'In the demo there are no recordings to make previews of: the monitors show still pictures.' }, 409);
     if (path === '/api/social-cuts/stop') {
       if (state.job?.state === 'making') Object.assign(state.job, { state: 'stopped', problem: 'stopped from the dashboard', at: now() });
@@ -1269,6 +1339,8 @@
     if (path === '/api/karaoke') return karaokeRead();
     if (path === '/api/social-cuts' && a[path]) return socialRead();
     if (path === '/api/social-cuts/review') return socialReview(query);
+    if (path === '/api/packs' && a[path]) return packsRead(new URLSearchParams(query));
+    if (path === '/api/packs/words') return packWords(new URLSearchParams(query));
     if (path === '/api/credits' && a[path]) return creditsRead();
     if (path === '/api/shows' && a[path]) return showsRead();
     if (path === '/api/credits/reminder' && a['/api/credits']) return creditsRead().reminder;
@@ -3853,7 +3925,7 @@
   // cameras, phones, files or OBS. (A setting it can show is merged below instead, and "shown but not kept".)
   const REFUSED = [
     [/^\/api\/cameras\/[^/]+$/, 'In the demo the simulated cameras stay: on a real manager this frees the camera’s slot.'],
-    [/^\/api\/network-cameras$/, 'In the demo the simulated cameras stay as they are: on a real manager this adds the network camera, and “Refresh OBS scenes” then makes its NDI source and scenes in OBS.'],
+    [/^\/api\/network-cameras$/, 'In the demo the simulated cameras stay as they are: on a real manager this adds the network camera, over SRT through the camera relay or over NDI.'],
     [/^\/api\/colour\/(capture|calibrate|obs|settings|camera|camera\/picture|match)$/, 'In the demo the colour stays as the demonstration manager matched it: its pictures are drawn stills, with no camera to take, fit, match or set again, and the network camera’s own picture stays as Calibrate colour left it.'],
     [/^\/api\/desk\/capture$/, 'In the demo no interface is plugged into this computer: on a real manager the mixer’s USB is captured here and sent to the desk as the audio node’s stream, every channel kept while OBS records.'],
     [/^\/api\/creator\/preview$/, 'In the demo there is no live picture to look for people in: on a real manager the camera’s picture is looked at now.'],
@@ -3929,6 +4001,12 @@
       return answer({ path: at, name: at ? at.split('/').at(-1) : 'This computer', way: at ? at.slice(9).split('/').map((name, n, all) => ({ name, path: `/Volumes/${all.slice(0, n + 1).join('/')}` })) : [], folders: inside.map(name => ({ name, path: `${at}/${name}` })), files: [],
         holds: at ? { cameras: show ? inside : [], shows: at === drive ? inside : [], videos: 93, sounds: show || at === drive ? 2 : 0 } : null, places: [{ name: 'Footage', path: drive, kind: 'drive', free: 6e11 }] });
     }
+    // The sound recordings of the made-up show (importedshows.js): its two sets, and the same music song by song.
+    if (method === 'GET' && path === '/api/imported-shows/recordings') {
+      const one = (sound, seconds, ticked) => ({ sound, name: sound.split('/').at(-1), folder: sound.split('/').slice(0, -1).join('/'), seconds, why: null, ticked });
+      return answer({ recordings: [one('Audio/Set 1.wav', 3127, true), one('Audio/Set 2.wav', 2264, true), ...[287, 341, 236, 412].map((seconds, n) => one(`Audio/Songs/Song ${n + 1}.m4a`, seconds, false))],
+        why: url.searchParams.get('show') ? '' : '2 recordings are much longer than the rest. The other 4, 4 to 7 minutes each, look like single songs of the same show, so they are not ticked. Tick any you want as a part of its own.' });
+    }
     if (method === 'GET') { const data = read(path, query); return data === null ? answer({ detail: 'Not in the demo' }, 404) : answer(data); }
     if (path === '/api/stage/set/background') return setBackgroundPost(init.body, url.searchParams);
     let body = {}; try { body = init.body ? JSON.parse(init.body) : {}; } catch (error) { body = {}; }
@@ -3945,6 +4023,15 @@
       Object.assign(plug, { on: body.on, checked: now() }); save(); return answer(cams().power);
     }
     if (path === '/api/power/plug' || path === '/api/power/login') { note('This is a demo: the plugs’ settings stay as they are, and no login is kept.'); return answer(cams().power); }
+    if (path === '/api/addons') {
+      // OBS and NDI (addons.js): what the recording's manager would refuse is refused in its words.
+      const s = S.answers['/api/addons'], name = Object.keys(body)[0], why = body[name] === false && s?.refused?.[name];
+      if (!s) return answer({ detail: 'In the demo the add-ons stay as they are.' }, 409);
+      if (why) return answer({ detail: `${name.toUpperCase()} cannot be switched off: ${why}` }, 409);
+      if (name === 'ndi') { s.ndi_set = body.ndi; s.ndi = s.obs && s.ndi_set; }
+      if (name === 'obs') { s.obs = body.obs; s.ndi = s.obs && s.ndi_set; }
+      save(); return answer(s);
+    }
     if (path === '/api/engine' && S.answers['/api/stream'] && Object.keys(body).some(k => k === 'stream' || k.startsWith('stream_'))) {
       // The Live stream page (livestream.js): the choices are kept as a manager keeps them, but never a stream key
       // somebody types here, only that there is one; nothing is streamed.
@@ -4008,6 +4095,7 @@
       return answer({ answer: null, how: 'guide', why: S.help ? S.help.assistant.why : null, sources, places: (body.places || []).slice(0, 6), ms: null });
     }
     if (path.startsWith('/api/social-cuts')) return socialPost(path, body);
+    if (path.startsWith('/api/packs/')) return packsPost(path, body || {});
     if (path.startsWith('/api/credits')) return creditsPost(path, body);
     if (path === '/api/shows' && S.answers[path]) return showsPost(body);
     if (path.startsWith('/api/brands')) return brandsPost(path, body || {}, url.searchParams);

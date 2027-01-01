@@ -20,11 +20,11 @@
 
   function paint() {
     if (!state) return;
-    foldSaid('#captions-fold', state.on ? state.overlay?.problem ? 'on, but not in OBS' : 'on' : 'off', !!(state.on && state.overlay?.problem));
+    foldSaid('#captions-fold', state.on ? state.overlay?.problem ? `on, but not in ${window.concert.obsOn() ? 'OBS' : 'the programme'}` : 'on' : 'off', !!(state.on && state.overlay?.problem));
     const now = JSON.stringify([state, said]);
     if (editing(panel) || now === drawnFrom) return;
     drawnFrom = now;
-    const parts = [node('p', 'For demo videos: the director’s decisions laid over the programme as captions, so whoever watches sees what the AI did and why. Each cut and who made it, a solo heard, a gimbal turning to someone, a lens change, a voice call, and now and then a feature in use. OBS’s recording and stream carry them. Performers are never named, only their instrument or role.')];
+    const parts = [node('p', 'For demo videos: the director’s decisions laid over the programme as captions, so whoever watches sees what the AI did and why. Each cut and who made it, a solo heard, a gimbal turning to someone, a lens change, a voice call, and now and then a feature in use. ' + (window.concert.obsOn() ? 'OBS’s recording and stream' : 'The engine’s stream') + (window.concert.obsOn() ? ' carry' : ' carries') + ' them. Performers are never named, only their instrument or role.')];
     const label = node('label', ''), tick = document.createElement('input'); tick.type = 'checkbox'; tick.checked = state.on;
     tick.onchange = () => send('on', { on: tick.checked });
     label.append(tick, node('span', ' Lay the director’s decisions over the programme'));
@@ -32,7 +32,7 @@
     parts.push(choose('seconds', 'Each caption stays', [[4, '4 s'], [7, '7 s, the default'], [10, '10 s'], [15, '15 s']], state.seconds, v => ({ seconds: Number(v) })));
     parts.push(choose('spotlight', 'A feature in use spotlit', [[0, 'never'], [30, 'every 30 s'], [45, 'every 45 s, the default'], [90, 'every 90 s'], [180, 'every 3 minutes']], state.spotlight_seconds, v => ({ spotlight_seconds: Number(v) })));
     parts.push(choose('position', 'Corner', [['top-left', 'top left'], ['top-right', 'top right'], ['bottom-left', 'bottom left']], state.position, v => ({ position: v })));
-    if (state.on) {
+    if (state.on && window.concert.obsOn()) {
       const o = state.overlay || {};
       const where = node('p', o.problem ? `Not in OBS: ${o.problem}` : o.quiet ? `OBS has not shown the captions for ${o.quiet} s: it is being asked to load them again.` : o.scenes ? `In OBS, on top of ${o.scenes} scene${o.scenes === 1 ? '' : 's'}.` : 'Putting the captions into OBS…');
       if (o.problem || o.quiet) where.className = 'recording-warning';

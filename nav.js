@@ -54,12 +54,12 @@ window.concert = {
   /** A page's name by its address, in the side bar's words: "Live › Stage map", "System › Logins". */
   nameOf(path) {
     const base = path.split('#')[0], page = this.pages.find(each => each[0] === this.pageFor(base));
-    const sub = this.views.find(([at]) => at === (base === '/show' ? '/' : base))?.[1] || [...this.healthTabs, ...this.systemTabs, ...this.soundTabs, ...this.creditTabs].find(([href]) => href === path)?.[1] || (base === '/recordings' ? 'PC recordings' : null);
+    const sub = this.views.find(([at]) => at === (base === '/show' ? '/' : base))?.[1] || [...this.healthTabs, ...this.systemTabs, ...this.soundTabs, ...this.creditTabs, ...this.socialTabs].find(([href]) => href === path)?.[1] || (base === '/recordings' ? 'PC recordings' : null);
     return `${page ? page[1] : base}${sub ? ` › ${sub}` : ''}`;
   },
   // Pages only for one kind of event (modes.py): shown in the side bar only while it is the one in use.
   onlyIn: { '/recipe': 'cooking', '/karaoke': 'karaoke' },
-  inPlace: ['/', '/recipe', '/shows', '/cameras', '/colour', '/director', '/sound', '/live-stream', '/power', '/recordings', '/social-cuts', '/credits', '/brand', '/imported-shows', '/system', '/locations'],   // parts of the one main page: switched without loading anything
+  inPlace: ['/', '/recipe', '/shows', '/cameras', '/colour', '/director', '/sound', '/live-stream', '/power', '/recordings', '/social-cuts', '/packs', '/credits', '/brand', '/imported-shows', '/system', '/locations'],   // parts of the one main page: switched without loading anything
   // The tabs within Recordings, the same on its two pages, and System's and Sound's sections: under their page in the side bar.
   get recordingTabs() { return [['/offload', 'Local recordings (phones)'], ['/recordings', 'PC recordings']]; },
   // Health's three (2026-12-25), each at the address it had as a page of its own; so too Users, beside Logins in System.
@@ -69,9 +69,11 @@ window.concert = {
   soundTabs: [['/sound#voice', 'Voice shot calls'], ['/sound#programme', 'Programme sound'], ['/sound#desk', 'Mixing desk']],
   // A show's credits, and the brand kits they are drawn in, which are the administrator's.
   creditTabs: [['/credits', 'Names and styles'], ['/brand', 'Brand kits']],
+  // Cuts of a show, and all a band posts of one, which is the administrator's as Imported shows is: it is made from those.
+  socialTabs: [['/social-cuts', 'Cuts and editor'], ['/packs', 'Marketing packs']],
   /** The sections of a page of the side bar, as this role has them, or null; and the page of it an address belongs to. */
-  sectionsOf(page, role = this.role) { return { '/system': this.systemTabs, '/temperatures': this.healthTabs, '/offload': this.recordingTabs, '/sound': role === 'admin' ? this.soundTabs : null, '/credits': role === 'admin' ? this.creditTabs : null }[page] || null; },
-  pageFor(path) { return this.under[path] || (path === '/brand' ? '/credits' : this.healthTabs.some(([href]) => href === path) ? '/temperatures' : this.systemTabs.some(([href]) => href === path) ? '/system' : path); },
+  sectionsOf(page, role = this.role) { return { '/system': this.systemTabs, '/temperatures': this.healthTabs, '/offload': this.recordingTabs, '/sound': role === 'admin' ? this.soundTabs : null, '/credits': role === 'admin' ? this.creditTabs : null, '/social-cuts': role === 'admin' ? this.socialTabs : null }[page] || null; },
+  pageFor(path) { return this.under[path] || (path === '/brand' ? '/credits' : path === '/packs' ? '/social-cuts' : this.healthTabs.some(([href]) => href === path) ? '/temperatures' : this.systemTabs.some(([href]) => href === path) ? '/system' : path); },
   subCurrent: null,          // the section open within its page, as one of the addresses above
   latest: null, fedAt: 0, toldAt: 0,    // the last /api/cameras answer, for the status line and the counts beside the pages
   session: null,
@@ -133,7 +135,7 @@ window.concert = {
   streamWords(director) {
     const es = director.engine_stream;
     if (es && es.from_engine) {
-      const where = es.server ? es.server.replace(/^rtmps?:\/\//, '') : (es.server_set ? 'the address set under Live stream' : 'the service set up in OBS');
+      const where = es.server ? es.server.replace(/^rtmps?:\/\//, '') : (es.server_set ? 'the address set under Live stream' : this.obsOn() ? 'the service set up in OBS' : 'the service set under Live stream');
       const state = { connecting: 'connecting', connected: 'connected', retrying: `reconnecting${es.retry_in != null ? ` (next try in ${Math.ceil(es.retry_in)} s)` : ''}`, waiting: 'waiting for the engine’s picture' }[es.state] || 'starting';
       const rate = es.kbps != null ? ` · ${(es.kbps / 1000).toFixed(1)} Mb/s` : '', lowered = es.bitrate_kbps && es.asked_kbps && es.bitrate_kbps < es.asked_kbps ? ` (lowered to ${(es.bitrate_kbps / 1000).toFixed(1)} of ${(es.asked_kbps / 1000).toFixed(0)} Mb/s: the way out is slow)` : '';
       return { live: es.wanted, seconds: es.connected_seconds || 0, reconnecting: es.wanted && es.state !== 'connected', start: 'Start engine stream', stop: 'Stop engine stream',
@@ -142,6 +144,9 @@ window.concert = {
           : es.encoded ? ' The engine is not streaming out' : ' The engine makes no stream encode: switch it on under Live stream (Set up)' };
     }
     const live = director.streaming;
+    // With the OBS add-on off there is no other stream: the engine is away for the moment.
+    if (!this.obsOn()) return { live, seconds: live ? live.seconds : 0, reconnecting: false, start: 'Start engine stream', stop: 'Stop engine stream',
+      ask: 'Start streaming from the programme engine? The programme goes out to its audience.', askStop: 'Stop the engine’s stream? Viewers lose the programme.', line: ' The programme engine is not streaming out' };
     return { live, seconds: live ? live.seconds : 0, reconnecting: !!(live && live.reconnecting), start: 'Start OBS stream', stop: 'Stop OBS stream',
       ask: 'Start OBS streaming to the service set up in OBS? The programme goes out to its audience.', askStop: 'Stop OBS streaming? Viewers lose the programme.',
       line: live ? ` Streaming from OBS · ${live.dropped_frames} dropped frame${live.dropped_frames === 1 ? '' : 's'}` : ' OBS is not streaming out' };
@@ -226,11 +231,37 @@ window.concert = {
     return this.session;
   },
 
+  /** The add-ons (addons.py; System › This computer): whether OBS, and NDI, are switched on. They come with the login
+   * ('addons' in /api/session), and OBS's again with every poll (takeObs). One not told of is on. With one switched
+   * off the page says nothing of it: scripts ask here, and marks() hides what a page has standing in its html:
+   * class with-obs is shown only with OBS on, without-obs only with it off, and so with-ndi and without-ndi; an
+   * element's data-title-without-obs is its title with OBS off. */
+  obsOn() { return this.session?.addons?.obs !== false; },
+  ndiOn() { return this.obsOn() && this.session?.addons?.ndi !== false; },
+  takeAddons(addons) {
+    if (!this.session) return;
+    this.session.addons = addons; this.marks();
+  },
+  /** What a poll says of OBS ("obs" in /api/cameras): switched on or off on another page, this one follows. */
+  takeObs(obs) {
+    if (!this.session || !obs || typeof obs.off !== 'boolean' || obs.off === !this.obsOn()) return;
+    this.takeAddons({ ...this.session.addons, obs: !obs.off, ndi: !obs.off && this.session.addons?.ndi_set !== false });
+  },
+  marks() {
+    const marks = document.documentElement.classList;
+    marks.toggle('no-obs', !this.obsOn()); marks.toggle('no-ndi', !this.ndiOn());
+    for (const e of document.querySelectorAll('[data-title-without-obs]')) {
+      e.dataset.titleWithObs ??= e.title;
+      const title = this.obsOn() ? e.dataset.titleWithObs : e.dataset.titleWithoutObs;
+      if (e.title !== title) e.title = title;
+    }
+  },
+
   /** Draws the side bar: the pages in their groups, each page's sections under it; the show's status along the top of the page; on a
    * phone, the four pages used during a show along the bottom. `pick` is called instead of loading, for the parts of
    * the main page. */
   nav(role, pick) {
-    this.role = role; this.pick = pick;
+    this.role = role; this.pick = pick; this.marks();
     let bar = document.querySelector('#pages');
     if (!bar) {
       bar = document.createElement('nav'); bar.id = 'pages'; bar.setAttribute('aria-label', 'Pages'); document.body.prepend(bar);
@@ -307,9 +338,9 @@ window.concert = {
     // The sections of Health, and System's from its Users page, as tabs under the heading too: where the side bar does not list them
     // (a tablet's strip, a phone). System, Sound and Recordings draw their own.
     document.querySelector('#section-tabs')?.remove();
-    const ofCredits = role === 'admin' && this.creditTabs.some(([path]) => path === here);
-    if (this.healthTabs.some(([path]) => path === here) || here === '/users' || ofCredits) {
-      const tabs = document.createElement('nav'); tabs.id = 'section-tabs'; tabs.setAttribute('aria-label', here === '/users' ? 'System sections' : ofCredits ? 'Credits sections' : 'Health sections');
+    const ofCredits = role === 'admin' && this.creditTabs.some(([path]) => path === here), ofSocial = role === 'admin' && this.socialTabs.some(([path]) => path === here);
+    if (this.healthTabs.some(([path]) => path === here) || here === '/users' || ofCredits || ofSocial) {
+      const tabs = document.createElement('nav'); tabs.id = 'section-tabs'; tabs.setAttribute('aria-label', here === '/users' ? 'System sections' : ofCredits ? 'Credits sections' : ofSocial ? 'Social cuts sections' : 'Health sections');
       this.tabs(tabs, this.sectionsOf(current, role), here); for (const link of tabs.querySelectorAll('a')) go(link, link.getAttribute('href'));
       document.querySelector('main')?.before(tabs);
       const shown = tabs.querySelector('[aria-current]'); if (shown) tabs.scrollLeft = shown.offsetLeft - 40;
@@ -853,7 +884,7 @@ window.concert = {
     const on = (label, ...finds) => ({ label, path: '/cameras', find: [...finds.map(find => `${card} ${find}`), card].join(' || ') });
     const fold = name => `[data-fold="${name}"]`, press = name => `[data-fix="${name}"]`;
     if (camera.kind !== 'network' && camera.telemetry?.beacon?.on) return { label: 'Stage beacon', path: '/calibration', find: '#beacon' };
-    const scenes = { label: 'Refresh OBS scenes', path: '/director', find: 'Refresh OBS scenes || #obs-sync' };
+    const scenes = this.obsOn() ? { label: 'Refresh OBS scenes', path: '/director', find: 'Refresh OBS scenes || #obs-sync' } : on('Open its card');
     const network = camera.kind === 'network';
     switch (check.id) {
       case 'clock': return network ? this.fixAt('Keep its clock here', '/cameras', on('', press('keep-clock'), fold('picture')).find, on('Picture & stream', fold('picture'))) : on('Set its clock', press('clock'));
@@ -871,7 +902,7 @@ window.concert = {
         return detail.includes('Refresh OBS scenes') ? scenes : on('Restart stream', press('restart-stream'), fold('upkeep'));
       case 'picture': return network ? on('Picture & stream', fold('picture')) : on('Restart stream', press('restart-stream'), fold('upkeep'));
       case 'encryption': case 'relay': case 'ndi': return network ? on('Picture & stream', press('send-srt'), fold('picture')) : on('Restart stream', press('restart-stream'), fold('upkeep'));
-      case 'source': return detail.includes('Refresh OBS scenes') ? scenes : on('NDI source name', fold('picture'));
+      case 'source': return detail.includes('Refresh OBS scenes') ? scenes : on(this.ndiOn() ? 'NDI source name' : 'Picture & stream', fold('picture'));
       case 'capture': return on('Its own stream', /Keep its stream/.test(detail) ? '.card-actions' : fold('picture'), fold('picture'));
       case 'sound': return this.fixAt('Programme sound', '/sound#programme', '#programme-sound', { label: 'Sound', path: '/sound#voice', find: '#voice-shots' });
       case 'video': return on('Arm and disarm', '.card-actions');
@@ -887,8 +918,8 @@ window.concert = {
     const computer = { label: 'See this computer', path: '/computer', find: null }, detail = String(check.detail || '');
     switch (check.id) {
       case 'obs': return data.obs?.state === 'closed' ? { label: 'Start OBS', path: '/', find: '#ready [data-fix="start-obs"] || #ready' } : { label: 'Timing in OBS', path: '/director', find: '#obs-sync' };
-      case 'memory': return { label: 'Shorten the look-ahead', path: '/director', find: 'Look-ahead: keep || #obs-sync' };
-      case 'decoder': case 'processor': return this.fixAt('Where cameras are decoded', '/system#pc', '#decoding', computer);
+      case 'memory': return !this.obsOn() ? computer : { label: 'Shorten the look-ahead', path: '/director', find: 'Look-ahead: keep || #obs-sync' };
+      case 'decoder': case 'processor': return !this.obsOn() ? computer : this.fixAt('Where cameras are decoded', '/system#pc', '#decoding', computer);
       case 'other_user': case 'other_programs': return computer;
       case 'programme_mix': return { label: 'Start the mix afresh', path: '/', find: '#ready [data-fix="mix"] || #ready' };
       case 'disk': case 'spool_disk': return this.fixAt('Recordings folder', '/recordings', '#recordings-folder || #pc-recordings', { label: 'PC recordings', path: '/recordings', find: '#pc-recordings' });
@@ -1000,7 +1031,7 @@ window.concert = {
     if (testingLine) {
       testingLine.className = 'testing-mode'; testingLine.setAttribute('role', 'status');
       const said = document.createElement('span'), until = testing.open ? 'it is ended' : new Date(testing.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      said.textContent = `⚠ TESTING MODE until ${until}. ${testing.run ? 'Test run: a tester can disarm, update and cut cameras, even while OBS records.' : 'A tester can change cameras and settings while OBS is off air.'} Running a show? End it first. `;
+      said.textContent = `⚠ TESTING MODE until ${until}. ${testing.run ? `Test run: a tester can disarm, update and cut cameras, even while ${this.obsOn() ? 'OBS records' : 'the programme is recorded'}.` : `A tester can change cameras and settings while ${this.obsOn() ? 'OBS' : 'the programme'} is off air.`} Running a show? End it first. `;
       testingLine.append(said);
       if (this.role !== 'tester') {
         const end = document.createElement('button'); end.type = 'button'; end.textContent = 'End testing mode';
@@ -1022,7 +1053,7 @@ window.concert = {
     if (stillLine) {
       const at = new Date(stopped.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), who = stopped.cameras.map(named).join(' and ');
       stillLine.className = `programme-still${stopped.out ? ' out' : ''}`; stillLine.setAttribute('role', stopped.out ? 'alert' : 'status');
-      stillLine.textContent = `${stopped.out ? '✖ ' : ''}Not live: OBS is showing the last picture from ${who}, taken at ${at}. ${stopped.out ? 'Put another camera on air, or start its stream.' : 'It moves again once a camera streams and is on air.'}`;
+      stillLine.textContent = `${stopped.out ? '✖ ' : ''}Not live: ${this.obsOn() ? 'OBS' : 'the programme'} is showing the last picture from ${who}, taken at ${at}. ${stopped.out ? 'Put another camera on air, or start its stream.' : 'It moves again once a camera streams and is on air.'}`;
     }
     // The programme engine lost and being started again, or failing again and again (Manager.engine_down_word): in red
     // while the programme is recorded or streamed, quietly otherwise.

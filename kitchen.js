@@ -438,7 +438,7 @@
     busy = true; draw();
     // OBS starts and stops as far behind as the cameras run (up to 10 s, Director.record_lag), and a stopped file is
     // read back and checked before the answer comes: said meanwhile, so dimmed buttons are not taken for a fault.
-    said(on ? 'Stopping: OBS is finishing the file…' : 'Starting the recording…');
+    said(on ? `Stopping: ${session?.addons?.obs === false ? 'the engine' : 'OBS'} is finishing the file…` : 'Starting the recording…');
     try {
       const fresh = await record(!on);
       if (fresh) state = fresh;

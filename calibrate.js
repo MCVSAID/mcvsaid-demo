@@ -42,9 +42,10 @@
   // manager's computer, or open and not letting the manager in, which is put right at that computer. Or answering and
   // frozen (no longer drawing pictures): quit and opened again at that computer, never from here.
   let opening = false;
-  function obsLine(obs) {
+  function obsLine(obs, sound) {
     const frozen = obs?.state === 'frozen';
-    const away = obs && (obs.state === 'closed' || obs.state === 'refusing' || frozen);
+    if (obs?.off) $('#obs-words').textContent = 'Put the colour corrections on the pictures';
+    const away = obs && !obs.off && (obs.state === 'closed' || obs.state === 'refusing' || frozen);
     $('#obs-away').hidden = !away;
     if (!away) return;
     $('#obs-away b').textContent = frozen ? 'OBS is frozen' : 'OBS is not answering';
@@ -53,6 +54,8 @@
       : busy ? 'OBS is being started on the manager’s computer: waiting for its remote control to answer.'
       : obs.state === 'closed' ? `OBS is closed on the manager’s computer: nothing can be measured until it is open. ${obs.can_start ? 'Start it from here.' : `${obs.cannot_start || 'It cannot be started from here'}.`}`
       : `${obs.said.replace(/\.$/, '')}. Nothing can be measured until the manager is let in: put that right in OBS, at the manager’s computer.`;
+    // The programme the engine's: its own figure of the sound is read from the camera relay (Manager.calibrate_streams).
+    if (sound && !busy) $('#obs-said').textContent += ' But Calibrate sound works: the programme comes from the programme engine, and each camera’s sound is measured against its picture in its own stream.';
     $('#obs-start').hidden = !(obs.can_start || busy); $('#obs-start').disabled = busy;
   }
   $('#obs-start').onclick = async () => {
@@ -64,7 +67,7 @@
   };
 
   function take(state) {
-    obsLine(state.obs);
+    obsLine(state.obs, state.sound_without_obs);
     const select = $('#reference'), keep = select.value;
     select.replaceChildren(new Option('the camera that sees the chart best', 'auto'), new Option('the chart’s own colours', 'chart'),
       ...state.cameras.map(c => new Option(c.name + (c.online ? '' : ' (not connected)'), c.id)));

@@ -15,7 +15,7 @@
   async function begin() {
     const beacon = state.offer.beacon;
     const got = await window.concert.ask({ title: 'Get ready for the show?', ok: 'Get ready',
-      text: (state.offer.without_obs ? 'The programme comes from the programme engine, so OBS is left closed. This arms every phone, sets its clock and starts its stream, then has the stage beacon read the phones’ clocks for the engine and matches the cameras’ colours.\n\n'
+      text: (state.offer.without_obs || !window.concert.obsOn() ? (window.concert.obsOn() ? 'The programme comes from the programme engine, so OBS is left closed. ' : '') + 'This arms every phone, sets its clock and starts its stream, then has the stage beacon read the phones’ clocks for the engine and matches the cameras’ colours.\n\n'
         : 'This opens OBS if it is closed, adds any camera scenes it lacks, arms every phone, sets its clock and starts its stream, then lines up sound and picture and matches the cameras’ colours.\n\n')
         + 'It starts no recording and no live stream.' + (beacon ? '' : '\n\nNo stage beacon stands ready, so sound and picture are left for you to measure.'),
       fields: beacon ? [{ name: 'beacon', type: 'checkbox', value: true, label: `Let the stage beacon (${beacon.name}) sound: a hiss for about half a minute at a time, heard in the room, a few minutes from now` }] : [] });
@@ -99,7 +99,7 @@
     const folds = Object.fromEntries([...panel.querySelectorAll('details')].map(d => [d.dataset.fold, d.open]));
     const focused = panel.contains(document.activeElement) ? document.activeElement.textContent : null;
     const parts = [node('h2', 'Get ready')];
-    if (!run) parts.push(node('p', offer.without_obs ? 'One press before a show: starts every camera, has the stage beacon read the phones’ clocks for the programme engine, matches the cameras’ colours, and lists what is left for you. OBS is left closed. It never starts a recording or a live stream.'
+    if (!run) parts.push(node('p', offer.without_obs || !window.concert.obsOn() ? 'One press before a show: starts every camera, has the stage beacon read the phones’ clocks for the programme engine, matches the cameras’ colours, and lists what is left for you.' + (window.concert.obsOn() ? ' OBS is left closed.' : '') + ' It never starts a recording or a live stream.'
       : 'One press before a show: opens OBS, starts every camera, lines up sound and picture, matches the cameras’ colours, and lists what is left for you. It never starts a recording or a live stream.'));
     const row = node('p', undefined, 'get-ready-row');
     if (going) {

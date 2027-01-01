@@ -5,6 +5,9 @@
   const panel = document.querySelector('#programme-sound');
   if (!panel) return;
   let state = null, drawnFrom = '', said = '', busy = false;
+  // The OBS and NDI add-ons (nav.js): what names one of them, and what stands in its place with it switched off.
+  const obsOn = () => globalThis.concert?.obsOn?.() !== false, ndiOn = () => globalThis.concert?.ndiOn?.() !== false;
+  const withObs = (on, off = '') => obsOn() ? on : off, withNdi = (on, off = '') => ndiOn() ? on : off;
 
   async function send(body, where = '/api/programme-sound', saying = 'Saving…', done = 'Saved.') {
     busy = true; said = saying; paint(true);
@@ -53,10 +56,10 @@
     const lead = state.cameras.find(c => c.id === state.camera);
     for (const c of state.cameras.filter(c => c.soundless)) {
       if (c.id === state.camera) {
-        const line = node('p', `${c.name} sends no sound in its stream over SRT, so its source in OBS is silent and nothing is heard from the camera Programme sound comes from. Choose a phone camera instead: with the others “mixed as one sound”, ${c.name}’s sound joins the mix, read from the camera itself. Or take its picture over NDI, which carries its sound.`);
+        const line = node('p', `${c.name} sends no sound in its stream over SRT, so ${withObs('its source in OBS is silent and ')}nothing is heard from the camera Programme sound comes from. Choose a phone camera instead: with the others “mixed as one sound”, ${c.name}’s sound joins the mix, read from the camera itself.${withNdi(' Or take its picture over NDI, which carries its sound.')}`);
         line.className = 'recording-warning'; parts.push(line);
       } else if (!(state.camera && state.others === 'mixed')) {
-        parts.push(node('p', `${c.name} sends no sound in its stream over SRT: its source in OBS is silent. Its sound is heard only in the programme mix (a phone camera chosen, the others “mixed as one sound”), which reads it from the camera itself; or with its picture taken over NDI.`));
+        parts.push(node('p', `${c.name} sends no sound in its stream over SRT${withObs(': its source in OBS is silent')}. Its sound is heard only in the programme mix (a phone camera chosen, the others “mixed as one sound”), which reads it from the camera itself${withNdi('; or with its picture taken over NDI')}.`));
       }
     }
     // Another phone for the sound when its own stops in a show (soundbackup.py).
@@ -65,7 +68,7 @@
       const on = document.createElement('input'); on.type = 'checkbox'; on.checked = state.backup.on; on.disabled = busy; on.id = 'sound-backup-on';
       on.onchange = () => send({ backup: on.checked });
       const label = document.createElement('label'); label.htmlFor = on.id; label.textContent = ' Move the sound to another phone if this one stops during a show';
-      line.append(on, label, node('small', ' While OBS records or streams: a few seconds’ gap in place of silence for as long as the phone is away. It does not move back by itself until the show is over; '
+      line.append(on, label, node('small', ` While ${withObs('OBS records or streams', 'the programme is recorded or streamed')}: a few seconds’ gap in place of silence for as long as the phone is away. It does not move back by itself until the show is over; `
         + 'the top of every page says so, with a button to go back. A measured lip sync decides which phone takes over first.'));
       parts.push(line);
     }
@@ -80,12 +83,12 @@
       which.onchange = () => send({ loudness: { standard: which.value } });
       line.append(on, label, which, node('small', ' Slowly, so the music’s own dynamics stay, with a limiter for the peaks. It is in the stream and the programme recording, not in each camera’s own file.'));
       parts.push(line);
-      if (!l.in_programme) { if (l.on) { const w = node('p', 'The programme comes from OBS now, which this does not reach: it works with the programme from the programme engine (System page).'); w.className = 'recording-warning'; parts.push(w); } }
+      if (!l.in_programme) { if (l.on && obsOn()) { const w = node('p', 'The programme comes from OBS now, which this does not reach: it works with the programme from the programme engine (System page).'); w.className = 'recording-warning'; parts.push(w); } }
       else if (now) parts.push(node('small', `Going out: ${now.integrated == null ? 'nothing heard yet' : `${now.integrated} LUFS over the last 3 minutes${now.short_term == null ? '' : `, ${now.short_term} now`}`}`
         + (l.on ? ` · turned ${now.gain_db < 0 ? 'down' : 'up'} ${Math.abs(now.gain_db)} dB${now.limited_db > 0 ? ` · limiter ${now.limited_db} dB` : ''} · ${now.state}` : '') + (now.problem ? ` · ${now.problem}` : '')));
     }
     // Levelling (level.py): each source heard in the programme turned up, or down, by its fader in OBS.
-    if (state.level) {
+    if (state.level && obsOn()) {
       const line = node('p', ''); line.className = 'recipe-load-row';
       const on = document.createElement('input'); on.type = 'checkbox'; on.checked = state.level.on; on.disabled = busy; on.id = 'sound-level-on';
       on.onchange = () => send({ level: { on: on.checked } });
@@ -102,7 +105,7 @@
     }
     // OBS's audio monitoring (monitoring.py): switched off by the manager on the sources that are muted in OBS, where
     // only silence was being monitored, and put back when they are heard again. Nothing to say while it has nothing off.
-    if (state.monitoring) {
+    if (state.monitoring && obsOn()) {
       const m = state.monitoring, off = Object.keys(m.narrowed || {}), refused = Object.entries(m.refused || {});
       if (!m.on) parts.push(node('small', 'OBS’s audio monitoring is left as it is set in OBS: the manager’s keeping of it is switched off (obs_monitoring_keeper in config.json).'));
       else if (off.length) parts.push(node('small', `OBS’s audio monitoring is switched off on ${off.join(', ')} while muted in OBS: a muted source’s monitoring plays only silence, and every monitored source costs OBS time in each frame it draws. Each is put back when it is heard again.`));
@@ -148,10 +151,10 @@
         list.append(item);
       }
       if (deskAlone) parts.push(line, node('small', `With the desk leading alone, the mix carries ${lead?.name || 'the leading camera'}’s microphone only when the desk goes off air (bypassed, or failed over); its timing below is that sound’s.`));
-      else parts.push(line, list, node('small', 'Each phone’s sound runs on its own clock, a few parts in a million from the next, so microphones lined up once slide apart and sound hollow. Here each is followed against the leading camera’s and played a very little faster or slower to stay with it, then all are mixed into one source for OBS. It needs the camera relay on. A level left empty leaves that microphone out. What the room does is still there: a microphone far from the others is its own echo however well it keeps time.'));
+      else parts.push(line, list, node('small', 'Each phone’s sound runs on its own clock, a few parts in a million from the next, so microphones lined up once slide apart and sound hollow. Here each is followed against the leading camera’s and played a very little faster or slower to stay with it, then all are mixed into one' + withObs(' source for OBS') + '. It needs the camera relay on. A level left empty leaves that microphone out. What the room does is still there: a microphone far from the others is its own echo however well it keeps time.'));
       // Whether the mix has gone late against its picture while it ran (mixlate.py): said, with one press to put it right,
       // and whether the manager does that by itself.
-      const l = m.late;
+      const l = obsOn() ? m.late : null;
       if (l) {
         const clockOf = at => new Date(at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
         if (l.state === 'late' || l.state === 'may_be_late') {
@@ -177,7 +180,7 @@
       // The mix's own timing (how much sooner OBS plays it than a camera's stream) and what that rests on (Manager.mix_kept):
       // the flashes, the stage beacon, or nothing measured here; and whether it is still known to hold.
       const k = m.measured, moment = at => { const d = new Date(at * 1000), clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${clock}` : `on ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} at ${clock}`; };
-      if (m.trim_ms != null && k !== undefined) {
+      if (m.trim_ms != null && k !== undefined && obsOn()) {
         const timing = node('p', !k ? `Its timing: its usual ${m.trim_ms} ms, not measured here. Voices can be off the mouths until it is: measure it on Set up › Calibrate (the stage beacon, or the flashes at ${state.cameras.find(c => c.id === state.camera)?.name || 'the leading camera'}).`
           : `Its timing: ${m.trim_ms} ms, ${k.by === 'beacon' ? 'set from the stage beacon' : 'measured with the flashes'}${k.at ? ` ${moment(k.at)}` : ''}`
             + `${k.by === 'beacon' && k.sure === false ? `, to within about ${k.unsure_ms} ms only` : ''}${k.checked_at > (k.at || 0) ? `, and checked by the stage beacon ${moment(k.checked_at)}` : ''}.`
@@ -191,7 +194,7 @@
       for (const c of state.cameras) {
         const trim = c.trim_ms ? ` · sound moved ${c.trim_ms > 0 ? 'later' : 'earlier'} by ${Math.abs(c.trim_ms)} ms to line up` : '';
         const silent = c.id === state.camera && c.soundless;
-        const line = node('li', `${c.name}: ${silent ? 'leads, but sends no sound in its stream: its source in OBS is silent' : c.id === state.camera ? 'leads' : c.in_programme ? 'in the programme' : `out (${c.why})`}${trim}`);
+        const line = node('li', `${c.name}: ${silent ? 'leads, but sends no sound in its stream' + withObs(': its source in OBS is silent') : c.id === state.camera ? 'leads' : c.in_programme ? 'in the programme' : `out (${c.why})`}${trim}`);
         if (silent || (!c.in_programme && c.why !== 'not streaming' && state.others === 'aligned')) line.className = 'recording-warning';
         list.append(line);
       }
@@ -212,7 +215,7 @@
       const g = input.guarding;
       const heard = node('small', !input.guard ? '' : !g || !g.listening ? ' Not listening to it yet.' : ` Loudest in the last 10 s: ${g.peak_db == null ? '—' : `${g.peak_db} dB`}.${g.lowered ? ` Turned down from ${g.lowered.from} to ${g.lowered.to} at ${new Date(g.lowered.at * 1000).toLocaleTimeString()} (it reached ${g.lowered.peak_db} dB).` : ''}${g.stopped ? ` It has stopped at ${g.floor}, as far below where you set it as it goes: if it is still too loud, set it lower yourself.` : g.floor != null ? ` It goes no lower than ${g.floor}.` : ''} Never turned back up: do that here, between songs.`);
       row.append(node('span', `${input.name}: its own input volume `), volume, node('span', ` of ${input.most} `), set, node('span', ' '), guarding, heard,
-        node('small', ` Set on the camera itself, for its sound ${state.cameras.find(c => c.id === input.id)?.soundless ? 'in the mix (its stream brings none to OBS)' : 'in OBS and in the mix alike'}, at once. Turn it down until the loudest sound of the show stays clear of the top.`));
+        node('small', ` Set on the camera itself, for its sound ${state.cameras.find(c => c.id === input.id)?.soundless ? withObs('in the mix (its stream brings none to OBS)', 'in the mix (its stream brings none)') : withObs('in OBS and in the mix alike', 'wherever it is heard')}, at once. Turn it down until the loudest sound of the show stays clear of the top.`));
       parts.push(row);
     }
     // Lip sync: every camera's sound moved against its picture, for a voice that comes after the mouth.
@@ -238,16 +241,16 @@
     const results = node('ul', '');
     for (const c of state.cameras) {
       const r = cal && cal.cameras ? cal.cameras[c.name] : null;
-      const text = r ? (r.set_ms != null ? `sound ${Math.abs(r.offset_ms)} ms ${r.offset_ms >= 0 ? 'after' : 'before'} the picture in its own stream; lip sync set to ${r.set_ms} ms (${r.pairs} flashes, ±${r.spread_ms} ms)` : `not measured: ${r.why}`)
+      const text = r?.stream ? `sound ${Math.abs(r.stream.ms)} ms ${r.stream.ms >= 0 ? 'after' : 'before'} the picture in its own stream, kept for the programme engine (${r.pairs} flashes, ±${r.spread_ms} ms)` : r ? (r.set_ms != null ? `sound ${Math.abs(r.offset_ms)} ms ${r.offset_ms >= 0 ? 'after' : 'before'} the picture in its own stream; lip sync set to ${r.set_ms} ms (${r.pairs} flashes, ±${r.spread_ms} ms)` : `not measured: ${r.why}`)
         : c.calibrated_ms != null ? `lip sync ${c.calibrated_ms} ms, as measured` : `lip sync ${c.lip_sync_ms} ms (every camera’s)`;
-      const line = node('li', `${c.name}: ${text}`); if (r && r.set_ms == null) line.className = 'recording-warning';
+      const line = node('li', `${c.name}: ${text}`); if (r && r.set_ms == null && !r.stream) line.className = 'recording-warning';
       results.append(line);
     }
     if (cal && cal.programme) results.prepend(node('li', cal.programme.offset_ms != null
       ? `Programme (OBS's own recording, ${cal.programme.camera} on air): sound ${Math.abs(cal.programme.offset_ms)} ms ${cal.programme.offset_ms >= 0 ? 'after' : 'before'} the picture before this measurement${cal.programme.alone ? ', its microphone the only one open' : ''}${cal.programme.mix_trim_ms != null ? `. The programme mix was on air: its own timing was set (${cal.programme.mix_trim_ms} ms), and no camera’s lip sync was changed` : ''}${cal.programme.mix ? (cal.programme.mix.mix_trim_ms != null ? `. Then the programme mix, recorded as it is: its own timing was set (${cal.programme.mix.mix_trim_ms} ms)` : `. The programme mix’s own timing was not set: ${cal.programme.mix.why}`) : ''}${cal.programme.why ? `. ${cal.programme.why}.` : ''}`
       : `Programme not measured: ${cal.programme.why}`));
     calibrate.append(results);
-    parts.push(calibrate);
+    if (obsOn()) parts.push(calibrate);          // measured from OBS's own recording of the programme
     const message = node('p', said); message.setAttribute('aria-live', 'polite'); if (/not |need|fail|error|no such/i.test(said)) message.className = 'recording-warning';
     parts.push(message);
     panel.replaceChildren(...parts);

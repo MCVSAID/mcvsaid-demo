@@ -285,7 +285,7 @@ function drawTile(tile, camera, director) {
   const zoom = t.zoom_percent ? ` · zoom ${(t.zoom_percent / 100).toFixed(1)}×` : '';
   const line = tile.querySelector('.line');
   const network = isNetwork(camera), steered = steerable(camera);
-  const about = network ? `Network camera · ${!camera.online ? 'OBS has no source for it yet (Refresh OBS scenes)' : !t.streaming ? 'no picture from it in OBS' : steered ? 'aim and zoom it from here' : 'cut only: give its control address on its card to aim and zoom it'}${camera.delay_ms ? ` · picture held ${camera.delay_ms} ms in OBS` : ''}`
+  const about = network ? `Network camera · ${!camera.online ? (window.concert.obsOn() ? 'OBS has no source for it yet (Refresh OBS scenes)' : 'not coming in') : !t.streaming ? `no picture from it${window.concert.obsOn() ? ' in OBS' : ''}` : steered ? 'aim and zoom it from here' : 'cut only: give its control address on its card to aim and zoom it'}${camera.delay_ms && window.concert.obsOn() ? ` · picture held ${camera.delay_ms} ms in OBS` : ''}`
     : !camera.online ? 'Offline' : gimbal?.summary || (gimbal ? 'Gimbal not connected' : 'No gimbal: zoom and cut only');
   line.textContent = `${about}${camera.lens_now ? '' : zoom}${director.gimbal_out?.[camera.id] ? ` · kept off air: ${director.gimbal_out[camera.id]}` : ''}`;
   if (camera.lens_now) line.append(' ', window.lensChip(camera.lens_now));
@@ -581,7 +581,7 @@ function drawAuto(auto) {
 function autoButtons(camera, auto) {
   if (!auto) return [];
   const made = [];
-  for (const [kind, word, about] of [['tracking', 'Tracking', isNetwork(camera) ? 'its own tracker, aimed from the stage' : 'its gimbal following someone, aimed from the stage'], ['zoom', 'Auto zoom', 'the director’s crop of its picture in OBS']]) {
+  for (const [kind, word, about] of [['tracking', 'Tracking', isNetwork(camera) ? 'its own tracker, aimed from the stage' : 'its gimbal following someone, aimed from the stage'], ['zoom', 'Auto zoom', `the director’s crop of its picture${window.concert.obsOn() ? ' in OBS' : ''}`]]) {
     if (kind === 'tracking' && steerable(camera)) {
       // A network PTZ camera's own tracker, on or off, whether or not the manager follows with it: shown as last set
       // from here (the camera does not say), and told to the camera on every press.
@@ -629,7 +629,7 @@ function drawEvery(cameras) {
     const label = everyBusy === action.command ? `${button.id === 'arm-all' ? 'Arming' : 'Starting'}…` : `${button.id === 'arm-all' ? 'Arm all cameras' : 'Start all camera streams'}${targets.length ? ` (${targets.length})` : ''}`;
     if (button.textContent !== label) button.textContent = label;
     button.disabled = !targets.length || !!everyBusy;
-    button.title = targets.length ? `${button.id === 'arm-all' ? 'Arm' : 'Start the stream to OBS on'} ${targets.map(c => c.name).join(', ')}` : 'No camera needs this right now';
+    button.title = targets.length ? `${button.id === 'arm-all' ? 'Arm' : `Start the stream${window.concert.obsOn() ? ' to OBS' : ''} on`} ${targets.map(c => c.name).join(', ')}` : 'No camera needs this right now';
     button.onclick = () => every(action);
   }
 }

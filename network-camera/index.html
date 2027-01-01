@@ -1,33 +1,58 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=19a159e52b36"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Add a network camera · MCVSAID</title><link rel="stylesheet" href="/style.css">
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=b54b6d3ccb41"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Add a network camera · MCVSAID</title><link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/phones.css">
 <body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><p class="crumbs"><a href="/system#devices">System</a> › Cameras &amp; devices</p><h1>Add a network camera</h1></header>
 <form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
 <main id="setup" hidden>
-<p>A camera that is not a phone, such as a PTZ camera on the network. OBS takes its picture over <a href="https://ndi.video/" target="_blank" rel="noopener">NDI®</a>; the manager knows it by a name, a slot and the NDI source it sends, and the director chooses it like any other camera.</p>
+<p>A camera that is not a phone, such as a PTZ camera on the network. The manager knows it by a name and a slot, and the director chooses it like any other camera. Its picture comes over SRT through the camera relay, as the phones’ do<span class="ndi-words">, or over <a href="https://ndi.video/" target="_blank" rel="noopener">NDI®</a>, taken by OBS</span>.</p>
 <p id="trouble" class="recording-warning" hidden></p>
-<p id="plugin" hidden></p>
 <form id="add" autocomplete="off">
 <fieldset><legend>The camera</legend>
 <label>Name <input id="camera-name" type="text" maxlength="80" required placeholder="Stage PTZ"></label>
 <label>Slot <select id="camera-slot" required></select></label>
 <small id="slot-note"></small></fieldset>
-<fieldset><legend>Its NDI source</legend>
+<fieldset id="way"><legend>How its picture comes</legend>
+<label><input type="radio" name="route" value="srt" checked> SRT, through the camera relay (recommended)</label>
+<p><small>The camera calls this computer, as a phone does. Needs a camera that can send SRT as a caller. Needs no OBS and no plugin, and it keeps steady time over Wi-Fi, where NDI may not.</small></p>
+<label><input type="radio" name="route" value="ndi"> NDI, taken by OBS</label>
+<p><small>OBS finds the camera. Needs OBS running with the NDI runtime and the DistroAV plugin, and NDI switched on in the camera.</small></p></fieldset>
+<fieldset id="srt"><legend>What the camera is to call</legend>
+<p id="relay-off" class="recording-warning" hidden><span id="relay-why"></span>. <a href="/system#pc">Open System › This computer</a></p>
+<ul id="srt-call">
+<li>SRT mode: <b>caller</b></li>
+<li>Address: <b id="srt-address"></b> (this computer, on the camera network)</li>
+<li>Port: <b id="srt-port"></b> (8999 + its slot)</li>
+<li>Latency: <b id="srt-latency"></b></li>
+<li>Passphrase: <b>none</b> when you set it by hand</li>
+<li>Video: <b>H.264</b>, with AAC sound if it has any</li>
+</ul>
+<label>Its control address, if it has one <input id="control-address" type="text" maxlength="255" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="192.0.2.10"></label>
+<p><small>For a camera the manager can control (a Tenveo VX30M-Ultra so far). <b>Send it to the relay</b> on its card then sets all of the above on the camera, encrypted. The relay also knows the camera’s call by this address. Nothing is sent to the camera by adding it here. Leave it empty for any other camera, and set its SRT on its own page.</small></p></fieldset>
+<fieldset id="ndi" hidden><legend>Its NDI source</legend>
+<p id="plugin" hidden></p>
 <div id="found"></div>
-<label>NDI source name <input id="ndi-name" type="text" maxlength="255" required spellcheck="false" placeholder="STAGE-PTZ (Camera 1)"></label>
+<label>NDI source name <input id="ndi-name" type="text" maxlength="255" spellcheck="false" placeholder="STAGE-PTZ (Camera 1)"></label>
 <small>As NDI names it: the sending device, then the source in brackets. Choose one found above, or type it exactly as OBS lists it in an NDI source’s “Source name”.</small></fieldset>
 <button class="go">Add this camera</button></form>
 <section id="have" hidden><h2>Network cameras here</h2><ul id="have-list"></ul></section>
-<section id="guide"><h2>What it needs</h2>
+<section id="guide">
+<div id="guide-srt"><h2>After adding it over SRT</h2>
+<ol>
+<li>Set the camera to call this computer. If the manager can control it, open its card on the Cameras page and press <b>Send it to the relay</b> (Picture &amp; stream). Otherwise set its SRT on the camera’s own page, as listed above.</li>
+<li>Its card says when it is calling the relay. The programme engine takes it from there, with OBS closed.</li>
+<li>If you use OBS, press <b>Refresh OBS scenes</b> on the Live page: it makes the camera’s source, its full-screen scene and its split screens.</li>
+<li>Its <b>delay</b> is timed against the phones: the stage beacon’s light does it when the camera and a phone both see it. Its card (Maintenance) says when it was last timed.</li>
+</ol></div>
+<div id="guide-ndi" hidden><h2>What NDI needs</h2>
 <ul>
 <li><b>In OBS: the <a href="https://ndi.video/tools/" target="_blank" rel="noopener">NDI runtime</a> and the DistroAV plugin</b> (both free; installed by an administrator of this computer, then OBS restarted). Without them OBS cannot take NDI: the camera can still be added here, and says it is not ready, and why, until they are there.</li>
 <li><b>The camera on the same network as this computer</b>, with NDI switched on in its own settings.</li>
 </ul>
-<h2>After adding it</h2>
+<h2>After adding it over NDI</h2>
 <ol>
 <li>Press <b>Refresh OBS scenes</b> on the Live page: it makes the camera’s NDI source in OBS, in its lowest-delay mode, with its full-screen scene and its split screens.</li>
 <li>Its card on the Cameras page says whether OBS shows its picture. Once it does, the director can cut to it.</li>
 <li>Its <b>delay</b> is set for you. It has no timing strip to be measured by, so with OBS sync on the manager watches its picture beside the phones’ and, once the same things have been seen to happen in both, lines it up with them and keeps it so. Its card (Maintenance) says when it was last timed; the delay can be set there by hand as a starting point.</li>
-</ol>
+</ol></div>
 <p><small>A PTZ camera is aimed and zoomed in Live › Steer once its card has its control address; its picture size, frame rate and exposure are set on the camera itself. A network camera has no battery, temperature, lens, recording or app for the manager to look after, so none of those is shown for it.</small></p>
-<p><small>NDI® is a registered trademark of Vizrt NDI AB.</small></p></section>
+<p class="ndi-words"><small>NDI® is a registered trademark of Vizrt NDI AB.</small></p></section>
 <pre id="result" aria-live="polite"></pre></main><script src="/nav.js"></script><script src="/network-camera.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>

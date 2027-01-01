@@ -31,14 +31,14 @@ window.speechWords = (v, save, disabled) => {
 };
 
 // What the programme's sound is, said under Listen to: the engine's own with the programme from the engine (enginelisten.py).
-window.programmeSoundNote = (v, who) => `${who} hears them as they speak; the programme’s sound is ${v.programme_from_engine ? 'the programme engine’s own' : 'what OBS sends to BlackHole'}, behind by as much as the programme is.`;
+window.programmeSoundNote = (v, who) => `${who} hears them as they speak; the programme’s sound is ${v.programme_from_engine || !window.concert.obsOn() ? 'the programme engine’s own' : 'what OBS sends to BlackHole'}, behind by as much as the programme is.`;
 
 window.listenTo = (v, pick, disabled) => {
   const select = document.createElement('select'); select.className = 'listen-to'; select.setAttribute('aria-label', 'What to listen to'); select.disabled = !!disabled;
   const programme = v.programme_input || '';
   const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.selected = value === (v.device || ''); select.append(o); };
-  option('', v.programme_from_engine ? 'The programme’s sound, from the programme engine: as far behind as the programme'
-    : `The programme’s sound${programme ? ` (${programme}, what OBS monitors)` : ''}: as far behind as the programme`);
+  option('', v.programme_from_engine || !window.concert.obsOn() ? 'The programme’s sound, from the programme engine: as far behind as the programme'
+    : `The programme’s sound${programme ? ` (${programme}${window.concert.obsOn() ? ', what OBS monitors' : ''})` : ''}: as far behind as the programme`);
   const inputs = (v.inputs || []).filter(name => name !== programme);
   for (const name of inputs) option(name, name);
   // A camera's own microphone, live from the camera relay: heard as the host speaks near it, not behind with the programme.

@@ -94,7 +94,7 @@
   }
 
   // Which picture of the programme it is, under it.
-  const from = engine => { const words = engine ? '(the engine’s, twice a second)' : '(from OBS, every 2 seconds: the programme engine is not running)', line = document.querySelector('#programme-from'); if (line.textContent !== words) line.textContent = words; preview.querySelector('img').alt = engine ? 'The programme, as the engine makes it' : 'The programme, as OBS shows it'; };
+  const from = engine => { const words = engine ? '(the engine’s, twice a second)' : `(${window.concert.obsOn() ? 'from OBS, every 2 seconds: ' : ''}the programme engine is not running)`, line = document.querySelector('#programme-from'); if (line.textContent !== words) line.textContent = words; preview.querySelector('img').alt = engine ? 'The programme, as the engine makes it' : `The programme${window.concert.obsOn() ? ', as OBS shows it' : ''}`; };
   let asking = false, askedAt = 0;
   async function fromObs() {
     if (asking || document.hidden || Date.now() - askedAt < 1900) return;
@@ -121,7 +121,7 @@
     if (!monitor.running) {
       // The engine makes no picture: OBS's is shown instead, the one the Pictures view shows, and said to be that. It is not a setup tech's to see.
       if (window.concert.role !== 'tech') { from(false); fromObs(); }
-      else said(PROGRAMME, monitor.level === 'off' ? 'The programme engine is off: the programme is OBS’s, seen in OBS' : 'The programme engine is not running');
+      else said(PROGRAMME, monitor.level === 'off' ? `The programme engine is off${window.concert.obsOn() ? ': the programme is OBS’s, seen in OBS' : ''}` : 'The programme engine is not running');
       return;
     }
     from(true);
@@ -137,7 +137,7 @@
     const lines = [];
     if (!m.running) { lines.push(node('p', m.said)); foldSaid.textContent = ' · not running'; }
     else {
-      lines.push(node('p', m.programme_from === 'engine' ? `On air from the engine, each picture ${m.delay_seconds} s after it was taken.` : `The engine runs off air (the programme is from OBS’s cameras), each picture ${m.delay_seconds} s after it was taken.`));
+      lines.push(node('p', m.programme_from === 'engine' ? `On air from the engine, each picture ${m.delay_seconds} s after it was taken.` : `The engine runs off air${window.concert.obsOn() ? ' (the programme is from OBS’s cameras)' : ''}, each picture ${m.delay_seconds} s after it was taken.`));
       const r = m.recent;
       lines.push(node('p', r ? `Last ${r.seconds} s: ${r.frames} frames made, ${r.late} late, ${r.skipped} skipped${r.mixer_dropped ? `, ${r.mixer_dropped} dropped by the mixer` : ''}.` : 'Frames: counting…'));
       if (m.resting) lines.push(node('p', `Resting for ${time(Math.round(m.resting.seconds || 0))}: no camera is sending, so nothing is encoded. It wakes at once when a camera sends, or Record or Stream is pressed.`));
@@ -149,7 +149,7 @@
       // Folded, its state in a few words.
       foldSaid.textContent = ` · ${m.problem || (frozen.length ? `frozen: ${frozen.map(c => c.name).join(', ')}` : other.length ? `${other.length} camera${other.length > 1 ? 's' : ''} not on time` : m.programme_from === 'engine' ? 'on air' : 'off air')}`;
       const s = m.stream;
-      lines.push(node('p', s ? `Stream: ${s.state}${s.bitrate_kbps ? `, ${(s.bitrate_kbps / 1000).toFixed(1)} Mb/s` : ''}${s.reconnects ? `, ${s.reconnects} reconnects` : ''}${s.problem ? ` (${s.problem})` : ''}.` : 'Stream: OBS’s (the engine does not stream yet).'));
+      lines.push(node('p', s ? `Stream: ${s.state}${s.bitrate_kbps ? `, ${(s.bitrate_kbps / 1000).toFixed(1)} Mb/s` : ''}${s.reconnects ? `, ${s.reconnects} reconnects` : ''}${s.problem ? ` (${s.problem})` : ''}.` : window.concert.obsOn() ? 'Stream: OBS’s (the engine does not stream yet).' : 'Not streaming.'));
       if (m.problem) lines.push(node('p', `Problem: ${m.problem}`));
     }
     panel.replaceChildren(...lines);

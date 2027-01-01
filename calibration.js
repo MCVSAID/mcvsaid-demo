@@ -66,7 +66,8 @@
 
   // OBS not answering the manager (obsapp.py, "obs" in GET /api/calibrate): closed, or open and not letting it in. Or
   // answering and frozen (no longer drawing pictures), when what would be measured through it stands still.
-  const obsAway = () => obs && (obs.state === 'closed' || obs.state === 'refusing' || obs.state === 'frozen') ? obs : null;
+  // Switched off (addons.py) it is not away: nothing here says it is, or offers to start it.
+  const obsAway = () => obs && !obs.off && (obs.state === 'closed' || obs.state === 'refusing' || obs.state === 'frozen') ? obs : null;
   // Start OBS: asks the manager to open it on its computer and waits for its remote control. An OBS that is open is
   // never started again or restarted, and nothing is put on air or recorded by it.
   const START_OBS = 'Start OBS';
@@ -314,6 +315,12 @@
       body.append(table);
       if (run.result.reference) body.append(node('p', `Matched to ${run.result.reference}${run.result.in_obs ? ', and put in OBS' : run.result.held ? ' (measured only: not put on the pictures; look at it on the Colour page)' : ''}. The Colour page has each camera’s LUT.`, 'hint'));
     }
+    // Calibrate sound with OBS closed: each phone's own stream, for the programme engine (Manager.calibrate_streams).
+    if (run.kind === 'sync' && run.result?.calibration?.streams) {
+      const list = node('ul');
+      for (const [name, c] of Object.entries(run.result.calibration.cameras)) list.append(node('li', c.stream ? `${name}: ${streamSaid(c.stream)}` : `${name}: not measured: ${c.why}`, c.why ? 'bad' : ''));
+      body.append(list);
+    }
     if (run.kind === 'timing' && run.result?.cameras) {
       const list = node('ul');
       for (const c of Object.values(run.result.cameras)) list.append(node('li', c.why ? `${c.name}: not timed: ${c.why}` : `${c.name}: ${c.own_ms} ms late by itself, now held by ${c.held_ms} ms (was ${c.from_ms}); ${c.pairs} flashes seen with ${c.against.join(' and ')}, ±${c.spread_ms} ms`, c.why ? 'bad' : ''));
@@ -372,6 +379,10 @@
   const clocked = answer => { const c = answer.clock_said; if (c) beaconNote = c.screen || `${c.name}’s stopwatch ${c.on ? 'is running' : 'is stopped'}.`; };
   const switched = answer => { beaconNote = `${answer.switched.name} ${answer.switched.on ? 'is a stage beacon now' : 'is a camera again'}: ${answer.switched.screen}.`; };
   const FOUND = { marked: 'its mark taken (lip sync as it is now)', checked: 'unchanged', moved: 'moved', corrected: 'moved, and its lip sync put right', beacon: 'moved with every other camera: the beacon, not the camera' };
+  // What a run made of a camera's sound against its picture for the programme engine (soundlate.taken), in words.
+  const streamSaid = s => { const ms = v => `${Math.abs(v)} ms ${v >= 0 ? 'later' : 'earlier'} than its picture`;
+    return s.state === 'set' ? `For the programme engine: its sound is ${ms(s.ms)}, to within about ${s.unsure_ms} ms, resting on ${s.rests_on.join('; ')}.${s.smooths ? ` But ${s.smooths}.` : ''}`
+      : s.state === 'checked' ? `For the programme engine: its sound is ${ms(s.ms)} as kept, and this reading (${s.read_ms} ms) agrees.` : `For the programme engine, ${s.ms != null ? 'not changed' : 'not measured'}: ${s.why}.`; };
   function beacon(state) {
     const away = obsAway();
     const sig = JSON.stringify([state, away && [away.state, away.said, away.starting, away.can_start]]);
@@ -383,7 +394,7 @@
     if (state.running || state.clock_running) $('#beacon-fold').open = true;
     // OBS closed, or open and not letting the manager in: said before anything is pressed, with Start OBS when it would start it.
     if (away) {
-      const line = node('p', `${away.said.replace(/\.$/, '')}${away.state === 'closed' && away.cannot_start ? `. ${away.cannot_start}` : ''}. A run that sets lip sync, times the network cameras or times the programme mix waits for it; a check, and the beacon’s own part, are read from the camera relay and still run. `, 'bad');
+      const line = node('p', `${away.said.replace(/\.$/, '')}${away.state === 'closed' && away.cannot_start ? `. ${away.cannot_start}` : ''}. A run that sets lip sync, times the network cameras or times the programme mix waits for it; a check, and the beacon’s own part, are read from the camera relay and still run. While the programme comes from the programme engine, so does a run that sets: it measures each camera’s sound against its picture in its own stream, which is what the engine uses. `, 'bad');
       if (away.can_start || away.starting) line.append(startObs());
       body.append(line);
     }
@@ -471,7 +482,7 @@
     const set = node('button', 'Set lip sync from the beacon'); set.type = 'button'; set.disabled = go.disabled;
     set.onclick = async () => {
       const mixToo = !mix ? '' : mix.cannot ? ` The programme mix’s own timing is not measured with it: ${mix.cannot}.` : ` Programme sound is the programme mix, so the mix’s own timing is measured in the same run, and for that ${records}. Before the show only.`;
-      if (!await concert.sure('Measure every camera from the beacon and set each phone’s lip sync from what it finds? Each is set from its reading less its distance from the beacon (the room map, Stage layout) and the beacon’s own part, with OBS’s part as last measured.' + mixToo, { ok: 'Set lip sync' })) return;
+      if (!await concert.sure('Measure every camera from the beacon and set each phone’s lip sync from what it finds? Each is set from its reading less its distance from the beacon (the room map, Stage layout) and the beacon’s own part, with OBS’s part as last measured.' + (away ? ' OBS is closed: what is set is each camera’s sound against its picture in its own stream, for the programme engine, and OBS’s lip sync is left as it is.' : mixToo), { ok: 'Set lip sync' })) return;
       try { beacon(await api('/api/beacon/measure', { purpose: 'set' })); } catch (error) { concert.fail(error); }
     };
     body.append(go, ' ', set, ' ', reading);
@@ -531,6 +542,8 @@
         const words = last.purpose === 'reading' && !c.why && !c.soundless ? `${c.own_ms} ms (sound after picture in its own stream; seen ${c.likeness}, heard ${c.clear_db} dB clear)${c.delta_ms != null ? `, ${c.delta_ms >= 0 ? '+' : ''}${c.delta_ms} ms from its mark (${c.mark_ms} ms)` : ', no mark to set it beside'}` : c.soundless ? 'sends no sound in its stream, so it has no lip sync to measure (its picture is timed against the phones by the beacon’s light)' : c.why ? `not measured: ${c.why}` : `${c.own_ms} ms (sound after picture in its own stream, the distance included; seen ${c.likeness}, heard ${c.clear_db} dB clear)${c.state ? `: ${FOUND[c.state] || c.state}` : last.purpose === 'own' ? ', the beacon’s own part included' : ''}${c.delta_ms != null && c.state !== 'checked' ? ` by ${c.delta_ms} ms` : c.state === 'checked' ? ` (${c.delta_ms >= 0 ? '+' : ''}${c.delta_ms} ms)` : ''}${c.set_ms != null ? `, to ${c.set_ms} ms` : ''}${c.state === 'moved' && c.waits ? (c.again ? ', as the reading before found' : ': one reading alone moves nothing, and its lip sync is put right if the next finds the same') : c.state === 'moved' && c.again ? ', as the reading before found' : ''}${c.state === 'moved' && c.cannot ? ' (the beacon cannot put this one right by itself: measure it again)' : ''}`;
         const made = c.from_beacon, item = node('li', `${name}: ${words}`, (c.why && !c.soundless) || c.state === 'moved' || c.state === 'beacon' ? 'bad' : '');
         if (made) item.append(node('div', made.why ? `Lip sync not set from it: ${made.why}.` : `Lip sync set from it to ${made.set_ms} ms (to within about ${made.unsure_ms} ms), resting on ${made.rests_on.join('; ')}.${made.sure ? '' : ' Measure it through OBS when you can (Pre-show calibration check).'}`, 'hint'));
+        // Its sound against its picture in its own stream, for the programme engine (soundlate.py): with OBS closed or the programme the engine's.
+        if (c.stream) item.append(node('div', streamSaid(c.stream), c.stream.why ? 'hint bad' : 'hint'));
         // A phone that smooths its pictures until it warms shows the beacon's light late: what was taken out for it (lightlate.py).
         if (c.light_late_ms) item.append(node('div', `Read while its camera was smoothing its pictures: the beacon’s light came ${c.light_late_ms} ms late in them, which is taken out of this reading.`));
         list.append(item);

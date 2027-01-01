@@ -50,9 +50,10 @@ const PARTS = {
   '/social-cuts': ['#social-cuts'],
   // Who performed and who helped (credits.py), and what they look like at the end of a release (credits.js).
   '/credits': ['#credits'],
+  '/packs': ['#packs'],                    // a band's marketing pack, made of an imported show (bandpack.js)
   '/brand': ['#brand'],                    // an organisation's fonts, colours and logo for its credits (brand.js)
   '/imported-shows': ['#imported-shows'],
-  '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#phone-recording', '#network', '#access', '#locations', '#transfer', '#support', '#ai-system', '#relay-system', '#decoding', '#face-blur-system'],
+  '/system': ['#system-tabs', '#devices-setup', '#manager-update', '#release', '#battery', '#silence', '#phone-recording', '#network', '#access', '#locations', '#transfer', '#support', '#ai-system', '#addons', '#relay-system', '#decoding', '#face-blur-system'],
 };
 // System's own sections, each a tab: [address after the #, name, its panels]. Done once per installation, phone or venue.
 const SYSTEM = [
@@ -62,7 +63,7 @@ const SYSTEM = [
   ['network', 'Network', ['#network']],
   ['logins', 'Logins', ['#access']],
   ['locations', 'Locations & backups', ['#locations', '#transfer']],
-  ['pc', 'This computer', ['#support', '#ai-system', '#relay-system', '#decoding', '#face-blur-system']],
+  ['pc', 'This computer', ['#support', '#ai-system', '#addons', '#relay-system', '#decoding', '#face-blur-system']],
 ];
 // The tab an older link (/system#release, /locations) means.
 const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panels.includes(`#${name}`))?.[0] || 'devices';
@@ -72,7 +73,7 @@ const systemTabOf = name => SYSTEM.find(([id, , panels]) => id === name || panel
 const SOUND = [['voice', 'Voice shot calls', '#voice-shots'], ['programme', 'Programme sound', '#programme-sound'], ['desk', 'Mixing desk', '#desk-audio']];
 // The tab an older link (/sound#programme-sound) means.
 const soundTabOf = name => SOUND.find(([id, , panel]) => id === name || panel === `#${name}`)?.[0] || 'voice';
-const ADMIN_ONLY = ['/system', '/colour', '/live-stream', '/brand', '/imported-shows'];
+const ADMIN_ONLY = ['/system', '/colour', '/live-stream', '/brand', '/packs', '/imported-shows'];
 let part = '/', role = 'admin', systemTab = 'devices', soundTab = 'voice';
 const powerOpen = new Set();             // the Power page's folds opened by hand (a plug's id, 'add', 'login'): kept so across refreshes
 let powerDirty = false;                  // something typed or ticked there and not yet saved: the page is not redrawn under it
@@ -103,11 +104,12 @@ function show(path) {
   if (part === '/shows') document.dispatchEvent(new Event('shows-shown'));
   if (part === '/credits') document.dispatchEvent(new Event('credits-shown'));               // credits.js asks at once, and opens the show named after the #
   if (part === '/brand') document.dispatchEvent(new Event('brand-shown'));                   // brand.js asks at once
+  if (part === '/packs') document.dispatchEvent(new Event('packs-shown'));                   // bandpack.js asks at once
   if (part === '/social-cuts') document.dispatchEvent(new Event('social-cuts-shown'));     // socialcut.js asks at once, and opens one named after the #
   const page = part === '/' ? window.concert.views[0] : window.concert.pages.find(p => p[0] === window.concert.pageFor(part));
-  const title = part === '/recordings' ? 'PC recordings' : part === '/imported-shows' ? 'Imported shows' : part === '/system' ? SYSTEM.find(([id]) => id === systemTab)[1] : part === '/sound' ? SOUND.find(([id]) => id === soundTab)[1] : part === '/power' ? 'Power · Health' : part === '/brand' ? 'Brand kits · Credits' : page[1];
+  const title = part === '/recordings' ? 'PC recordings' : part === '/imported-shows' ? 'Imported shows' : part === '/system' ? SYSTEM.find(([id]) => id === systemTab)[1] : part === '/sound' ? SOUND.find(([id]) => id === soundTab)[1] : part === '/power' ? 'Power · Health' : part === '/brand' ? 'Brand kits · Credits' : part === '/packs' ? 'Marketing packs · Social cuts' : page[1];
   document.title = `${title}${part === '/' ? ' · Live' : ''} · MCVSAID`;
-  document.querySelector('header h1').textContent = part === '/recordings' ? 'Recordings' : part === '/' ? 'Live: Pictures' : part === '/power' ? 'Health: Power' : part === '/brand' ? 'Credits: Brand kits' : page[1];
+  document.querySelector('header h1').textContent = part === '/recordings' ? 'Recordings' : part === '/' ? 'Live: Pictures' : part === '/power' ? 'Health: Power' : part === '/brand' ? 'Credits: Brand kits' : part === '/packs' ? 'Social cuts: Marketing packs' : page[1];
   // The side bar marks the section that is open, and shows the pages' state.
   window.concert.subCurrent = part === '/system' ? `/system#${systemTab}` : part === '/sound' ? `/sound#${soundTab}` : part === '/recordings' ? part : null;
   window.concert.nav(role, show);
@@ -160,6 +162,8 @@ function openAllCameras(streaming, goingOut) {
   const open = !streaming; if (allCameras.fold.open !== open) { allCameras.set = open; allCameras.fold.open = open; }
 }
 const targetEditing = new Map();                    // camera id -> the saved gimbal target being renamed on its card
+// The OBS and NDI add-ons (addons.py; concert.obsOn): what names OBS or NDI, and what stands in its place with it switched off.
+const withObs = (on, off = '') => concert.obsOn() ? on : off, withNdi = (on, off = '') => concert.ndiOn() ? on : off;
 function node(tag, text) { const element = document.createElement(tag); element.textContent = text; return element; }
 // Aiming a camera's gimbal: a move every 300 ms for as long as an arrow is held (each lasts half a second on the phone,
 // so a closed page stops it by itself), and a stop on letting go, wherever that happens: the card is redrawn every two
@@ -438,9 +442,9 @@ function moveHere(camera, kind, paired) {
 }
 function renameButton(camera) {
   const button = node('button', 'Rename…'); button.disabled = busy.has(camera.id);
-  button.title = 'Change this camera\'s name here and in OBS: its source, its scene and its split screens.';
+  button.title = withObs('Change this camera\'s name here and in OBS: its source, its scene and its split screens.', 'Change this camera\'s name here.');
   button.onclick = async () => {
-    const got = await concert.ask({ title: `Rename ${camera.name}`, text: 'It keeps its slot, its settings and its place in OBS. Its OBS source and scenes take the new name too, and a default shot naming one of them follows; the programme stays on air. Recordings already on this computer stay in its old folder; new ones go in a folder with the new name.',
+    const got = await concert.ask({ title: `Rename ${camera.name}`, text: withObs('It keeps its slot, its settings and its place in OBS. Its OBS source and scenes take the new name too, and a default shot naming one of them follows; the programme stays on air.', 'It keeps its slot and its settings, and the programme stays on air.') + ' Recordings already on this computer stay in its old folder; new ones go in a folder with the new name.',
       fields: [{ name: 'name', label: 'New name', value: camera.name }], ok: 'Rename' });
     if (!got || got.name.trim() === camera.name) return;
     try { const done = await api(`/api/cameras/${encodeURIComponent(camera.id)}/name`, { method: 'POST', body: JSON.stringify({ name: got.name }) }); result.textContent = `${done.was} is now ${done.name}.` + inObs(done.obs); }
@@ -457,7 +461,7 @@ function removeButton(camera) {
   button.disabled = !!capturing || busy.has(camera.id);
   button.title = capturing ? 'Stop its stream and recording first' : 'Unpair it for good';
   button.onclick = async () => {
-    if (!await concert.sure(network ? `Remove ${camera.name} (slot ${camera.slot})?\n\nIt is taken off the manager's list and its slot is free; what is set for it here (what it shows, its delay) goes with it. Its NDI source and scenes in OBS are left as they are: delete them there if they are not wanted. It can be added again on the Add a network camera page.`
+    if (!await concert.sure(network ? `Remove ${camera.name} (slot ${camera.slot})?\n\nIt is taken off the manager's list and its slot is free; what is set for it here (what it shows, its delay) goes with it.${withObs(' Its NDI source and scenes in OBS are left as they are: delete them there if they are not wanted.')} It can be added again on the Add a network camera page.`
       : `Remove ${camera.name} (slot ${camera.slot}) for good?\n\nIt is unpaired: its credential stops working, so the phone can no longer connect${camera.online ? ' (it is disconnected now)' : ''}, and its slot is free. What is set for it here is cleared: what it shows, its place on the stage picture, its microphone, telephoto, decoding and colour. Its recordings stay, and a restore point is kept (System › Locations & backups).\n\nTo use the phone again it must be paired again. To keep it for another time, use “Not used here” instead.`)) return;
     try { const done = await api(`/api/cameras/${encodeURIComponent(camera.id)}`, { method: 'DELETE' }); result.textContent = `Removed ${done.removed}: slot ${done.slot} is free.`; } catch (error) { concert.fail(error); }
     refresh();
@@ -505,15 +509,15 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
   const t = camera.telemetry || {}, off = busy.has(camera.id);
   head.prepend(cardShot(camera, !!director?.usable?.includes(camera.id), director?.kept_out?.[camera.id]));
   const viaRelay = camera.route === 'srt';
-  chip('Network camera', 'quiet').title = viaRelay ? 'Not a phone: it calls the camera relay over SRT, as a phone does, and OBS shows it from there' : 'Not a phone: OBS takes its picture over NDI';
-  if (!camera.online) chip('No OBS source', 'bad').title = viaRelay ? 'OBS has no media source for it yet: Refresh OBS scenes makes one' : 'OBS has no NDI source for it yet, or cannot take NDI: see below';
+  chip('Network camera', 'quiet').title = viaRelay ? `Not a phone: it calls the camera relay over SRT, as a phone does${withObs(', and OBS shows it from there')}` : 'Not a phone: OBS takes its picture over NDI';
+  if (!camera.online) chip(withObs('No OBS source', 'Not coming in'), 'bad').title = !concert.obsOn() ? 'No picture of it reaches this computer' : viaRelay ? 'OBS has no media source for it yet: Refresh OBS scenes makes one' : 'OBS has no NDI source for it yet, or cannot take NDI: see below';
   else if (t.stream_stopped) chip('Stream stopped', 'quiet').title = 'Stopped with Stop stream: nothing of it reaches this computer, and the director does not choose it';
   else if (t.streaming) chip('Sending a picture', 'on');
   else chip('No picture', 'bad');
   const fact = text => { const made = node('span', text); made.className = 'fact'; facts.append(made); return made; };
-  if (viaRelay) fact(`SRT to the relay, port ${camera.srt_port}`).title = 'The camera calls the camera relay on this port; the relay passes its stream to OBS, holds it and keeps it';
+  if (viaRelay) fact(`SRT to the relay, port ${camera.srt_port}`).title = `The camera calls the camera relay on this port; the relay passes its stream to ${withObs('OBS, holds it', 'the programme engine')} and keeps it`;
   else fact(`NDI: ${camera.ndi_name}`).title = 'The NDI source OBS takes its picture from';
-  fact(camera.delay_ms || camera.delay_follows ? `Held by ${camera.delay_ms} ms${camera.delay_follows ? ', following the phones' : ''}` : 'Not held back').title = camera.delay_follows ? 'Its delay in OBS: set by hand under Maintenance, and moved since as the phones’ delay moved' : 'Its delay in OBS, set by hand under Maintenance';
+  if (concert.obsOn()) fact(camera.delay_ms || camera.delay_follows ? `Held by ${camera.delay_ms} ms${camera.delay_follows ? ', following the phones' : ''}` : 'Not held back').title = camera.delay_follows ? 'Its delay in OBS: set by hand under Maintenance, and moved since as the phones’ delay moved' : 'Its delay in OBS, set by hand under Maintenance';
   card.append(facts);
   const ready = readinessPanel(camera);
   if (ready && camera.readiness.overall === 'ok' && ready.childElementCount === 1) chip('Ready', 'ok'); else if (ready) card.append(ready);
@@ -523,7 +527,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
   if (camera.online && camera.in_use) {
     const stopped = !!t.stream_stopped;
     const toggle = node('button', stopped ? 'Start stream' : 'Stop stream'); toggle.disabled = off; toggle.className = stopped ? 'primary' : 'danger';
-    toggle.title = stopped ? 'Its picture comes to this computer again; its timing is then measured again' : 'Nothing of it reaches this computer until Start stream: OBS stops receiving it, the relay stops taking it, and the director does not choose it';
+    toggle.title = stopped ? 'Its picture comes to this computer again; its timing is then measured again' : `Nothing of it reaches this computer until Start stream: ${withObs('OBS stops receiving it, ')}the relay stops taking it, and the director does not choose it`;
     toggle.onclick = () => send(camera, stopped ? 'stream.start' : 'stream.stop', {}, stopped ? 'Start stream' : 'Stop stream');
     actions.append(toggle);
   }
@@ -531,7 +535,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
     busy.add(camera.id);
     try {
       const done = await api(`/api/cameras/${encodeURIComponent(camera.id)}/network`, { method: 'POST', body: JSON.stringify(body) });
-      result.textContent = said + (more ? more(done) : '') + (done.obs_problem ? ` OBS was not changed (${done.obs_problem}): save it again when OBS is running.` : done.obs_source ? ` Its OBS source “${done.obs_source}” takes it too.` : '');
+      result.textContent = said + (more ? more(done) : '') + (!concert.obsOn() ? '' : done.obs_problem ? ` OBS was not changed (${done.obs_problem}): save it again when OBS is running.` : done.obs_source ? ` Its OBS source “${done.obs_source}” takes it too.` : '');
     } catch (error) { concert.fail(error); }
     busy.delete(camera.id); refresh();
   };
@@ -541,10 +545,10 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
     const keeps = camera.keeps_stream !== false;
     if (!keeps) chip('Stream not kept', 'quiet').title = 'The camera relay is not keeping its own stream, so nothing of it is written to this computer and a recording has no file of its own from it';
     const keep = node('button', keeps ? 'Stop keeping its stream' : 'Keep its stream'); keep.disabled = off; if (keeps) keep.className = 'danger';
-    keep.title = keeps ? 'The camera relay stops fetching its own stream, so nothing of it is written to this computer. OBS goes on showing it.' : 'The camera relay fetches its own stream again and keeps it, for its file of each programme recording.';
+    keep.title = keeps ? 'The camera relay stops fetching its own stream, so nothing of it is written to this computer.' + withObs(' OBS goes on showing it.') : 'The camera relay fetches its own stream again and keeps it, for its file of each programme recording.';
     keep.onclick = async () => {
       if (keeps && director?.recording && !(await concert.sure(`The programme is being recorded. Stop keeping ${camera.name}’s stream? Its own file of this recording ends here.`, { ok: 'Stop keeping it', danger: true }))) return;
-      change({ keep_stream: !keeps }, keeps ? `${camera.name}’s own stream is no longer written to this computer. OBS still has its picture.` : `${camera.name}’s own stream is kept again.`,
+      change({ keep_stream: !keeps }, keeps ? `${camera.name}’s own stream is no longer written to this computer.${withObs(' OBS still has its picture.')}` : `${camera.name}’s own stream is kept again.`,
         done => keeps ? (done.recording ? ' Its file of this recording ends here.' : ' What was already kept is cleared in about ten minutes.') : (done.recording ? ' Its file of this recording comes in parts.' : ''));
     };
     actions.append(keep);
@@ -564,8 +568,9 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
           : (done.obs?.left_out || []).length ? ` OBS was not changed: ${done.obs.left_out[0].why}.` : done.obs_problem ? '' : ' Press Refresh OBS scenes to make its source.');
     };
     const wayRow = node('label', 'Its picture reaches OBS by '); wayRow.append(way);
-    picture.append(wayRow, node('small', viaRelay
-      ? `The camera calls this computer over SRT on port ${camera.srt_port}, as a phone does: the camera relay passes its stream to OBS, holds its delay as compressed video, and keeps it for its camera file. It keeps steady time where NDI over Wi-Fi may not.${camera.relay ? '' : ' The camera relay is off (System › This computer), so OBS listens for it itself, unencrypted.'}`
+    if (concert.ndiOn() || !viaRelay) picture.append(wayRow);
+    picture.append(node('small', viaRelay
+      ? `The camera calls this computer over SRT on port ${camera.srt_port}, as a phone does: the camera relay passes its stream to ${withObs('OBS, holds its delay as compressed video,', 'the programme engine')} and keeps it for its camera file.${withNdi(' It keeps steady time where NDI over Wi-Fi may not.')}${camera.relay ? '' : ' The camera relay is off (System › This computer), so OBS listens for it itself, unencrypted.'}`
       : 'NDI is taken by OBS’s NDI plugin directly. Over Wi-Fi an NDI picture can arrive unevenly and slide in time; a camera that can send SRT (its Network page has SRT settings) can call the camera relay instead, as the phones do.'));
     if (viaRelay) {
       const encrypt = document.createElement('input'); encrypt.type = 'checkbox'; encrypt.checked = true; encrypt.disabled = off || !camera.relay || !camera.has_control;
@@ -604,7 +609,8 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
   const save = node('button', 'Save'); save.disabled = role !== 'admin' || off;
   save.onclick = () => { const name = source.value.trim(); if (name && name !== camera.ndi_name) change({ ndi_name: name }, `${camera.name} is now taken from “${name}”.`); };
   const sourceRow = node('label', 'NDI source name '); sourceRow.append(source, node('span', ' '), save);
-  picture.append(sourceRow, node('small', 'As OBS lists it, for example STAGE-PTZ (Camera 1). Its size, frame rate and exposure are set on the camera itself; it is aimed and zoomed in Live › Steer, once it has its control address (Following, below).'));
+  if (concert.ndiOn() || !viaRelay) picture.append(sourceRow);
+  picture.append(node('small', (concert.ndiOn() || !viaRelay ? 'As OBS lists it, for example STAGE-PTZ (Camera 1). ' : '') + 'Its size, frame rate and exposure are set on the camera itself; it is aimed and zoomed in Live › Steer, once it has its control address (Following, below).'));
   // Its own stream, for its camera file (relay.Pulled): the relay fetches it from the camera and keeps it, as it keeps a phone's. Kept, never shown again.
   if (role === 'admin') {
     const stream = document.createElement('input'); stream.type = 'text'; stream.maxLength = 500; stream.size = 28; stream.placeholder = 'rtsp://192.0.2.10:554/live/av0'; stream.disabled = off; stream.setAttribute('aria-label', 'Address of the camera’s own stream');
@@ -614,7 +620,7 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
     set.onclick = () => { const a = stream.value.trim(); if (a) change({ stream_address: a }, `${camera.name} has its own file of each programme recording.`, kept); };
     const row = node('label', 'Its own stream, for its camera file '); row.append(stream, node('span', ' '), set);
     if (camera.has_stream) { const clear = node('button', 'Forget'); clear.disabled = off; clear.onclick = () => change({ stream_address: '' }, `${camera.name}’s own stream is no longer kept.`); row.append(node('span', ' '), clear); }
-    picture.append(row, node('small', (camera.has_stream ? 'Kept on the record and never shown again. ' : '') + 'NDI itself cannot be kept as it arrives, but the camera serves the same video over RTSP: its settings page gives the address. With it, and camera files on, the camera relay keeps that stream and every programme recording comes with this camera’s own file, as with the phones’. OBS goes on taking its picture over NDI.'
+    picture.append(row, node('small', (camera.has_stream ? 'Kept on the record and never shown again. ' : '') + withNdi('NDI itself cannot be kept as it arrives, but the', 'The') + ' camera serves the same video over RTSP: its settings page gives the address. With it, and camera files on, the camera relay keeps that stream and every programme recording comes with this camera’s own file, as with the phones’.' + withNdi(' OBS goes on taking its picture over NDI.')
       + (camera.camera_files ? (camera.has_stream && camera.keeps_stream === false ? ' Keeping it is stopped just now (Keep its stream, above), so nothing of it is written.' : '') : ' Camera files are off (Recordings › PC recordings), so nothing is kept now.')));
   } else if (camera.has_stream) picture.append(node('small', camera.keeps_stream === false ? 'Keeping its own stream is stopped just now (Keep its stream, above): nothing of it is written, and a recording has no file of its own from it.' : 'Its own stream is kept by the camera relay for its file of each programme recording, with camera files on.'));
   // Maintenance: its delay. The manager times it against the phones by what the pictures show and sets it; it can be set by hand too.
@@ -624,16 +630,17 @@ function networkCard(camera, { card, head, chip, facts, alerts, actions, more, p
   set.onclick = () => { const ms = Number(delay.value); if (!(ms >= 0 && ms <= Number(delay.max))) { result.textContent = `A delay is from 0 to ${delay.max} ms.`; return; } if (ms !== camera.delay_ms || !camera.delay_follows) change({ delay_ms: ms }, `${camera.name} is held by ${ms} ms from the next sync round`, done => done.follows ? ', and follows the phones from there.' : '. The phones are not being lined up just now, so it stays at that: set it again once they are and it follows them.'); };
   const delayRow = node('label', 'Delay '); delayRow.append(delay, node('span', ' ms '), set);
   const target = sync?.target_ms;
-  upkeep.append(delayRow, node('small', `Holds its picture, and its sound with it, in OBS. It has no timing strip, so nothing measures it: the manager watches its picture beside the phones’ and, when the same things are seen to happen in both, sets this by itself and keeps it right through the show. Its sound is a second check, and stands in when the pictures are still. It moves with the phones’ own delay in between. Set by hand, it is a starting point until it has been timed. To time it at once, hold the calibrate page up where it and a phone camera both see it (Set up › Calibrate, Time the network cameras).${target ? ` The phones are lined up ${Math.round(target)} ms behind real life just now.` : ''}`));
+  // Its delay is OBS's: the programme engine places its pictures by when they come.
+  if (concert.obsOn()) upkeep.append(delayRow, node('small', `Holds its picture, and its sound with it, in OBS. It has no timing strip, so nothing measures it: the manager watches its picture beside the phones’ and, when the same things are seen to happen in both, sets this by itself and keeps it right through the show. Its sound is a second check, and stands in when the pictures are still. It moves with the phones’ own delay in between. Set by hand, it is a starting point until it has been timed. To time it at once, hold the calibrate page up where it and a phone camera both see it (Set up › Calibrate, Time the network cameras).${target ? ` The phones are lined up ${Math.round(target)} ms behind real life just now.` : ''}`));
   const aligned = sync?.cameras?.[camera.id];
-  if (aligned?.status) { const tag = node('p', `OBS sync: ${aligned.status}`); tag.className = 'app-version'; upkeep.append(tag); }
-  if (aligned?.timed || aligned?.untimed) {
+  if (aligned?.status && concert.obsOn()) { const tag = node('p', `OBS sync: ${aligned.status}`); tag.className = 'app-version'; upkeep.append(tag); }
+  if (concert.obsOn() && (aligned?.timed || aligned?.untimed)) {
     const timed = aligned.timed, ago = timed ? Math.max(0, Math.round(Date.now() / 1000 - timed.at)) : 0;
     const said = [timed ? `Last timed ${ago < 90 ? `${ago} s` : `${Math.round(ago / 60)} min`} ago ${timed.by === 'sound' ? 'by its sound ' : timed.by === 'flash' ? 'by the calibrate page’s flashes ' : 'by its picture '}against ${timed.against}: ${Math.abs(timed.error_ms) <= 25 ? 'with the phones' : `${Math.abs(timed.error_ms)} ms ${timed.error_ms < 0 ? 'early' : 'late'}`}, ${timed.natural_ms} ms late by itself.${timed.by !== 'sound' && timed.sound_agrees != null ? ` Its sound agrees (within ${Math.abs(timed.sound_agrees)} ms).` : ''}` : 'Not timed against the phones yet.',
       aligned.untimed ? `Last look: ${aligned.untimed}.` : ''].filter(Boolean).join(' ');
     const tag = node('p', said); tag.className = 'app-version'; upkeep.append(tag);
   }
-  upkeep.append(node('p', `Slot ${camera.slot} · OBS source ${t.obs_source ? `“${t.obs_source}”` : 'not made yet'} · last seen in OBS ${camera.last_contact ? new Date(camera.last_contact * 1000).toLocaleTimeString() : 'never'}`));
+  upkeep.append(node('p', `Slot ${camera.slot}${withObs(` · OBS source ${t.obs_source ? `“${t.obs_source}”` : 'not made yet'}`)} · last seen${withObs(' in OBS')} ${camera.last_contact ? new Date(camera.last_contact * 1000).toLocaleTimeString() : 'never'}`));
   networkFollow(camera, { more, change, role, off, fact });
   if (role === 'admin') { const manage = node('div', ''); manage.className = 'camera-controls'; manage.append(renameButton(camera), asideButton(camera), removeButton(camera)); upkeep.append(manage); }
 }
@@ -938,7 +945,7 @@ async function refreshScenes(button) {
 }
 // What renaming did in OBS (scenes.rename), in a sentence; '' when there was nothing to rename.
 function inObs(obs) {
-  if (!obs) return '';
+  if (!obs || !concert.obsOn()) return '';
   if (obs.error) return ` OBS was not changed (${obs.error}): press Refresh names in OBS once it is running.`;
   const sources = Object.keys(obs.sources || {}).length, scenes = Object.keys(obs.scenes || {}).length;
   return (sources ? ` In OBS: ${sources} source${sources === 1 ? '' : 's'} and ${scenes} scene${scenes === 1 ? '' : 's'} renamed.` : '')
@@ -980,7 +987,7 @@ function mixRestartButton(live) {
   const button = node('button', 'Start the mix afresh'); button.dataset.fix = 'mix';
   button.title = 'Stops the programme mix and starts a new one, which OBS takes up with a new timing: the cameras’ own microphones are heard for about ten seconds meanwhile. Time the mix again afterwards (Before the show).';
   button.onclick = async () => {
-    if (live && !await concert.sure('Start the mix afresh now?\nOBS is recording or streaming: the cameras’ own microphones are on air for about ten seconds while the mix begins anew.', { ok: 'Start the mix afresh' })) return;
+    if (live && !await concert.sure('Start the mix afresh now?\n' + withObs('OBS is recording or streaming', 'The programme is being recorded or streamed') + ': the cameras’ own microphones are on air for about ten seconds while the mix begins anew.', { ok: 'Start the mix afresh' })) return;
     button.disabled = true; mixRestartSaid = 'Starting the mix afresh…'; refresh();
     try { await api('/api/programme-mix/restart', { method: 'POST', body: '{}' }); mixRestartSaid = `${new Date().toLocaleTimeString()} The mix was started afresh: the cameras’ own microphones stand in for a few seconds. Time it again before trusting its lip sync (Before the show).`; }
     catch (error) { mixRestartSaid = `The mix was not started afresh: ${error.message}`; }
@@ -1368,7 +1375,7 @@ function showMonitor(cameras, director, said, named, direct) {
     m.box = node('div', ''); m.box.className = 'monitor';
     const big = node('figure', ''); big.className = 'monitor-programme';
     m.programme = document.createElement('img'); m.programme.hidden = true;
-    m.said = node('p', 'Waiting for the picture from OBS…'); m.tag = node('figcaption', '');
+    m.said = node('p', `Waiting for the picture${withObs(' from OBS')}…`); m.tag = node('figcaption', '');
     big.append(m.programme, m.said, m.tag);
     m.strip = node('div', ''); m.strip.className = 'monitor-cameras'; m.strip.setAttribute('role', 'group'); m.strip.setAttribute('aria-label', 'Put a camera on air');
     m.box.append(big, m.strip); document.querySelector('#show-pictures').replaceChildren(m.box);
@@ -1376,7 +1383,7 @@ function showMonitor(cameras, director, said, named, direct) {
   }
   const what = director.pair ? `split screen, ${listed(director.pair.map(named))}` : director.on_air ? named(director.on_air) : director.scene ? `scene “${director.scene}”` : '';
   m.tag.textContent = what ? `${said.word}: ${what}${said.suffix}` : ''; m.tag.hidden = !what || !!director.problem; m.tag.className = said.kind;
-  m.programme.alt = what ? `What OBS is showing: ${what}` : 'What OBS is showing';
+  m.programme.alt = `${withObs('What OBS is showing', 'The programme')}${what ? `: ${what}` : ''}`;
   const members = director.pair || (director.on_air ? [director.on_air] : []);
   for (const [id, thumb] of m.thumbs) if (!cameras.some(c => c.id === id)) { thumb.remove(); m.thumbs.delete(id); const url = m.urls.get(id); if (url) { URL.revokeObjectURL(url); m.urls.delete(id); } }
   for (const camera of cameras) {
@@ -1399,7 +1406,7 @@ function showMonitor(cameras, director, said, named, direct) {
     none.textContent = usable ? '' : kept ? kept.label : 'No picture'; none.hidden = usable;
     thumb.className = `monitor-camera${shown ? ` shown ${said.kind}` : next ? ' next' : ''}${kept ? ' kept-out' : ''}`;
     thumb.disabled = !usable && !shown; thumb.setAttribute('aria-pressed', String(alone));
-    thumb.title = alone ? `${said.word} now` : usable ? `Cut to ${camera.name}${number ? ` (key ${number})` : ''}` : kept ? `OBS has its picture, but it is out of the choosing for now: ${kept.why}` : 'Not usable right now: offline, not streaming, or no picture in OBS (or no “Cam” scene for it)';
+    thumb.title = alone ? `${said.word} now` : usable ? `Cut to ${camera.name}${number ? ` (key ${number})` : ''}` : kept ? `${withObs('OBS has its picture', 'Its picture comes in')}, but it is out of the choosing for now: ${kept.why}` : `Not usable right now: offline, not streaming, or no picture${withObs(' in OBS (or no “Cam” scene for it)')}`;
     thumb.onclick = async () => { if (alone || !usable) return; await direct({ take: camera.id }); monitor.soon = true; };
     // A camera OBS has no picture from is not asked for one; one that has just come back is asked at once.
     const before = thumb.dataset.picture; thumb.dataset.picture = picture ? 'yes' : 'no';
@@ -1562,7 +1569,7 @@ async function drawAll() {
     await paint(document.querySelector('#program-details'), director, async program => {
       const recording = director.recording, last = director.finished[director.finished.length - 1];
       const recordRow = node('p', recording ? `Recording: ${clock(recording.seconds)} · ${(recording.bytes / 1048576).toFixed(0)} MiB · ${recording.cuts} shot${recording.cuts === 1 ? '' : 's'} logged`
-        : director.recorder === 'engine' ? `Record show saves the programme engine’s programme into ${director.folder} (OBS stays idle)` : `Record show saves what OBS is showing into ${director.folder}`);
+        : director.recorder === 'engine' || !concert.obsOn() ? `Record show saves the programme engine’s programme into ${director.folder}${withObs(' (OBS stays idle)')}` : `Record show saves what OBS is showing into ${director.folder}`);
       if (recording) recordRow.className = 'activity running'; program.append(recordRow);
       if (last) {
         const line = node('p', last.ok ? `Last recording: ${last.file} · ${clock(last.seconds)} · ${(last.bytes / 1048576).toFixed(0)} MiB · ${last.video}${last.audio ? ` + ${last.audio} sound` : ' · NO SOUND TRACK'} · ${last.cuts} shot${last.cuts === 1 ? '' : 's'} in its cut log` : `Last recording has a problem: ${last.detail} (${last.file})`); line.className = last.ok && last.audio ? 'activity done' : 'recording-warning'; program.append(line);
@@ -1588,17 +1595,17 @@ async function drawAll() {
         const phoneless = id => cameras.find(c => c.id === id)?.kind === 'network';       // a network camera is only ever seen through OBS
         const watch = (director.lookahead || []).filter(w => !phoneless(w.camera_id)), behind = watch.filter(w => !w.ahead), ahead = watch.length - behind.length;
         const line = node('small', !watch.length ? 'Look-ahead: no camera is being looked at yet.'
-          : `Look-ahead: ${ahead} of ${watch.length} cameras seen from their own phones${ahead ? `, about ${Math.max(0, director.looked.ahead_seconds).toFixed(1)} s before OBS shows that moment` : ''}${director.planned ? ` · a cut to ${director.planned.pair ? director.planned.pair.map(named).join(' + ') : named(director.planned.camera_id)} is due in ${Math.max(0, director.planned.at - nowSeconds).toFixed(1)} s` : ''}.`);
+          : `Look-ahead: ${ahead} of ${watch.length} cameras seen from their own phones${ahead ? `, about ${Math.max(0, director.looked.ahead_seconds).toFixed(1)} s before ${withObs('OBS', 'the programme')} shows that moment` : ''}${director.planned ? ` · a cut to ${director.planned.pair ? director.planned.pair.map(named).join(' + ') : named(director.planned.camera_id)} is due in ${Math.max(0, director.planned.at - nowSeconds).toFixed(1)} s` : ''}.`);
         program.append(line);
         for (const w of behind) {
-          const note = node(w.warn ? 'p' : 'small', `${named(w.camera_id)} is being seen through OBS, not ahead, for ${w.seconds < 90 ? `${Math.round(w.seconds)} s` : `${Math.round(w.seconds / 60)} min`}: ${w.reason}. Cuts to it are made as its picture arrives, so they land a little late.`);
+          const note = node(w.warn ? 'p' : 'small', `${named(w.camera_id)} is ${withObs('being seen through OBS, not ahead,', 'not being seen ahead')} for ${w.seconds < 90 ? `${Math.round(w.seconds)} s` : `${Math.round(w.seconds / 60)} min`}: ${w.reason}. Cuts to it are made as its picture arrives, so they land a little late.`);
           if (w.warn) note.className = 'recording-warning';
           program.append(note);
         }
         // The model's pace against OBS's late frames (modelpace.py): what is seen of the two on one graphics chip, and what is done.
         const pace = director.pace;
         if (pace && pace.eased) {
-          const eased = node('p', `${pace.said || 'OBS drew frames late while the model worked'}. The model now rests ${pace.rest_per_second_of_work} s for each second it works, so the AI looks less often${pace.at_most ? '; that is the longest rest allowed (director_ai_ease_most_rest)' : ''}.`);
+          const eased = node('p', `${pace.said || `${withObs('OBS', 'The programme engine')} drew frames late while the model worked`}. The model now rests ${pace.rest_per_second_of_work} s for each second it works, so the AI looks less often${pace.at_most ? '; that is the longest rest allowed (director_ai_ease_most_rest)' : ''}.`);
           eased.className = 'recording-warning'; program.append(eased);
         } else if (pace && pace.pressing && pace.said) {
           const pressing = node('p', `${pace.said}. The model is not rested for it (director_ai_ease_for_obs is off).`);
@@ -1653,7 +1660,7 @@ async function drawAll() {
       for (const [value, text] of [['', 'none: stay on the current shot'], ...(director.scenes || []).map(scene => [scene, scene])]) { const option = document.createElement('option'); option.value = value; option.textContent = text; option.selected = (director.default_shot || '') === value; pick.append(option); }
       pick.onchange = () => chosen('default_shot', { default_shot: pick.value || null });
       fallback.append(pick); row(settings, 'default_shot', fallback);
-      if (director.default_shot && !(director.scenes || []).includes(director.default_shot)) { const gone = node('p', `The default shot “${director.default_shot}” is not a scene in OBS any more, so there is no fallback.`); gone.className = 'recording-warning'; settings.append(gone); }
+      if (director.default_shot && !(director.scenes || []).includes(director.default_shot)) { const gone = node('p', `The default shot “${director.default_shot}” is not a scene${withObs(' in OBS')} any more, so there is no fallback.`); gone.className = 'recording-warning'; settings.append(gone); }
       // Favoured split screens: taken by the director whenever both cameras are worth showing (director.py favoured_pair).
       const pairs = [], seenPairs = new Set();
       for (const members of Object.values(director.splits || {})) { if (members.length !== 2) continue; const key = [...members].sort().join('|'); if (!seenPairs.has(key)) { seenPairs.add(key); pairs.push([...members]); } }
@@ -1701,7 +1708,7 @@ async function drawAll() {
         const pace = director.pace, paceRow = node('label', ''), paceBox = document.createElement('input'); paceBox.type = 'checkbox'; paceBox.checked = pace.easing;
         paceBox.onchange = () => chosen('ease_for_obs', { ease_for_obs: paceBox.checked });
         const resting = pace.eased ? ` · resting ${pace.rest_per_second_of_work} s for each second it works${pace.at_most ? ' (the most allowed)' : ''}` : '';
-        paceRow.append(paceBox, node('span', ` Rest the model while OBS draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); row(modelled, 'ease_for_obs', paceRow);
+        paceRow.append(paceBox, node('span', ` Rest the model while ${withObs('OBS', 'the programme engine')} draws frames late because of it${pace.said ? ` · ${pace.said}` : ''}${resting}`)); row(modelled, 'ease_for_obs', paceRow);
         // How far the easing may go: the share of frames the model's work may make late, and the longest rest.
         const limits = node('label', 'Allow ');
         const allowPick = picker('Share of frames the model may make late', [0.5, 1, 2, 5], pace.allowed_percent, v => `${v}%`, v => chosen('ease_limits', { ease_late_percent: v }));
@@ -2073,19 +2080,20 @@ async function drawAll() {
     };
     const MEMORY = 'Measured on a Mac with 48 GB and six cameras at 4K (25 Mb/s, 5.5 s look-ahead): OBS used 11.0 GB with the relay off and 2.6 GB with it on, the relay itself 0.13 GB; the whole Mac 38.8 GB against 30.7 GB.';
     await paint(relaySystem, relay, async (relaySystem) => {
-      relaySystem.replaceChildren(node('h2', 'Camera relay: the look-ahead, held as video'));
-      relaySystem.append(node('p', 'Each camera’s stream passes through a relay on this computer on its way to OBS, unchanged. The relay holds the look-ahead (the seconds the programme runs behind the stage, so the director’s cuts land on time) as the compressed stream, about 12 MB for 4 s, where OBS would hold it as pictures, about 1.5-1.8 GB per 4K camera. The phones do no extra work.'));
+      const obsOn = concert.obsOn();
+      relaySystem.replaceChildren(node('h2', withObs('Camera relay: the look-ahead, held as video', 'Camera relay and programme engine')));
+      relaySystem.append(node('p', !obsOn ? 'Each camera’s stream passes through a relay on this computer, unchanged, to the programme engine, which makes, records and streams the programme. The phones do no extra work.' : 'Each camera’s stream passes through a relay on this computer on its way to OBS, unchanged. The relay holds the look-ahead (the seconds the programme runs behind the stage, so the director’s cuts land on time) as the compressed stream, about 12 MB for 4 s, where OBS would hold it as pictures, about 1.5-1.8 GB per 4K camera. The phones do no extra work.'));
       if (relay.switched_on && relay.unavailable) {
-        const why = node('p', `The relay is switched on but cannot run on this computer: ${relay.unavailable}. The cameras go straight to OBS instead, which holds the look-ahead in memory. Put it right, then restart the manager (or switch the relay off and on again below).`);
+        const why = node('p', `The relay is switched on but cannot run on this computer: ${relay.unavailable}. ${withObs('The cameras go straight to OBS instead, which holds the look-ahead in memory. Put it right, then restart the manager (or switch the relay off and on again below).', 'No picture reaches the programme engine without it. Put it right, then restart the manager.')}`);
         why.className = 'recording-warning'; relaySystem.append(why);
       } else if (relay.enabled) {
-        const state = node('p', relay.running ? `The relay is running${relay.files ? ', and keeping each camera’s file of every programme recording' : ''}.` : `The relay is switched on but not running${relay.problem ? `: ${relay.problem}` : ''}. Pictures cannot reach OBS: switch it off and on again under Troubleshooting.`);
+        const state = node('p', relay.running ? `The relay is running${relay.files ? ', and keeping each camera’s file of every programme recording' : ''}.` : `The relay is switched on but not running${relay.problem ? `: ${relay.problem}` : ''}. ${withObs('Pictures cannot reach OBS: switch it off and on again under Troubleshooting.', 'Pictures cannot reach the programme engine: restart the manager.')}`);
         state.className = relay.running ? 'activity done' : 'recording-warning'; relaySystem.append(state);
         const list = document.createElement('ul');
         for (const [slot, camera] of Object.entries(relay.cameras || {})) {
-          const said = camera.state === 'connected' ? `passing ${camera.mbps.toFixed(1)} Mb/s to OBS` : camera.state === 'listening' ? 'waiting for the camera to stream' : `${camera.state}${camera.problem ? `: ${camera.problem}` : ''}`;
-          const held = camera.delay_ms ? `; holding it ${(camera.delay_ms / 1000).toFixed(1)} s before OBS (${((camera.held_bytes || 0) / 1048576).toFixed(0)} MB)` : '';
-          const p = camera.pacing, paced = p ? `; paced (${p.state}${p.used_ms ? `, its pictures came up to ${p.used_ms.most} ms after their time of a ${p.hold_ms} ms hold` : ''}${p.late_spells ? `, ${p.late_spells} time${p.late_spells === 1 ? '' : 's'} too late` : ''})` : '';
+          const said = camera.state === 'connected' ? `passing ${camera.mbps.toFixed(1)} Mb/s to ${withObs('OBS', 'the engine')}` : camera.state === 'listening' ? 'waiting for the camera to stream' : `${camera.state}${camera.problem ? `: ${camera.problem}` : ''}`;
+          const held = camera.delay_ms && obsOn ? `; holding it ${(camera.delay_ms / 1000).toFixed(1)} s before OBS (${((camera.held_bytes || 0) / 1048576).toFixed(0)} MB)` : '';
+          const p = camera.pacing, paced = p && obsOn ? `; paced (${p.state}${p.used_ms ? `, its pictures came up to ${p.used_ms.most} ms after their time of a ${p.hold_ms} ms hold` : ''}${p.late_spells ? `, ${p.late_spells} time${p.late_spells === 1 ? '' : 's'} too late` : ''})` : '';
           // How late the relay itself sent what it held (relay.SendTiming): only said when it matters.
           const s = camera.sent_late, slow = s && (s.over || (s.most_ms || 0) > 20) ? `; the relay sent it up to ${Math.round(s.most_ms || 0)} ms late in the last minute${s.over ? `, ${s.over} piece${s.over === 1 ? '' : 's'} more than ${s.over_ms} ms late since it started` : ''}` : '';
           // Pieces of its stream that never arrived (streamloss.py): breaks in its packets' counters, said when there are any.
@@ -2095,7 +2103,7 @@ async function drawAll() {
           list.append(line);
         }
         if (list.children.length) relaySystem.append(list);
-        relaySystem.append(node('small', ' Each camera’s look-ahead is moved from OBS into the relay while that camera is off air. OBS keeps half a second of it, to adjust.'));
+        if (obsOn) relaySystem.append(node('small', ' Each camera’s look-ahead is moved from OBS into the relay while that camera is off air. OBS keeps half a second of it, to adjust.'));
         // Pacing (docs/PACED_RELAY.md): each camera held from when its pictures were taken, so a late picture over Wi-Fi
         // no longer leaves it behind. Not yet tried on the real phones, so off until switched on here.
         const pacing = relay.pacing || { on: false, hold_ms: 1000 };
@@ -2111,12 +2119,14 @@ async function drawAll() {
         paceBox.onchange = () => pace({ pacing: paceBox.checked }, paceBox.checked ? 'Pacing on.' : 'Pacing off.');
         paceHold.onchange = () => pace({ pacing_hold_ms: Math.round(Number(paceHold.value)) }, `Pacing’s hold set to ${Math.round(Number(paceHold.value))} ms.`);
         paceLabel.append(paceBox, node('span', ' Pace each camera by when its pictures were taken, and hold each at least '), paceHold, node('span', ' ms (not yet tried on the real phones)'));
-        relaySystem.append(paceLabel, node('small', ' A picture that comes over the Wi-Fi later than the hold is dropped until the next keyframe: the camera holds its last picture for a moment and carries on in its place, instead of staying behind. Each camera holds its picture for about a second as pacing starts or stops, so change it while nothing is on air.' + (relay.can_pace ? '' : ' The relay running now is too old to pace: it is updated when it is next restarted.')));
+        // It is of what goes to OBS: the engine is given every picture as it comes, and holds them itself.
+        if (obsOn) relaySystem.append(paceLabel, node('small', ' A picture that comes over the Wi-Fi later than the hold is dropped until the next keyframe: the camera holds its last picture for a moment and carries on in its place, instead of staying behind. Each camera holds its picture for about a second as pacing starts or stops, so change it while nothing is on air.' + (relay.can_pace ? '' : ' The relay running now is too old to pace: it is updated when it is next restarted.')));
         // The programme engine (docs/PROGRAMME_ENGINE.md, phase 1): the programme made on this computer, every picture placed
         // by when it was taken, off air. It records its own programme beside OBS's; nothing of it reaches OBS yet.
         const engine = relay.engine || { switched_on: false };
         const engineLabel = node('label', ''), engineBox = document.createElement('input'), engineDelay = document.createElement('input');
-        engineBox.type = 'checkbox'; engineBox.checked = !!engine.switched_on; engineBox.disabled = !relay.can_feed_engine && !engine.switched_on;
+        engineBox.type = 'checkbox'; engineBox.checked = !!engine.switched_on; engineBox.disabled = (!relay.can_feed_engine && !engine.switched_on) || (!obsOn && !!engine.switched_on);
+        if (!obsOn && engine.switched_on) engineBox.title = 'It stays on while the OBS add-on is off: the programme comes only from it';
         engineDelay.type = 'number'; engineDelay.min = 1; engineDelay.max = 15; engineDelay.step = 0.5; engineDelay.value = engine.delay_seconds || 6.5; engineDelay.style.width = '5em';
         const switchEngine = async (body, said) => {
           engineBox.disabled = engineDelay.disabled = true;
@@ -2124,10 +2134,10 @@ async function drawAll() {
           catch (error) { concert.fail(error); }
           refresh();
         };
-        engineBox.onchange = () => switchEngine({ enabled: engineBox.checked }, engineBox.checked ? 'Programme engine on, off air.' : 'Programme engine off.');
+        engineBox.onchange = () => switchEngine({ enabled: engineBox.checked }, engineBox.checked ? withObs('Programme engine on, off air.', 'Programme engine on.') : 'Programme engine off.');
         engineDelay.onchange = () => switchEngine({ delay_seconds: Number(engineDelay.value) }, `The programme engine shows each picture ${Number(engineDelay.value)} s after it was taken.`);
-        engineLabel.append(engineBox, node('span', ' Programme engine: make the programme here too, each picture and its sound played '), engineDelay, node('span', ' s after they were taken'));
-        relaySystem.append(engineLabel, node('small', ' It takes the same cuts and zooms as OBS, carries the programme mix, and records its programme beside OBS’s recording (.engine-live.ts). A camera whose pictures do not come in time freezes in place there and carries on in its place, instead of falling behind.' + (relay.can_feed_engine ? '' : ' The relay running now is too old to feed it: it is updated when it is next restarted.')));
+        engineLabel.append(engineBox, node('span', ` Programme engine: make the programme here${withObs(' too')}, each picture and its sound played `), engineDelay, node('span', ' s after they were taken'));
+        relaySystem.append(engineLabel, node('small', withObs(' It takes the same cuts and zooms as OBS, carries the programme mix, and records its programme beside OBS’s recording (.engine-live.ts).', ' It makes the director’s cuts and zooms, carries the programme mix, and records and streams the programme.') + ' A camera whose pictures do not come in time freezes in place there and carries on in its place, instead of falling behind.' + (relay.can_feed_engine ? '' : ' The relay running now is too old to feed it: it is updated when it is next restarted.')));
         if (engine.switched_on) {
           // Programme from: the engine (OBS shows its one source, the overlay above it) or OBS's cameras as before, the
           // fallback for when something is wrong (phase 2; not yet tried on air with the phones).
@@ -2147,7 +2157,7 @@ async function drawAll() {
           const engineChoice = node('label', ''); engineChoice.append(fromEngine, node('span', ' the engine'));
           const obsChoice = node('label', ''); obsChoice.append(fromObs, node('span', ' OBS cameras (as before)'));
           fromRow.append(node('strong', 'Programme from: '), engineChoice, node('span', ' '), obsChoice, node('span', ' (not yet tried on air with the phones)'));
-          relaySystem.append(fromRow);
+          if (obsOn) relaySystem.append(fromRow);
           // Phase 3: with the programme from the engine, Record records the engine's own programme (a .mov), OBS idle; its codec.
           const codecRow = node('p', ''), codec = document.createElement('select');
           for (const [value, words] of [['h264', `H.264 at the programme’s own ${Math.round((engine.record_codec === 'h264' ? engine.record_kbps : 60000) / 1000)} Mb/s`], ['hevc', `HEVC at ${engine.record_codec === 'hevc' ? Math.round(engine.record_kbps / 1000) : 40} Mb/s in its place (half the space)`]]) {
@@ -2155,11 +2165,12 @@ async function drawAll() {
           }
           codec.value = engine.record_codec || 'h264'; codec.setAttribute('aria-label', 'The engine’s recording: codec');
           codec.onchange = () => switchEngine({ record_codec: codec.value }, codec.value === 'hevc' ? 'The engine records the programme in HEVC.' : 'The engine records the programme in the programme’s own H.264.');
-          codecRow.append(node('strong', 'Its recording: '), codec, node('small', ' The engine makes its programme in one encode, in this codec, and sends OBS the same. With the programme from the engine, Record records the engine’s programme as a .mov and OBS stays idle; from OBS cameras, OBS records as before.'));
+          codecRow.append(node('strong', 'Its recording: '), codec, node('small', withObs(' The engine makes its programme in one encode, in this codec, and sends OBS the same. With the programme from the engine, Record records the engine’s programme as a .mov and OBS stays idle; from OBS cameras, OBS records as before.', ' Record records the engine’s programme as a .mov, in this codec.')));
           // The engine takes up a codec as it starts: once nothing is recorded and nobody would see it stop.
           if (engine.codec_restart_waiting) codecRow.append(node('small', ' The engine changes codec when it next restarts, once nothing is being recorded or shown.'));
           relaySystem.append(codecRow);
-          const onAir = engine.on_air_now ? 'On air: OBS shows the engine’s programme, picture and sound; the cameras’ own sources and the Programme mix source are kept open but muted, and cuts go to the engine only. Choosing OBS cameras puts OBS’s own scenes back at once.'
+          const onAir = !obsOn ? (engine.on_air_refused ? `The programme cannot come from the engine now: ${engine.on_air_refused}.` : null)
+            : engine.on_air_now ? 'On air: OBS shows the engine’s programme, picture and sound; the cameras’ own sources and the Programme mix source are kept open but muted, and cuts go to the engine only. Choosing OBS cameras puts OBS’s own scenes back at once.'
             : engine.programme_from === 'engine' ? `Asked for the engine, but OBS still shows its own cameras${engine.obs_problem ? `: ${engine.obs_problem}` : engine.on_air_refused ? `: ${engine.on_air_refused}` : ' (a moment)'}.`
             : engine.on_air_refused ? `The programme cannot come from the engine now: ${engine.on_air_refused}.` : null;
           if (onAir) { const line = node('small', onAir); line.className = engine.on_air_now ? '' : 'recording-warning'; relaySystem.append(line); }
@@ -2183,10 +2194,10 @@ async function drawAll() {
           relaySystem.append(streamRow);
           if (engine.stream_wanted || engine.stream) {
             const s = engine.stream, o = engine.overlay || {};
-            const said = engine.stream_restart_waiting ? 'Waiting to restart the engine onto it: it restarts once nothing is recorded and OBS neither records nor streams it.'
+            const said = engine.stream_restart_waiting ? `Waiting to restart the engine onto it: it restarts once nothing is recorded${withObs(' and OBS neither records nor streams it', ' or streamed')}.`
               : !s ? 'Not made now.'
-              : `${s.frames} frames encoded${s.plan.single ? ' (one encode for both the recording and the stream, the overlay on both)' : ` at ${s.plan.width ? `${s.plan.width * 9 / 16}p` : '4K'}`} at ${s.plan.bitrate_kbps / 1000} Mb/s${s.recording ? `; recorded beside the programme as ${s.recording.split('/').pop()}` : '; recorded beside each programme recording (.engine-stream.ts)'}${s.plan.port ? `; to look at live, a Media Source in OBS reading udp://127.0.0.1:${s.plan.port} (the live stream from the engine has a port of its own)` : ''}. `
-                + (!engine.overlay_wanted ? 'No overlay is wanted now (the recipe in OBS, or the director’s captions).'
+              : `${s.frames} frames encoded${s.plan.single ? ' (one encode for both the recording and the stream, the overlay on both)' : ` at ${s.plan.width ? `${s.plan.width * 9 / 16}p` : '4K'}`} at ${s.plan.bitrate_kbps / 1000} Mb/s${s.recording ? `; recorded beside the programme as ${s.recording.split('/').pop()}` : '; recorded beside each programme recording (.engine-stream.ts)'}${s.plan.port && obsOn ? `; to look at live, a Media Source in OBS reading udp://127.0.0.1:${s.plan.port} (the live stream from the engine has a port of its own)` : ''}. `
+                + (!engine.overlay_wanted ? `No overlay is wanted now (the recipe${withObs(' in OBS')}, or the director’s captions).`
                   : `Overlay: ${o.drawn || 0} pictures drawn${o.draw_ms != null ? `, ${o.draw_ms} ms each` : ''}${o.late ? `, ${o.late} after their moment` : ''}${o.problem || s.overlay.problem ? `. Problem: ${o.problem || s.overlay.problem}` : ''}.`);
             const streamLine = node('small', said); if (o.problem || (s && s.overlay.problem)) streamLine.className = 'recording-warning';
             relaySystem.append(streamLine);
@@ -2200,7 +2211,7 @@ async function drawAll() {
             const from = sound.from_percent || {};
             const said = !sound.camera ? 'No sound: no camera is chosen under Programme sound, whose clock the mix runs on.'
               : `Sound: ${sound.placed ? `the mix placed by its leading camera${sound.drift_ppm ? ` (its sound clock ${sound.drift_ppm > 0 ? '+' : ''}${sound.drift_ppm} parts in a million)` : ''}` : 'the mix not yet placed'}; of the last seconds ${from.mix || 0}% from the mix, ${from.camera || 0}% from the leading camera alone, ${from.silence || 0}% silence`
-                + (sound.mix_ahead_seconds != null && sound.mix_ahead_seconds < 0.5 ? `. The mix comes only ${sound.mix_ahead_seconds} s before it is played: is it held for OBS?` : '')
+                + (sound.mix_ahead_seconds != null && sound.mix_ahead_seconds < 0.5 ? `. The mix comes only ${sound.mix_ahead_seconds} s before it is played${withObs(': is it held for OBS?')}` : '')
                 + (engine.sound_late_measured ? '' : '. The leading phone’s own sound against its picture is not measured (a stage beacon or flash reading of it): taken as nothing') + '.';
             const soundLine = node('small', said);
             if (!sound.camera || !sound.placed || (from.silence || 0) > 20) soundLine.className = 'recording-warning';
@@ -2238,7 +2249,8 @@ async function drawAll() {
         advice.append(on); relaySystem.append(advice);
       }
       // Off, as a troubleshooting step only.
-      if (relay.switched_on) {
+      if (!obsOn) relaySystem.append(node('small', ' Neither can be switched off here: the programme comes only through them.'));
+      else if (relay.switched_on) {
         const fold = document.createElement('details'); fold.className = 'fold'; fold.open = relayAdvancedOpen;
         fold.ontoggle = () => { relayAdvancedOpen = fold.open; };
         const summary = node('summary', 'Advanced: troubleshooting'); fold.append(summary);
@@ -2271,7 +2283,7 @@ async function drawAll() {
     });
     // Decoding each camera on the graphics card or the processor, with a measurement to help choose.
     const decodingPanel = document.querySelector('#decoding');
-    await paint(decodingPanel, !operator, async (decodingPanel) => {
+    await paint(decodingPanel, !operator && concert.obsOn(), async (decodingPanel) => {
       let d = null; try { d = await api('/api/decoding'); } catch (error) { d = null; }
       if (d) {
         decodingPanel.replaceChildren(node('h2', 'Decoding: graphics card or processor'));
@@ -2403,7 +2415,7 @@ async function drawAll() {
       }
     });
     const syncPanel = document.querySelector('#obs-sync');
-    await paint(syncPanel, sync, async (syncPanel) => {
+    await paint(syncPanel, sync && concert.obsOn(), async (syncPanel) => {
       syncPanel.replaceChildren();
       const post = body => api('/api/settings/obs-sync', { method: 'POST', body: JSON.stringify(body) }), stepSet = (key, body) => saveSetting(key, () => post(body)), row = (key, label) => { const made = settingRow(label, key); syncPanel.append(made); return made; };
       const label = node('label', ''); const box = document.createElement('input'); box.type = 'checkbox'; box.checked = sync.enabled;
@@ -2471,8 +2483,8 @@ async function drawAll() {
       // without), a camera OBS has no source for, and the programme's sound late against its picture (mixlate.py).
       const mixLate = (answer.system?.checks || []).find(check => check.id === 'programme_mix' && check.status !== 'ok' && check.detail.includes('start the mix afresh'));
       const here = {};
-      if (obs && obs.state === 'closed' && !obs.unneeded && (obs.can_start || obs.starting)) here['Start OBS'] = () => startObsButton(obs);
-      if ([...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) here['Refresh OBS scenes'] = () => scenesButton();
+      if (concert.obsOn() && obs && obs.state === 'closed' && !obs.unneeded && (obs.can_start || obs.starting)) here['Start OBS'] = () => startObsButton(obs);
+      if (concert.obsOn() && [...ready.stopping, ...ready.worth_checking].some(item => item.includes('Stream target'))) here['Refresh OBS scenes'] = () => scenesButton();
       if (mixLate) here['Start the mix afresh'] = () => mixRestartButton(Boolean(director?.recording || director?.streaming));
       const rows = concert.warningRows(answer, here), stopping = concert.warnings(answer).filter(item => item.status === 'fail').length;
       const calm = concert.goingOut(answer) && !concert.warnings(answer).some(item => item.threat);
@@ -2533,7 +2545,7 @@ async function drawAll() {
       if (!operator) try { colour = await api('/api/colour'); } catch (error) { colour = null; }
       const clock = seconds => `${Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}:` : ''}${String(Math.floor(seconds / 60) % 60).padStart(Math.floor(seconds / 3600) ? 2 : 1, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
       pcPanel.replaceChildren(node('h2', 'Programme recordings'));
-      const where = node('p', `${director.recorder === 'engine' ? 'The programme engine records the programme (OBS stays idle)' : 'OBS records the programme'} into ${director.folder}. Recording is started and stopped on the `); const showLink = document.createElement('a'); showLink.href = window.concert.at('/'); showLink.textContent = 'Live page'; where.append(showLink, node('span', '.')); pcPanel.append(where);
+      const where = node('p', `${director.recorder === 'engine' || !concert.obsOn() ? `The programme engine records the programme${withObs(' (OBS stays idle)')}` : 'OBS records the programme'} into ${director.folder}. Recording is started and stopped on the `); const showLink = document.createElement('a'); showLink.href = window.concert.at('/'); showLink.textContent = 'Live page'; where.append(showLink, node('span', '.')); pcPanel.append(where);
       if (director.folder_problem) { const lost = node('p', `${director.recording ? 'The programme is no longer being recorded' : 'Nothing can be recorded'}: ${director.folder_problem}. Connect it, or choose another folder below.`); lost.className = 'recording-warning'; pcPanel.append(lost); }
       // Where the programme is recorded, and the drives connected now, each a press away (POST /api/settings/recordings-folder).
       if (!operator) {
@@ -2624,6 +2636,8 @@ async function drawAll() {
           const name = (done.file || '').split('/').pop(), go = document.createElement('a');
           go.href = window.concert.at(`/social-cuts#${encodeURIComponent(name)}`); go.className = 'button'; go.textContent = 'Social cut and editor ›';
           const line = node('p', ''); line.append(go); item.append(line);
+          // Its cut changed by hand, in the editor of the imported shows (importedreview.js): it opens files of this computer.
+          if (role === 'admin' && !window.concertDemo) { const edit = node('button', 'Edit the recording'); edit.type = 'button'; edit.onclick = async () => { edit.disabled = true; try { await window.concertReview.edit(name); } catch (error) { concert.fail(error); } edit.disabled = false; }; line.append(node('span', ' '), edit); }
         }
         pcPanel.append(item);
       }
@@ -3005,7 +3019,7 @@ async function drawAll() {
         latency.disabled = !camera.online || busy.has(camera.id) || capturing || (t.armed !== false && !t.capabilities?.idle_settings);
         latency.onchange = () => send(camera, 'settings.update', { latency_ms: Number(latency.value) }, 'Change latency');
         const latencyRow = node('label', 'Latency '); latencyRow.dataset.fix = 'latency'; latencyRow.append(latency);
-        picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency. On Wi-Fi choose 500 ms or more: OBS sync holds every camera to one delay, so a longer latency does not put this one out of step.'));
+        picture.append(latencyRow, node('small', 'Stop the stream and recording to change latency. On Wi-Fi choose 500 ms or more: ' + withObs('OBS sync holds every camera to one delay', 'the programme engine places every picture by when it was taken') + ', so a longer latency does not put this one out of step.'));
         // The phone's send queue: what it keeps waiting while the Wi-Fi cannot take it. Full, it drops the oldest, which
         // OBS heard as sound lagging and restarted (2026-12-09, 19:38: a 1.4 s stall, 32 items).
         const queue = document.createElement('select');
@@ -3112,7 +3126,7 @@ async function drawAll() {
           (c.error ? alerts : picture).append(line);
         }
         // One press: stop what is running, set the port, and start the same things again.
-        const port = node('button', `Send to UDP ${camera.srt_port} (its OBS input)`); port.dataset.fix = 'port'; port.title = 'Stops this camera briefly, points it at its assigned OBS port, then restarts what was running';
+        const port = node('button', `Send to UDP ${camera.srt_port} (its ${withObs('OBS input', 'own port')})`); port.dataset.fix = 'port'; port.title = 'Stops this camera briefly, points it at its assigned ' + withObs('OBS ') + 'port, then restarts what was running';
         port.disabled = !camera.online || busy.has(camera.id);
         port.onclick = async () => {
           const streaming = t.streaming || t.capture?.streamRequested, recording = t.recording;
@@ -3125,7 +3139,7 @@ async function drawAll() {
         // Maintenance: its app, its timing in OBS, its storage, and the commands used when something is wrong.
         if (camera.app) { const version = versionOf(camera, release); const tag = node('p', `App ${version.text}${camera.online ? '' : ' (last reported)'}`); tag.className = version.mismatch ? 'app-version recording-warning' : 'app-version'; (version.mismatch ? alerts : upkeep).append(tag); }
         const aligned = sync?.cameras?.[camera.id];
-        if (aligned && camera.online) {
+        if (aligned && camera.online && concert.obsOn()) {
           const text = aligned.latency_ms != null ? `OBS sync: ${aligned.status}${aligned.error_ms ? ` (${Math.abs(aligned.error_ms)} ms ${aligned.error_ms < 0 ? 'early' : 'late'})` : ''} · picture ${(aligned.latency_ms / 1000).toFixed(2)} s behind · held back ${(aligned.delay_ms / 1000).toFixed(2)} s` : `OBS sync: ${aligned.status}`;
           const bad = aligned.status.startsWith('out of sync') || aligned.status.startsWith('fell behind') || aligned.status.startsWith('no picture') || aligned.status.startsWith('held too long');
           const tag = node('p', text); tag.className = bad ? 'app-version recording-warning' : 'app-version'; (bad ? alerts : upkeep).append(tag);
@@ -3526,7 +3540,7 @@ async function drawAll() {
         if (role === 'admin') row.append(renameButton(camera), asideButton(camera), removeButton(camera));
         card.append(row);
       }
-      card.append(node('small', 'Kept paired with their settings, and left out of the director, “Start All”, the OBS scenes and the readiness checks at this location.'));
+      card.append(node('small', 'Kept paired with their settings, and left out of the director, “Start All”, ' + withObs('the OBS scenes ') + 'and the readiness checks at this location.'));
       grid.append(card);
     }
     } catch (error) { console.error(error); grid.append(failedCard('Not in use here', error)); }

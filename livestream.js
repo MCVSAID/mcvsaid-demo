@@ -41,17 +41,17 @@
 
   function status() {
     const box = el('div', undefined, 'stream-status'), out = state.out;
-    const where = state.service ? `${service(state.service).name}${state.service === 'other' && state.server ? ` (${state.server})` : ''}` : 'the service set up in OBS';
+    const where = state.service ? `${service(state.service).name}${state.service === 'other' && state.server ? ` (${state.server})` : ''}` : window.concert.obsOn() ? 'the service set up in OBS' : 'nowhere yet: choose a service below';
     if (out.wanted) box.append(el('p', window.concert.streamWords({ engine_stream: { ...out, from_engine: true } }).line.trim(), out.state === 'connected' ? 'activity running' : 'recording-warning'));
     else box.append(el('p', `Set to go to ${where}${state.service && !out.key_set ? ', with no stream key yet' : ''}, in ${nameOf(state.single ? 3840 : state.width)} at ${mbps(state.kbps)}.`, state.service && !out.key_set ? 'recording-warning' : ''));
     if (!state.engine_on) {
-      const p = el('p', 'These settings are for the programme engine’s own stream, and the engine is switched off: Start stream starts OBS’s stream, to the service set up in OBS. '); p.append(link('/system#pc', 'Switch the engine on under System › This computer')); box.append(p);
+      const p = el('p', 'These settings are for the programme engine’s own stream, and the engine is switched off' + (window.concert.obsOn() ? ': Start stream starts OBS’s stream, to the service set up in OBS. ' : '. ')); p.append(link('/system#pc', 'Switch the engine on under System › This computer')); box.append(p);
     } else {
       if (!out.switched_on) {
         const p = el('p', 'The engine is not making a live stream yet. ', 'recording-warning');
         p.append(button('Switch the live stream on', () => save('/api/engine', { stream: true }, 'Switched on: the engine makes the live stream from its next restart, once nothing is being recorded or streamed.', []), 'primary')); box.append(p);
       } else if (state.restart_waiting) box.append(el('p', 'The picture settings are saved, and the engine takes them up when it next restarts: by itself, once nothing is being recorded or streamed.'));
-      if (state.programme_from !== 'engine' && !out.wanted) { const p = el('p', 'The programme comes from OBS now, so Start stream starts OBS’s stream, not this one. '); p.append(link('/system#pc', 'Change it under System › This computer')); box.append(p); }
+      if (window.concert.obsOn() && state.programme_from !== 'engine' && !out.wanted) { const p = el('p', 'The programme comes from OBS now, so Start stream starts OBS’s stream, not this one. '); p.append(link('/system#pc', 'Change it under System › This computer')); box.append(p); }
       if (state.programme_from === 'engine') { const p = el('p', ''); p.append(link(window.concert.at('/'), out.wanted ? 'Stop the stream on the Live page' : 'Start the stream on the Live page')); box.append(p); }
     }
     return box;
@@ -62,9 +62,10 @@
     const cards = el('div', undefined, 'stream-choices'); cards.setAttribute('role', 'radiogroup'); cards.setAttribute('aria-label', 'Where the stream goes');
     const pick = id => () => { draft.service = id; delete draft.server; delete draft.key; said = ''; draw(); };
     for (const s of state.services) cards.append(radio('service', chosen() === s.id, s.name, state.service === s.id ? 'in use' : '', pick(s.id)));
-    cards.append(radio('service', chosen() === 'obs', 'As set up in OBS', state.service ? '' : 'in use', pick('obs')));
+    if (window.concert.obsOn()) cards.append(radio('service', chosen() === 'obs', 'As set up in OBS', state.service ? '' : 'in use', pick('obs')));
     box.append(cards);
     const s = service(chosen()), same = chosen() === (state.service || 'obs');
+    if (!s && !window.concert.obsOn()) { box.append(el('p', 'Choose the service the stream goes to.')); return box; }
     if (!s) {
       box.append(el('p', 'Uses the server and key in OBS under Settings › Stream. OBS must be open when the stream starts, with an rtmp:// or rtmps:// address there: a service picked from OBS’s list with an automatic server does not work. Choosing a service here is simpler.'));
       if (!same) box.append(button('Use the one in OBS', () => save('/api/engine', { stream_server: '', stream_key: '' }, 'Saved: the stream goes to the service set up in OBS.', ['service', 'server', 'key']), 'primary'));

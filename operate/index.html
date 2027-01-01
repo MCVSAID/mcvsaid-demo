@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=19a159e52b36"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Steer · Live · MCVSAID</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/operate.css">
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=b54b6d3ccb41"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Steer · Live · MCVSAID</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/operate.css">
 <body><noscript><style>#login{display:none}</style><p style="padding:24px;font:17px/1.5 sans-serif">This is the MCVSAID demo: the dashboard with seven simulated cameras, run entirely in your browser. There is no server behind it and no login. Switch on JavaScript to try it.</p></noscript><header><h1>Live: Steer</h1><p>Choose a camera to see it live and steer it; choosing one does not put it on air.</p></header>
 <form id="login"><label>Your name <input id="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label><label>Password <input id="password" type="password" autocomplete="current-password" required></label><button>Log in</button></form>
 <main id="operate" hidden>
@@ -13,7 +13,7 @@
   <button id="main-stage" class="show-only" title="Put the stage shot (the director's default shot) on air. Controller: View">Main stage</button>
   <button id="previous" class="show-only" title="Back to the shot before this one. Controller: Y">Previous shot</button>
   <button id="auto-tracking" class="show-only" aria-pressed="true" hidden title="Every camera's gimbal tracking: off, each stops where it points; on again, each follows from there">Tracking: on</button>
-  <button id="auto-zoom" class="show-only" aria-pressed="true" hidden title="The director's automatic crop zoom in OBS, every camera: off, each crop holds where it is">Auto zoom: on</button>
+  <button id="auto-zoom" class="show-only" aria-pressed="true" hidden data-title-without-obs="The director's automatic crop zoom, every camera: off, each crop holds where it is" title="The director's automatic crop zoom in OBS, every camera: off, each crop holds where it is">Auto zoom: on</button>
   <button id="auto-whole" class="show-only" hidden title="Every camera's whole picture now, and the automatic crop zoom off: for a zoom gone wrong">Whole picture</button>
   <span id="programme" aria-live="polite"></span>
 </div>
@@ -26,8 +26,8 @@
 <div class="fold-row">
   <button id="arm-all" class="show-only" data-command="camera.arm">Arm all cameras</button>
   <button id="stream-all" class="show-only" data-command="stream.start">Start all camera streams</button>
-  <button id="record" class="show-only" title="Record what OBS is showing to a file (Record show in the bar does the same)">Record programme</button>
-  <button id="stream" class="show-only" title="Start OBS's own stream, to the service set up in OBS (not the cameras' streams to OBS)">Start OBS stream</button>
+  <button id="record" class="show-only" data-title-without-obs="Record the programme to a file (Record show in the bar does the same)" title="Record what OBS is showing to a file (Record show in the bar does the same)">Record programme</button>
+  <button id="stream" class="show-only" data-title-without-obs="Start the programme engine's live stream" title="Start OBS's own stream, to the service set up in OBS (not the cameras' streams to OBS)">Start OBS stream</button>
 </div></details>
 <details id="view-settings"><summary>View and controller settings</summary>
 <div class="fold-row">
@@ -56,6 +56,6 @@
 <details id="how"><summary>How this works</summary>
 <p>The programme and a small picture of every camera, about one a second, are at the top. Press a camera and it opens below, live (no look-ahead), with its controls: put it on air, aim and zoom, tracking, its saved positions and whom it follows. <span class="show-only">Pressing a camera never cuts to it: on this page the shot changes only with <b>Put on air</b>, Main stage, Previous shot, and a controller’s A, Y and View.</span></p>
 <p>An Xbox controller steers the camera chosen here; a second one steers another camera, which is shown large too. LB and RB go through the Cameras shown.</p>
-<p>A network PTZ camera is shown as OBS has it, and is aimed and zoomed the same way once its card has its control address.</p></details>
+<p>A network PTZ camera is <span class="with-obs">shown as OBS has it, and is </span> aimed and zoomed the same way once its card has its control address.</p></details>
 </main>
 <pre id="result" aria-live="polite"></pre><script src="/nav.js"></script><script src="/follow.js"></script><script src="/lens.js"></script><script src="/shows.js"></script><script src="/fleet.js"></script><script src="/operate.js"></script><script src="/monitor.js"></script><!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "57d997efe84b4516be8aa764d49f6265"}'></script><!-- End Cloudflare Web Analytics --></body></html>

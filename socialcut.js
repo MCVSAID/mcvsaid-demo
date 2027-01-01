@@ -33,11 +33,16 @@
     const box = node('div', '');
     if (j.state === 'making') {
       const bar = document.createElement('progress'); bar.max = 1; bar.value = j.share || 0;
-      const line = node('p', ` Making ${j.task === 'previews' ? 'the editor’s previews' : 'the social cut'} of ${j.recording}: ${j.stage}${j.detail ? ` (${j.detail})` : ''} · ${Math.round((j.share || 0) * 100)}%`); line.className = 'activity running'; line.prepend(bar);
+      const line = node('p', ` ${String(j.task).startsWith('pack') ? 'Working on the marketing pack' : j.task === 'songs' ? 'Finding the songs of' : j.task === 'song' ? 'Making the song' : j.task === 'previews' ? 'Making the editor’s previews of' : 'Making the social cut of'} ${j.recording}: ${j.stage}${j.detail ? ` (${j.detail})` : ''} · ${Math.round((j.share || 0) * 100)}%`); line.className = 'activity running'; line.prepend(bar);
       const stop = node('button', 'Stop'); stop.disabled = busy; stop.onclick = () => send('/api/social-cuts/stop', {});
       box.append(line, stop);
     } else if (j.state === 'made' && j.result?.task === 'previews') {
       const line = node('p', `Made the editor’s previews of ${j.recording} in ${clock(j.result.took_seconds || 0)}.`); line.className = 'activity done'; box.append(line);
+    } else if (j.state === 'made' && j.result?.task === 'songs') {
+      const line = node('p', j.result.found ? `Found ${j.result.found} song${j.result.found === 1 ? '' : 's'} in ${j.recording}.` : `No recording of a single song was found among the footage of ${j.recording}: type where the song begins and ends.`); line.className = 'activity done'; box.append(line);
+    } else if (String(j.task).startsWith('pack')) { const line = node('p', `The marketing pack ${j.recording} ${j.state === 'made' ? 'is as far as it was asked for' : j.state === 'stopped' ? 'was stopped' : `failed: ${j.problem}`}: see Marketing packs.`); line.className = j.state === 'failed' ? 'recording-warning' : 'activity done'; box.append(line);
+    } else if (j.state === 'made' && j.result?.task === 'song') {
+      const line = node('p', `Made the song ${j.recording} in ${clock(j.result.took_seconds || 0)}.`); line.className = 'activity done'; box.append(line);
     } else if (j.state === 'made') {
       const r = j.result || {}, versions = Object.entries(r.versions || {}).map(([v, made]) => `${v === 'short' ? 'the short version' : 'the full version'} ${clock(made.seconds || 0)}`);
       const line = node('p', `Made the social cut of ${j.recording} in ${clock(r.took_seconds || 0)}: ${versions.join(' and ')}, from ${clock(r.programme_seconds || 0)} of the show.`); line.className = 'activity done'; box.append(line);
@@ -808,6 +813,12 @@
     if (recording.credits === 'empty' || recording.credits === 'carried') {
       const line = node('p', recording.credits === 'empty' ? 'Nobody is in this show’s credits yet: fill them in on the ' : 'This show’s credits were carried over from the show before: check them on the '); line.className = 'recording-warning'; line.append(names, node('span', '.')); card.append(line);
     } else if (cut?.credits?.problem) { const line = node('p', `The credits could not be put on: ${cut.credits.problem}. Try again on the `); line.className = 'recording-warning'; line.append(names, node('span', '.')); card.append(line); }
+    // Its shots changed by hand, in the editor of the imported shows (importedreview.js): it opens files of this computer.
+    if (recording.camera_files && !window.concertDemo && typeof role !== 'undefined' && role === 'admin') {
+      const line = node('p', 'The shots as they went out, on a timeline, to be changed by hand: '), edit = node('button', 'Edit the recording'); edit.type = 'button'; edit.disabled = busy || state.live;
+      edit.onclick = async () => { edit.disabled = true; try { await window.concertReview.edit(recording.recording); } catch (error) { concert.fail(error); } edit.disabled = false; };
+      line.append(edit); card.append(line);
+    }
     if (recording.why_not) { const line = node('p', `No social cut: ${recording.why_not}.`); line.className = 'recording-warning'; card.append(line); return card; }
     if (!recording.camera_files) { card.append(node('p', 'Its camera files have not been made, so no social cut: they are made when camera files are on (below) while it records.')); return card; }
     const making = state.job?.state === 'making';
@@ -852,6 +863,19 @@
     if (kept.length) box.append(list);
     return box;
   }
+  // Songs of imported shows: made in the editor of the Imported shows page (importedreview.js), listed here when they are.
+  function songs() {
+    const shows = state.shows || []; if (!shows.length) return null;
+    const box = node('article', ''); box.className = 'recording-item'; box.append(node('h3', 'Songs from imported shows'));
+    box.append(node('p', 'One whole song, or any stretch, of an imported show for social media: chosen on the timeline of its programme, in the editor.'));
+    for (const show of shows) {
+      const line = node('div', ''); line.className = 'actions'; line.append(node('strong', show.name));
+      for (const set of show.sets) { const b = node('button', `Make a social cut of ${set.name}`); b.disabled = state.live; b.onclick = () => concertReview.open(show.id, set.name, true); line.append(b); }
+      box.append(line); for (const made of show.songs) box.append(...concertReview.finished(show.id, { ...made, title: `${made.title} (${made.programme})` }, clock));
+    }
+    if (role === 'admin') { const p = node('p', 'Everything a band posts for its next show, made from one of these: '), a = node('a', 'Marketing packs'); a.href = window.concert.at('/packs'); p.append(a, '.'); box.append(p); }
+    return box;
+  }
   function paint() {
     if (!state || editing(panel)) return;
     const key = JSON.stringify([state, busy, said, asked, reviewing && [reviewing.recording, reviewing.draft, reviewing.all, reviewing.select]]);
@@ -867,6 +891,7 @@
     if (said) { const line = node('p', said); line.className = 'recording-warning'; out.push(line); }
     if (!state.recordings.length) out.push(node('p', 'No programme recording with a cut log is in the recordings folder yet.'));
     for (const recording of state.recordings) out.push(item(recording));
+    const one = songs(); if (one) out.push(one);
     out.push(lessons());
     const settings = node('details', ''); settings.append(node('summary', 'How social cuts are made'));
     settings.append(tick('full', 'The full version: every word at normal speed', 'Only the quiet between talking is fast-forwarded.'),

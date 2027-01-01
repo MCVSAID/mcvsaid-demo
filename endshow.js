@@ -18,7 +18,7 @@
     if (recording) stops.push('the recording: its file is finished and checked');
     if (cameras.length) stops.push(`${cameras.length} camera${cameras.length === 1 ? '' : 's'}: ${cameras.join(', ')}`);
     const what = stops.length ? `This stops, in this order:\n${stops.map((line, index) => `${index + 1}. ${line}`).join('\n')}` : 'Nothing seems to be running. Any camera still sending is stopped.';
-    if (!await window.concert.sure(`End the show?\n${what}\n\nNothing is deleted. OBS and this computer stay on.`, { ok: streaming || recording ? 'End show…' : 'End show', danger: true })) return;
+    if (!await window.concert.sure(`End the show?\n${what}\n\nNothing is deleted. ${window.concert.obsOn() ? 'OBS and this computer stay' : 'This computer stays'} on.`, { ok: streaming || recording ? 'End show…' : 'End show', danger: true })) return;
     const now = streaming && recording ? 'live and recording' : streaming ? 'live' : recording ? 'recording' : '';
     if (now && !await window.concert.sure(`You are ${now} now. Is the show over?\n${streaming ? 'The audience is cut off at once. ' : ''}${recording ? 'The recording ends here and cannot be continued.' : ''}`, { ok: 'Yes, end it now', danger: true })) return;
     send({ do: 'start', streaming, recording });
@@ -52,7 +52,7 @@
         const left = node('ul'), item = (words, text, href) => { const li = node('li', words), link = node('a', text); link.href = window.concert.at(href); li.append(link); left.append(li); };
         if (run.recording) item('Play a little of the recording: ', 'PC recordings', '/recordings');
         item('Switch coolers and gimbals off: ', 'Health › Power', '/power');
-        left.append(node('li', 'Quit OBS if it is open, then shut this computer down as usual.'));
+        left.append(node('li', window.concert.obsOn() ? 'Quit OBS if it is open, then shut this computer down as usual.' : 'Shut this computer down as usual.'));
         parts.push(node('p', 'Left for you:'), left);
       }
     }

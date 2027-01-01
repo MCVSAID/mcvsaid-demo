@@ -406,7 +406,7 @@
     };
     row.append(show, take, leave);
     if (set().scan_names && scan.keyframes_n) {
-      const name = node('button', 'Name them from the pictures'); name.title = 'Asks the vision model (Director AI) what each piece is: a stove, a sink, a counter, a drum riser. Not while OBS records.';
+      const name = node('button', 'Name them from the pictures'); name.title = 'Asks the vision model (Director AI) what each piece is: a stove, a sink, a counter, a drum riser. Not while ' + (window.concert.obsOn() ? 'OBS records.' : 'the programme is recorded.');
       name.onclick = async () => {
         name.disabled = true; name.textContent = 'Asking the vision model…';
         const answer = await act(`/api/stage/set/scanned/${encodeURIComponent(scan.camera)}/names`, {});

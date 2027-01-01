@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=19a159e52b36"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calibrate</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><script src="/demo.js?v=b54b6d3ccb41"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calibrate</title>
 <!-- The calibration pages, for a phone or tablet held in front of the cameras: at https://calibrate.mcvsaid.local
      (webnames.py) and at /calibrate on the dashboard. Logged in as a setup tech or an operator, it drives Calibrate
      (calibrate.py, calibrate.js): the manager measures sound, colour and the network cameras' timing from what this page shows. Without a login,
@@ -54,7 +54,7 @@
         facing the cameras, under the stage lights, about 30 seconds.</span>
         <small class="upright">Held sideways, the chart is half as big again, and easier for a far camera to read: turn the phone before you start.</small>
         <label>Match the cameras to <select id="reference"><option value="auto">the camera that sees the chart best</option><option value="chart">the chart’s own colours</option></select></label>
-        <label class="check"><input type="checkbox" id="obs" checked> Put the colour corrections in OBS</label>
+        <label class="check"><input type="checkbox" id="obs" checked> <span id="obs-words">Put the colour corrections in OBS</span></label>
         <small id="colour-due"></small>
         <button id="start-colour">Start</button>
       </div>

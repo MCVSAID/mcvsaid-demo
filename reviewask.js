@@ -1,20 +1,24 @@
 'use strict';
 // The questions of a review (importedreview.js), one after another over the whole window, in the order of the show: every camera
 // playing, a name on everybody where they stand, and a close picture of each to press. Several may be pressed, each as the camera
-// they are pressed on has them: they are shown side by side. Before that it is asked who is who in a few pictures (showimport/who.py),
+// they are pressed on has them: they are shown in one picture where they can be, side by side where one of them is seen much better
+// elsewhere (showimport/group.py), or always when that is asked for. Before that it is asked who is who in a few pictures (showimport/who.py),
 // so that everybody is known by their look on every camera. What is answered is a draft of the review's; answers about two who play the
-// same settle later questions by themselves (showimport/show.py, learnt). Uses app.js's api(), node(); nav.js's concert.
+// same settle later questions by themselves (showimport/show.py, learnt). A moment of one's own can be put among them, marked in the
+// clip or on a strip of the whole show, for what it did not ask about: one shot or one split screen, set by hand. Uses app.js's api(), node(); nav.js's concert.
 (() => {
   const PART = 25;                          // seconds of a stretch played at a time
   const make = (tag, name, text = '') => { const e = node(tag, text); if (name) e.className = name; return e; };
   const button = (text, act, name) => { const b = make('button', name, text); b.type = 'button'; b.onclick = act; return b; };
 
-  /** given: { data, clock, media(kind, params), people(), groups(), answer(question, label, edits, choice), take(ids),
-   *  learnt(examples), naming(question, done), fitted(a, b), who(answers, asked), seen(from, to), person({name, across, plays}), leave(), put(make), close() }. */
+  /** given: { data, clock, fine, moments, rows(), media(kind, params), people(), groups(), answer(question, label, edits, choice), take(ids),
+   *  learnt(examples), naming(question, done), fitted(a, b, hand), who(answers, asked), seen(from, to), person({name, across, plays}), leave(), put(make), close() }. */
   concert.askReview = given => {
     const { data, clock } = given, { names: tiles, columns, size } = data.grid, home = tiles[0];
-    const list = data.asked.questions, root = make('section', 'review-ask'); root.setAttribute('aria-label', 'Questions, one after another');
-    let index = 0, spot = 0, big = home, chosen = [], added = [], raf = 0, gone = false, asking = 0, told = '', dirty = true, since = 0, where_ = {}, round = null;
+    const order_ = (a, b) => (a.from ?? -1) - (b.from ?? -1), list = [...data.asked.questions, ...given.moments].sort(order_), root = make('section', 'review-ask'); root.setAttribute('aria-label', 'Questions, one after another');
+    let index = 0, spot = 0, big = home, chosen = [], apart = false, how = null, added = [], raf = 0, gone = false, asking = 0, told = '', dirty = true, since = 0, where_ = {}, round = null;
+    let strip = null, marked_ = null, origin = null;          // the whole show to mark a moment on; where one marked in the clip begins; the question left for it
+    const mine = one => one?.ask === 'mine', fine = given.fine, OWN = 'A moment of your own: one picture, or one split screen, for all of it';
     const crops = new Map(), had = new Set();                 // had: the clips asked for ahead
     const q = () => list[index];
     const group = id => given.groups().find(g => g.question === id);
@@ -27,10 +31,10 @@
     const clipOf = ([a, b]) => given.media('clip', { start: a.toFixed(2), end: b.toFixed(2) });
 
     const head = make('header', 'ask-head'), count = make('span', 'ask-count'), bar = make('div', 'ask-bar'), words = make('div', 'ask-words'), body = make('div', 'ask-body'), cards = make('div', 'ask-cards'), foot = make('footer', 'ask-foot');
-    head.append(make('strong', '', data.name), bar, count, button('Who is who', () => faces(true)), button('Timeline', () => given.leave()), button('Close', () => given.close()));
+    head.append(make('strong', '', data.name), bar, count, button('Add a moment  A', () => whole()), button('Who is who', () => faces(true)), button('Timeline', () => given.leave()), button('Close', () => given.close()));
     words.setAttribute('role', 'status'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Every question');
     const video = document.createElement('video'); video.playsInline = true; video.loop = true; video.preload = 'auto'; video.className = 'ask-source';
-    root.append(head, words, body, cards, foot, video);
+    const along = make('div', 'ask-strip'); along.hidden = true; root.append(head, words, body, cards, along, foot, video);
     video.addEventListener('loadeddata', () => { dirty = true; stage?.removeAttribute('data-empty'); video.play().catch(() => { stage?.setAttribute('data-paused', 'Press Space to play'); }); ahead(); });
     video.addEventListener('playing', () => stage?.removeAttribute('data-paused'));
     video.addEventListener('error', () => { if (video.getAttribute('src')) stage?.setAttribute('data-empty', 'The clip could not be made. You can still answer.'); });
@@ -58,7 +62,7 @@
     function drawn() {
       if (gone) return; raf = requestAnimationFrame(drawn);
       if (!stage || video.readyState < 2 || (video.paused && !dirty)) return; dirty = false;
-      const t = (spots(q())[spot]?.[0] ?? 0) + video.currentTime;
+      const t = now_(); if (strip && !along.hidden) strip.at(t);
       piece(main, big); for (const s of side) piece(s.canvas, s.name);
       for (const tag of tags) { const box = boxAt(tag.one, t); tag.root.hidden = !box; if (box) Object.assign(tag.root.style, { left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${(box[2] - box[0]) * 100}%`, height: `${(box[3] - box[1]) * 100}%` }); }
       for (const c of closer) {
@@ -83,10 +87,53 @@
       } catch (error) { /* made when it is come to */ } finally { making = false; }
     }
 
+    // -- a moment of one's own -----------------------------------------------------------------------------------------------
+    const now_ = () => (spots(q())[spot]?.[0] ?? 0) + video.currentTime;
+    // The whole show along the foot, to mark a moment anywhere on it: for what was not asked about.
+    function whole(open_ = along.hidden) {
+      if (round) return; along.hidden = !open_; if (!open_) return;
+      if (!strip) {
+        strip = window.concert.timeline({ pick: (row, item, t) => { if (item?.key) show(list.findIndex(o => o.id === item.key)); else if (strip) moment(t, t + 6); }, stretch: (a, b) => moment(a, b) });
+        strip.tools.append(make('small', '', 'Drag across what you want to direct, or press for six seconds from there')); along.append(strip.root); laid();
+        strip.zoom([1, 2, 4, 8, 16, 32, 64].find(z => data.seconds / z <= 300) || 128);
+      }
+      laid(); strip.at(q()?.from ?? 0, 'centre');
+    }
+    function laid() {
+      if (!strip || along.hidden) return; const one = q(), asked = list.filter(o => o.from !== undefined).flatMap(o => all(o).map(([from, to]) => ({ from, to, key: o.id, colours: [group(o.id) ? '#5fb4ee' : '#f2c14e'], title: `${span(o)}: ${group(o.id)?.label || o.say}` })));
+      const [shots, sound] = given.rows(); strip.draw({ seconds: data.seconds, rows: [shots, { key: 'ask', label: 'Questions', items: asked }, sound], chosen: one?.from === undefined ? null : { from: one.from, to: one.to } });
+    }
+    function moment(a, b) {
+      [a, b] = [Math.max(0, a), Math.min(data.seconds, b)]; if (b - a < 1) { told = 'A moment is a second or longer.'; marks(); return; }
+      const [from, to] = given.fitted(a, b, true), id = `mine ${from.toFixed(2)} ${Date.now()}`; let n = list.findIndex(o => mine(o) && Math.abs(o.from - from) < 0.05 && Math.abs(o.to - to) < 0.05);
+      if (n < 0) {
+        const one = { id, ask: 'mine', from, to, say: 'Who should be seen here?', why: OWN }; if (q() && !mine(q()) && !group(q().id)) origin = q().id;
+        given.moments.push(one); n = list.findIndex(o => (o.from ?? -1) > from); if (n < 0) n = list.length; list.splice(n, 0, one);
+      }
+      show(n);
+    }
+    // One end put where the clip is now: of the moment shown, or of a new one within the question.
+    function end(which) {
+      const one = q(), t = one?.from === undefined ? null : now_(); if (t === null) return;
+      if (mine(one)) { which === 'from' ? resized(one, t, one.to) : resized(one, one.from, t); return; }
+      if (which === 'from') { marked_ = t; told = `From ${fine(t)}: press O where it ends`; marks(); return; }
+      const a = marked_ ?? spots(one)[spot][0]; if (t - a < 1) { told = `It would end before it began, or at once: it begins at ${fine(a)}`; marks(); return; }
+      marked_ = null; moment(a, t);
+    }
+    function resized(one, a, b) {
+      [a, b] = [Math.max(0, a), Math.min(data.seconds, b)]; if (b - a < 1) { told = 'A moment is a second or longer.'; marks(); return; }
+      const keep = chosen; [one.from, one.to] = given.fitted(a, b, true); if (group(one.id)) say_(one, group(one.id).choice.show, group(one.id).choice.people || [], !!group(one.id).choice.split);
+      spot = 0; build(); chosen = keep; marks(); play(); whereabouts();
+    }
+    function removed(one) {
+      given.take([one.id]); list.splice(list.indexOf(one), 1); const n = given.moments.indexOf(one); if (n >= 0) given.moments.splice(n, 1);
+      const back = list.findIndex(o => o.id === origin && !group(o.id)); origin = null; if (back >= 0) show(back); else { index--; onward(); }
+    }
+
     // -- one question ------------------------------------------------------------------------------------------------------
     function show(n, part = 0) {
-      round = null; index = n; spot = part; where_ = {}; since = performance.now(); big = home; added = []; crops.clear(); told = '';
-      const before = q() && group(q().id)?.choice; chosen = before?.show ? [...before.show] : []; added = before?.people || [];
+      round = null; index = n; spot = part; marked_ = null; where_ = {}; since = performance.now(); big = home; added = []; crops.clear(); told = '';
+      const before = q() && group(q().id)?.choice; chosen = before?.show ? [...before.show] : []; apart = !!before?.split; how = null; added = before?.people || [];
       build(); play(); whereabouts();
     }
     // Who is where on every camera while this is played: asked for beside the clip.
@@ -100,12 +147,12 @@
     }
     function progress() {
       const done = list.filter(o => group(o.id)).length; count.textContent = round ? 'Who is who' : q() ? `${index + 1} of ${list.length}` : done === list.length ? 'All gone through' : `${done} of ${list.length} gone through`;
-      bar.replaceChildren(...list.map((o, n) => { const g = group(o.id), b = button('', () => show(n), g ? g.choice?.learnt ? 'learnt' : g.choice?.skip ? 'skipped' : 'done' : ''); const text = `${o.from === undefined ? '' : `${clock(o.from)}: `}${g ? g.label : o.say}`; b.title = text; b.setAttribute('aria-label', `Question ${n + 1}, ${text}`); if (n === index && !round) b.setAttribute('aria-current', 'step'); return b; }));
+      bar.replaceChildren(...list.map((o, n) => { const g = group(o.id), b = button('', () => show(n), g ? g.choice?.learnt ? 'learnt' : g.choice?.skip ? 'skipped' : 'done' : ''); if (mine(o)) b.classList.add('mine'); const text = `${o.from === undefined ? '' : `${clock(o.from)}: `}${g ? g.label : o.say}`; b.title = text; b.setAttribute('aria-label', `Question ${n + 1}, ${text}`); if (n === index && !round) b.setAttribute('aria-current', 'step'); return b; }));
     }
     function build() {
-      const one = q(); progress(); stage = null; tags = []; side = []; closer = []; dirty = true; cards.replaceChildren(); foot.replaceChildren(); root.classList.toggle('ended', !one);
+      const one = q(); progress(); laid(); stage = null; tags = []; side = []; closer = []; dirty = true; cards.replaceChildren(); foot.replaceChildren(); root.classList.toggle('ended', !one);
       if (!one) { ended(); return; }
-      const long = all(one).reduce((sum, [a, b]) => sum + b - a, 0), at = one.from === undefined ? '' : all(one).length > 1 ? `${all(one).length} places, the first at ${clock(one.from)}` : `${clock(one.from)}–${clock(one.to)} · ${Math.round(long)} s`;
+      const long = all(one).reduce((sum, [a, b]) => sum + b - a, 0), at = one.from === undefined ? '' : mine(one) ? `${fine(one.from)}–${fine(one.to)} · ${(one.to - one.from).toFixed(1)} s` : all(one).length > 1 ? `${all(one).length} places, the first at ${clock(one.from)}` : `${clock(one.from)}–${clock(one.to)} · ${Math.round(long)} s`;
       words.replaceChildren(make('h2', '', one.ask === 'who' ? `Who should be seen? ${one.say}` : one.say), make('p', '', [at, group(one.id)?.choice?.learnt ? 'I worked this out from your other answers. Change it if it is wrong.' : one.why].filter(Boolean).join(' · ')));
       if (one.ask === 'names') { body.className = 'ask-body names'; body.replaceChildren(given.naming(one, () => next())); return; }
       body.className = 'ask-body';
@@ -126,12 +173,17 @@
             usual: person.across === null || person.across === undefined ? null : [person.across, 0.32, 0.4 * size[1] / size[0] * 4 / 3, 0.4] });
         }
         cards.append(word('W', 'The whole stage', () => press('whole')));
+        // A camera's whole picture, whoever is in it.
+        if (mine(one) && tiles.length > 1) { const cameras = make('div', 'ask-whole-cameras'); cameras.append(make('small', '', 'or a camera')); for (const name of tiles) { const b = button(name, () => press(name)); b.dataset.camera = name; cameras.append(b); } cards.append(cameras); }
         if (one.ask === 'kind') cards.append(word('N', one.kind === 'voice' ? 'Nobody sings' : 'Nobody plays one', () => settle('nobody')));
       }
       const back = button('← Back', () => show(index - 1)); back.disabled = !index;
-      const pause = button('Play / pause', toggle), more = button('', () => part(1)), said = make('span', 'ask-said'), skip = button('Skip  S', () => settle('skip')), on = button('Next  ⏎', () => next(), 'primary');
+      const pause = button('Play / pause', toggle), more = button('', () => part(1)), said = make('span', 'ask-said'), split = button('Always side by side  X', besides, 'ask-apart'), way = make('small', 'ask-how'), skip = mine(one) ? button('Remove  S', () => removed(one)) : button('Skip  S', () => settle('skip')), on = button('Next  ⏎', () => next(), 'primary');
       const parts = spots(one); more.textContent = all(one).length > 1 ? `Place ${parts[spot][2] + 1} of ${all(one).length}: next  ]` : `Part ${spot + 1} of ${parts.length}: next  ]`; more.hidden = parts.length < 2;
-      foot.append(back, pause, more, said, skip, on); marked();
+      const ends = make('span', 'ask-ends'), nudge = (text, title, a, b) => { const n = button(text, () => resized(one, a, b)); n.title = title; n.setAttribute('aria-label', title); return n; };
+      if (mine(one)) ends.append(make('small', '', 'Begins'), nudge('−', 'Begin a second sooner', one.from - 1, one.to), button('here  I', () => end('from')), make('small', '', 'Ends'), button('here  O', () => end('to')), nudge('+', 'End a second later', one.from, one.to + 1));
+      else ends.append(make('small', '', 'Only part of it'), button('From here  I', () => end('from')), button('To here  O', () => end('to')));
+      split.title = 'A picture for each of them, even where one shows them all'; split.hidden = true; foot.append(back, pause, more, ends, said, way, split, skip, on); marked();
     }
     // A name on everybody, in the large picture and in the small ones: pressing one takes them from that camera.
     function marked() {
@@ -153,16 +205,33 @@
     function marks() {
       for (const c of closer) { const mine = chosen.find(n => nameIn(n) === c.name); c.root.setAttribute('aria-pressed', String(!!mine)); for (const b of c.from.children) b.setAttribute('aria-pressed', String(!!mine && cameraIn(mine) === b.dataset.camera)); }
       for (const t of tags) { const mine = t.name && chosen.find(n => nameIn(n) === t.name); t.root.classList.toggle('chosen', !!mine && [null, t.camera].includes(cameraIn(mine))); t.press.setAttribute('aria-pressed', String(!!mine && cameraIn(mine) === t.camera)); }
+      for (const b of cards.querySelectorAll('.ask-whole-cameras button')) b.setAttribute('aria-pressed', String(chosen.includes(b.dataset.camera)));
       for (const b of cards.querySelectorAll('[data-key="W"]')) b.setAttribute('aria-pressed', String(chosen[0] === 'whole'));
       const said = foot.querySelector('.ask-said'), places = q() && all(q()).length; if (!said) return;
-      said.textContent = told || (!chosen.length ? 'Press whoever is playing: one, or several for a split screen' : `${chosen[0] === 'whole' ? 'The whole stage' : chosen.length > 1 ? `Split screen: ${chosen.join(' + ')}` : chosen[0]}${places > 1 ? `, in all ${places} places` : ''}`);
+      said.textContent = told || (!chosen.length ? mine(q()) ? 'Press one, or two to four to have them together' : 'Press whoever is playing: one, or several to have them together' : `${chosen[0] === 'whole' ? 'The whole stage' : chosen.length > 1 ? `${sides() ? 'Split screen' : 'Together'}: ${chosen.join(' + ')}` : chosen[0]}${places > 1 ? `, in all ${places} places` : ''}`);
       said.classList.toggle('chosen', !!chosen.length); told = '';
+      const both = foot.querySelector('.ask-apart'); if (both) { both.hidden = chosen.length < 2 || chosen.some(c => tiles.includes(c)); both.setAttribute('aria-pressed', String(apart)); }
+      arrangement();
     }
+    // A camera's whole picture is always beside the others; people only when it is asked for.
+    const sides = () => apart || chosen.some(c => tiles.includes(c));
+    // How several would be shown, asked for once no more are pressed: it takes some seconds to look at them.
+    function arrangement() {
+      const place = foot.querySelector('.ask-how'), now = q() && spots(q())[spot]; if (!place) return;
+      const wanted = !now || chosen.length < 2 || !given.together || chosen.some(c => tiles.includes(c)) ? '' : JSON.stringify([q().id, spot, now[0], now[1], apart, chosen]);
+      if (how?.for === wanted) { place.textContent = how.say; return; }
+      clearTimeout(how?.timer); const mine = how = { for: wanted, say: wanted ? 'Looking for the best picture…' : '' }; place.textContent = mine.say; if (!wanted) return;
+      mine.timer = setTimeout(async () => {
+        try { const got = await given.together(now[0], now[1], chosen, apart); mine.say = got.pictures ? `${got.say[0].toUpperCase()}${got.say.slice(1)}${got.pictures === 1 ? `, from ${got.camera}` : ''}` : ''; } catch (error) { mine.say = ''; }
+        const there = foot.querySelector('.ask-how'); if (!gone && how === mine && there) there.textContent = mine.say;
+      }, 500);
+    }
+    function besides() { if (chosen.length < 2 || chosen.some(c => tiles.includes(c))) return; apart = !apart; marks(); }
     // Pressed again they are let go; pressed on another camera they are taken from that one.
     function press(name, camera) {
       const entry = camera ? `${name} on ${camera}` : name, at = chosen.findIndex(c => nameIn(c) === name);
       if (name === 'whole') chosen = chosen[0] === 'whole' ? [] : ['whole'];
-      else { chosen = chosen.filter(c => c !== 'whole'); if (at >= 0 && (chosen[at] === entry || !camera)) chosen.splice(at, 1); else if (at >= 0) chosen[at] = entry; else if (chosen.length >= 4) told = 'A split screen has at most four.'; else chosen.push(entry); }
+      else { chosen = chosen.filter(c => c !== 'whole'); if (at >= 0 && (chosen[at] === entry || !camera)) chosen.splice(at, 1); else if (at >= 0) chosen[at] = entry; else if (chosen.length >= 4) told = 'At most four are shown at once.'; else chosen.push(entry); }
       dirty = true; marks();
     }
     function part(way) { const n = spots(q()).length; if (n < 2) return; const keep = chosen; spot = (spot + way + n) % n; build(); chosen = keep; marks(); play(); whereabouts(); }
@@ -191,7 +260,7 @@
 
     // -- who is who: a picture at a time -----------------------------------------------------------------------------------
     async function faces(again) {
-      video.pause(); stage = null; tags = []; side = []; closer = []; const mine = round = { list: [], n: 0, busy: Promise.resolve(), waiting: 1, stuck: false, sure: {}, given: new Map() };
+      video.pause(); along.hidden = true; stage = null; tags = []; side = []; closer = []; const mine = round = { list: [], n: 0, busy: Promise.resolve(), waiting: 1, stuck: false, sure: {}, given: new Map() };
       progress(); words.replaceChildren(make('h2', '', 'Who is who?'), make('p', '', 'Finding the pictures that tell most…')); body.className = 'ask-body end'; body.replaceChildren(); cards.replaceChildren(); foot.replaceChildren(button('To the questions', () => enough()));
       try { const got = await given.who([], []); if (gone || round !== mine) return; mine.list = got.ask; mine.sure = got.sure; mine.ready = got.ready; } catch (error) { mine.problem = error.message; }
       if (gone || round !== mine) return; mine.waiting = 0;
@@ -229,10 +298,14 @@
     function enough(all) { given.enough(true); const words_ = all && round?.given.size ? `I can tell people apart now: ${known()}.` : ''; round = null; const n = list.findIndex(o => !group(o.id)); show(n < 0 ? list.length : n); if (words_) { told = words_; marks(); } learn(); }
 
     // -- an answer ---------------------------------------------------------------------------------------------------------
-    const span = one => all(one).length > 1 ? `${all(one).length} places` : `${clock(one.from)}–${clock(one.to)}`;
-    function shown(one, runs, names, learnt) { return runs.map(([a, b]) => { const [from, to] = given.fitted(a, b); return { do: 'show', from, to, show: names, leads: names[0] !== 'whole', ...(learnt ? { learnt: true } : {}) }; }); }
+    const span = one => mine(one) ? `${fine(one.from)}–${fine(one.to)}` : all(one).length > 1 ? `${all(one).length} places` : `${clock(one.from)}–${clock(one.to)}`;
+    function shown(one, runs, names, learnt, split) { return runs.map(([a, b]) => { const [from, to] = given.fitted(a, b); return { do: 'show', from, to, show: names, leads: names[0] !== 'whole', ...(split ? { split } : {}), ...(learnt ? { learnt: true } : {}) }; }); }
+    // What is said of a moment of one's own: it is one shot, and stays when a question about a longer stretch is answered.
+    function say_(one, names, fresh, split = false) {
+      given.answer(one, `${span(one)}: ${names[0] === 'whole' ? 'the whole stage' : names.join(' + ')}`, [...fresh.map(p => ({ do: 'person', ...p, across: p.across ?? 0.5 })), { do: 'show', from: one.from, to: one.to, show: names, leads: false, hand: true, ...(split ? { split } : {}) }], { show: names, people: fresh, split, mine: { from: one.from, to: one.to, say: one.say, why: one.why } });
+    }
     function settle(how) {
-      const one = q(); if (!one || one.ask === 'names' && how !== 'skip') return;
+      const one = q(); if (mine(one)) { if (how === 'skip') removed(one); return; } if (!one || one.ask === 'names' && how !== 'skip') return;
       if (how === 'skip') given.answer(one, `${one.from === undefined ? 'names' : span(one)}: not asked again`, [{ do: 'skip', id: one.id }], { skip: true });
       else if (how === 'yes') given.answer(one, `${one.who} is on stage`, [{ do: 'skip', id: one.id }], { yes: true });
       else given.answer(one, one.kind === 'voice' ? 'nobody sings' : `nobody plays ${one.plays}`, [{ do: 'nobody', kind: one.kind }], { nobody: true });
@@ -242,13 +315,18 @@
       const one = q(); if (!one) return;
       if (one.ask === 'names') { onward(); return; }
       if (!chosen.length) { if (group(one.id)) onward(); else { told = 'Press who is playing first, or skip it.'; marks(); } return; }
-      const names = chosen.map(n => n), fresh = added.filter(p => names.some(n => nameIn(n) === p.name)), was = group(one.id)?.choice;
+      const names = chosen.map(n => n), fresh = added.filter(p => names.some(n => nameIn(n) === p.name)), was = group(one.id)?.choice, split = names.length > 1 && apart;
+      if (mine(one)) { say_(one, names, fresh, split); onward(); return; }
       // Agreed with as it was worked out: it stays that, and is no example.
-      if (!(was?.learnt && JSON.stringify(was.show) === JSON.stringify(names))) given.answer(one, `${span(one)}: ${names[0] === 'whole' ? 'the whole stage' : names.join(' + ')}`, [...fresh.map(p => ({ do: 'person', ...p, across: p.across ?? 0.5 })), ...shown(one, all(one), names)], { show: names, people: fresh });
+      if (!(was?.learnt && JSON.stringify(was.show) === JSON.stringify(names))) given.answer(one, `${span(one)}: ${names[0] === 'whole' ? 'the whole stage' : names.join(' + ')}`, [...fresh.map(p => ({ do: 'person', ...p, across: p.across ?? 0.5 })), ...shown(one, all(one), names, false, split)], { show: names, people: fresh, split });
       onward(); learn();
     }
     // To the next that has no answer; then to those passed over; then to the end.
-    function onward() { const open = (a, b) => list.findIndex((o, n) => n >= a && n < b && !group(o.id)); let n = open(index + 1, list.length); if (n < 0) n = open(0, index); show(n < 0 ? list.length : n); }
+    function onward() {
+      // Back to the question a moment was marked in.
+      const left = mine(q()) || !q() ? list.findIndex(o => o.id === origin && !group(o.id)) : -1; if (left >= 0) { origin = null; show(left); return; }
+      const open = (a, b) => list.findIndex((o, n) => n >= a && n < b && !group(o.id)); let n = open(index + 1, list.length); if (n < 0) n = open(0, index); show(n < 0 ? list.length : n);
+    }
     async function learn() {
       if (!list.some(o => o.teaches)) return;
       const mine = ++asking, by = given.groups().filter(g => g.choice?.show?.length === 1 && !g.choice.learnt).map(g => [list.find(o => o.id === g.question), nameIn(g.choice.show[0])]).filter(([o]) => o?.teaches && o.likely.slice(0, 2).length === 2);
@@ -266,7 +344,7 @@
     // -- when all are gone through -----------------------------------------------------------------------------------------
     function ended() {
       video.pause(); const groups = list.map(o => [o, group(o.id)]), answered = groups.filter(([, g]) => g && !g.choice?.skip).length, learnt = groups.filter(([, g]) => g?.choice?.learnt).length, open = groups.filter(([, g]) => !g).length;
-      words.replaceChildren(make('h2', '', open ? `${open} still open` : answered ? 'That is all of them' : 'Nothing to ask'), make('p', '', answered ? `${answered} answered${learnt ? `, ${learnt} of them worked out from your answers` : ''}. Press one to change it.` : 'I can still be wrong where I did not ask: on the timeline any shot can be given to somebody else.'));
+      words.replaceChildren(make('h2', '', open ? `${open} still open` : answered ? 'That is all of them' : 'Nothing to ask'), make('p', '', answered ? `${answered} answered${learnt ? `, ${learnt} of them worked out from your answers` : ''}. Press one to change it.` : 'I can still be wrong where I did not ask: add a moment of your own, here or on the timeline.'));
       const rows = make('div', 'ask-list'); for (const [n, [o, g]] of groups.entries()) { const b = button('', () => show(n), g?.choice?.learnt ? 'learnt' : ''); b.append(make('span', '', g ? g.label : `${o.from === undefined ? '' : `${clock(o.from)}: `}${o.say}`)); rows.append(b); }
       body.className = 'ask-body end'; body.replaceChildren(rows);
       if (given.groups().length) foot.append(button('Put them into the cut only', () => given.put(false)), button('Put them in and make the video  ⏎', () => given.put(true), 'primary')); else foot.append(button('Open the timeline', () => given.leave(), 'primary'));
@@ -281,20 +359,25 @@
         else { const b = /^[0-9s]$/.test(k) && cards.querySelector(`[data-key="${k.toUpperCase()}"]`); if (b) { done(); b.click(); } }
         return;
       }
+      if (k === 'a' && !q()) { done(); whole(); return; }
+      if (k === 'escape' && !along.hidden) { done(); whole(false); return; }
       if (k === 'escape') { done(); const form = root.querySelector('.ask-who'); if (form) form.remove(); else given.leave(); return; }
       if (!q()) { if (k === 'enter' && !event.target.closest?.('button')) { done(); foot.querySelector('.primary')?.click(); } else if (k === 'backspace' && list.length) { done(); show(list.length - 1); } return; }
       if (k === 'enter') { if (event.target.closest?.('.ask-head, .ask-foot')) return; done(); if (q().ask !== 'names') next(); }
+      else if (k === 'x') { done(); besides(); }
       else if (k === ' ') { done(); toggle(); }
       else if (/^[1-9]$/.test(k)) { const c = closer[Number(k) - 1]; if (c) { done(); press(c.name); } }
       else if (k === 'arrowleft' || k === 'arrowright') { done(); if (video.duration) { video.currentTime = Math.max(0, Math.min(video.duration - 0.1, video.currentTime + (k === 'arrowleft' ? -3 : 3))); dirty = true; } }
       else if (k === 'backspace') { done(); if (index) show(index - 1); }
       else if (k === ']' || k === '[') { done(); part(k === ']' ? 1 : -1); }
       else if (k === 's') { done(); settle('skip'); }
+      else if (k === 'a') { done(); whole(); }
+      else if (k === 'i' || k === 'o') { done(); end(k === 'i' ? 'from' : 'to'); }
       else { const b = cards.querySelector(`[data-key="${CSS.escape(k.toUpperCase())}"]`); if (b) { done(); b.click(); } }
     }
     video.addEventListener('seeked', () => { dirty = true; });
     function stop() { gone = true; cancelAnimationFrame(raf); video.pause(); video.removeAttribute('src'); video.load(); root.remove(); }
-    function begin(id) { if (!id && given.who && !given.enough() && !list.some(o => o.ask === 'names')) { drawn(); faces(); return; } const n = id ? list.findIndex(o => o.id === id) : list.findIndex(o => !group(o.id)); show(n < 0 ? list.length : n); drawn(); learn(); }
+    function begin(id, own) { if (own) { drawn(); moment(own.from, own.to); learn(); return; } if (!id && given.who && !given.enough() && !list.some(o => o.ask === 'names')) { drawn(); faces(); return; } const n = id ? list.findIndex(o => o.id === id) : list.findIndex(o => !group(o.id)); show(n < 0 ? list.length : n); drawn(); learn(); }
     return { root, keys, stop, begin };
   };
 })();

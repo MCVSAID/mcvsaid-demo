@@ -29,7 +29,8 @@ function span(seconds){if(!Number.isFinite(seconds))return 'unknown';const m=Mat
 const plural=(n,one,many=one+'s')=>`${n} ${n===1?one:many}`;
 const are=list=>list.length===1?'is':'are';
 // A button's own words: what quotes a button takes them from it, so the two never differ.
-const words=id=>document.querySelector('#'+id).textContent;
+// A button's words as they are shown: without what is only said with the OBS add-on on, or only with it off (nav.js, marks).
+const words=id=>{const own=document.querySelector('#'+id).cloneNode(true);own.querySelectorAll(window.concert.obsOn()?'.without-obs':'.with-obs').forEach(part=>part.remove());return own.textContent;};
 const nameOf=id=>cameras.find(c=>c.id===id)?.name||String(id).slice(0,8);
 // What a reply means, said as a sentence: #result is read aloud, and a screen reader reading out JSON helps nobody.
 function said(label,answer){
@@ -38,7 +39,7 @@ function said(label,answer){
  if(!answer||typeof answer!=='object')return `${label}: done.`;
  if(answer.cancelled)return `${label}: cancelled, nothing changed.`;
  if(Array.isArray(answer.results))return answer.results.length?`${label}: ${plural(answer.results.filter(x=>!x?.error).length,'recording')} accepted${refused(answer.results)}.`:`${label}: nothing to send; no recording matched.`;
- if(answer.expires)return `Copying from the phones is allowed until ${new Date(answer.expires*1000).toLocaleTimeString()}. End it before OBS records again.`;
+ if(answer.expires)return `Copying from the phones is allowed until ${new Date(answer.expires*1000).toLocaleTimeString()}. End it before ${window.concert.obsOn() ? 'OBS records' : 'the programme is recorded'} again.`;
  if(answer.state==='CLOSED')return 'Copying from the phones has ended.';
  if(Array.isArray(answer.requested))return `Scan asked of ${answer.requested.map(nameOf).join(', ')||'no camera'}. Each camera answers when it can.`;
  if(Array.isArray(answer.moved))return `${plural(answer.moved.length,'copy','copies')} moved into ${answer.library}${answer.problems?.length?`; ${plural(answer.problems.length,'problem')}, see Details`:''}.`;
@@ -63,7 +64,7 @@ function redraw(container,children){const had=container.contains(document.active
  container.replaceChildren(...children);if(had){const again=[...container.querySelectorAll('[data-key]')].find(e=>e.dataset.key===had);if(again&&!again.disabled)again.focus({preventScroll:true});}}
 async function batch(action,filter){const outcomes=[];for(const j of listing.jobs.filter(filter)){try{outcomes.push(await api(`/api/offload/jobs/${encodeURIComponent(j.id)}/${action}`,{}));}catch(e){outcomes.push({job:j.id,error:e.message});}}return outcomes;}
 function enqueue(records){return api('/api/offload/enqueue',{recordings:records.map(r=>({camera:r.camera,id:r.id}))});}
-document.querySelector('#window').onclick=async ()=>{const minutes=Number(document.querySelector('#window-minutes').value);if(await concert.sure(`Confirm OBS production recording is stopped. Copying may use the cameras’ Wi-Fi for the next ${span(minutes*60)}; end it before recording again.`))operation(()=>api('/api/offload/window',{obs_recording_idle:true,minutes}),words('window'));};
+document.querySelector('#window').onclick=async ()=>{const minutes=Number(document.querySelector('#window-minutes').value);if(await concert.sure(`Confirm ${window.concert.obsOn() ? 'OBS production recording' : 'the programme’s recording'} is stopped. Copying may use the cameras’ Wi-Fi for the next ${span(minutes*60)}; end it before recording again.`))operation(()=>api('/api/offload/window',{obs_recording_idle:true,minutes}),words('window'));};
 document.querySelector('#library-form').onsubmit=e=>{e.preventDefault();const path=document.querySelector('#library-path').value;operation(async()=>{const saved=await api('/api/offload/library',{path});document.querySelector('#library-path').value=saved.library;return saved;},'Save folder');};
 document.querySelector('#relocate').onclick=async ()=>{if(await concert.sure('Move every verified copy that is outside this folder into it, under its camera subfolder?'))operation(()=>api('/api/offload/library/relocate',{}),'Move existing copies');};
 document.querySelector('#close-window').onclick=()=>operation(()=>api('/api/offload/window/close',{}),words('close-window'));
@@ -85,7 +86,7 @@ document.querySelector('#discard').onclick=async()=>{
  operation(()=>api('/api/offload/discard',{confirm:'DELETE',recordings:doomed.map(r=>({camera:r.camera,id:r.id}))}),'Delete from cameras without copying');};
 document.querySelector('#cleanup').onclick=async ()=>{if(await concert.sure('Delete ONLY explicitly approved, verified originals from their cameras?'))operation(()=>batch('cleanup',j=>j.cleanup==='APPROVED'),'Clean verified originals');};
 // A notice's button is the step's own button pressed for you: the same words, the same questions asked, off when it is off.
-function pressFor(id){const own=document.querySelector('#'+id),b=node('button',own.textContent);b.type='button';b.dataset.key=`notice-${id}`;b.disabled=own.disabled;b.onclick=()=>own.click();return b;}
+function pressFor(id){const own=document.querySelector('#'+id),b=node('button',words(id));b.type='button';b.dataset.key=`notice-${id}`;b.disabled=own.disabled;b.onclick=()=>own.click();return b;}
 let saidBefore='';
 async function refresh(){if(!csrf)return;try{
  listing=await api('/api/offload');const data=await api('/api/cameras');cameras=data.cameras;
@@ -144,7 +145,7 @@ async function refresh(){if(!csrf)return;try{
  if(kept.length){if(!listing.cleanup_enabled)say(`${plural(kept.length,'recording')} (${size(kept)}) ${are(kept)} copied and verified; ${kept.length===1?'its original is':'their originals are'} still on the cameras (cleanup is switched off).`);
   else if(approved.length===kept.length)say(`${plural(kept.length,'verified original')} (${size(kept)}) ${are(kept)} approved for deletion. Press “${words('cleanup')}”.`,'cleanup');
   else say(`${plural(kept.length,'recording')} (${size(kept)}) ${are(kept)} copied and verified; ${kept.length===1?'its original still takes':'their originals still take'} space on the cameras. To free it: tick ${kept.length===1?'it':'them'} under Available recordings, press “${words('approve')}”, then “${words('cleanup')}”.`,'tick',...(keptTicked?['approve']:[]),...(approved.length?['cleanup']:[]));}
- if(open&&!moving.length&&!deleting.length&&!uncopied.length&&!failedJobs.length&&!paused.length)say('Nothing is being copied or deleted. End copying from phones before OBS records again.','close-window');
+ if(open&&!moving.length&&!deleting.length&&!uncopied.length&&!failedJobs.length&&!paused.length)say('Nothing is being copied or deleted. End copying from phones before ' + (window.concert.obsOn() ? 'OBS records' : 'the programme is recorded') + ' again.','close-window');
  if(!lines.length)say(listing.recordings.length?'Nothing waiting.':'No recordings are listed on the cameras. Press “'+words('scan')+'” to look again.',...(listing.recordings.length?[]:['scan']));
  const headline=document.querySelector('#headline');headline.className=`activity ${moving.length&&open?'running':failedJobs.length||((moving.length||deleting.length)&&!open)?'failed':''}`;
  const ticks=kept.filter(j=>j.cleanup!=='APPROVED').map(j=>`${j.camera}/${j.recording}`).filter(k=>!selected.has(k));
@@ -160,7 +161,7 @@ async function refresh(){if(!csrf)return;try{
  const order=['window','copy','check','clean'],at=order.indexOf(current);
  for(const li of document.querySelectorAll('#steps > li')){const i=order.indexOf(li.dataset.step);li.className=i===at?'current':at>=0&&i>at?'later':'';if(i===at)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current');}
  const verified=listing.jobs.filter(j=>j.state==='VERIFIED').length;
- document.querySelector('#state-window').textContent=open?`Allowed until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}${current==='window'?'; end it before OBS records again':''}`:'Not allowed now';
+ document.querySelector('#state-window').textContent=open?`Allowed until ${new Date(listing.offload_window_until*1000).toLocaleTimeString()}${current==='window'?`; end it before ${window.concert.obsOn() ? 'OBS records' : 'the programme is recorded'} again`:''}`:'Not allowed now';
  document.querySelector('#state-copy').textContent=[uncopied.length&&`${uncopied.length} only on the cameras`,moving.length&&`${moving.length} ${open?'copying':'queued'}`,failedJobs.length&&`${failedJobs.length} failed`,paused.length&&`${paused.length} paused`].filter(Boolean).join(' · ')||(listing.recordings.length?'Nothing left to copy':'Nothing listed yet: scan the cameras');
  document.querySelector('#state-check').textContent=`${verified} of ${plural(listing.jobs.filter(j=>j.state!=='DISCARDED').length,'copy','copies')} verified${checking.length?` · ${checking.length} waiting to be checked`:''}`;
  document.querySelector('#state-clean').textContent=!listing.cleanup_enabled?'Switched off on this manager':[kept.length&&`${plural(kept.length,'original')} can be freed`,approved.length&&`${approved.length} approved`,deleting.length&&`${deleting.length} being deleted`].filter(Boolean).join(' · ')||'Nothing to free';
